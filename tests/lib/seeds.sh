@@ -1202,7 +1202,7 @@ pin_findings() {
   for app in "$@"; do
     while IFS= read -r name; do
       [ -n "$name" ] || continue
-      grep -qwF -- "$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
+      grep -qxF -- "pins=$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
     done < <(pin_names "$app" | sort -u)
   done
 }
@@ -1217,6 +1217,10 @@ test_pins() {
   done
   found="$(pin_findings "$REPO/checks" "$WORK/pins"/*)"
   [ -z "$found" ] || die "$found"
+  copy_dir "$REPO/checks" "$WORK/pin-checks"
+  rm "$WORK/pin-checks/typescript-6.0"
+  assert_eq "$(pin_findings "$WORK/pin-checks" "$WORK/pins/typescript")" \
+    "typescript pins typescript with no check in checks/ naming it" "a pin whose own check is gone"
   jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0" | .dependencies["is-odd"] = "1.0.0"' \
     "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
   mv "$WORK/pins.json" "$WORK/pins/javascript/package.json"

@@ -100,7 +100,7 @@ run_part() {
       say "repo guards (starter suite on this repo)"
       expect_ok "$REPO/starter/tests/run"
       ;;
-    core) part core "tests/core .claude/settings.json ${LANGUAGES[*]}" "$HERE/core" ;;
+    core) part core "tests/core .claude/settings.json checks ${LANGUAGES[*]}" "$HERE/core" ;;
     *) part "$1" "tests/language $1" "$HERE/language" "$1" ;;
   esac
 }
