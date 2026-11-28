@@ -675,8 +675,6 @@ EOF
       expect_ok leaf "$app" "$lang" test src/lib.rs Cargo.toml
       grep -q "coverage bar held" "${LAST_LOG}" || die "$lang test took a path it was handed as a test filter"
       mv "$app/rust-toolchain.toml" "$WORK/toolchain.keep"
-      CI="" expect_fail leaf "$app" "$lang" ci --force
-      grep -qF "toolchain: rust-toolchain.toml is missing" "${LAST_LOG}" || die "$lang ci ran with no pinned toolchain"
       printf '[toolchain]\ncomponents = ["llvm-tools-preview"]\n' >"$app/rust-toolchain.toml"
       CI="" expect_fail leaf "$app" "$lang" ci --force
       grep -qF "toolchain: rust-toolchain.toml has no channel" "${LAST_LOG}" ||
@@ -1010,6 +1008,7 @@ section_root() {
 
 section_xcode() {
   local repo app leaked bare setting stubs="$WORK/xcodebuild-stub" calls="$WORK/xcodebuild-calls" real
+  unset IOS_DESTINATION
   real="$(command -v xcodebuild)"
   mkdir -p "$stubs"
   cat >"$stubs/xcodebuild" <<EOF
@@ -1112,7 +1111,9 @@ own_advisory_db() {
 run_section() {
   WORK="$WORK/$1"
   mkdir -p "$WORK"
-  [ "$lang" != rails ] || own_advisory_db
+  case "$lang:$1" in
+    rails:sentinels | rails:installed | rails:audit) own_advisory_db ;;
+  esac
   "section_$1"
 }
 

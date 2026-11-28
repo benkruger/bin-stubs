@@ -18,7 +18,7 @@ for arg in "$@"; do
 done
 
 LANGUAGES=(typescript javascript python rails rust ios shell)
-SHARED=(bin starter tests/lib.sh tests/lib tests/run tests/picomatch-ghsa-fc5q-39xc-vjpf.patch)
+SHARED=(bin tests/lib.sh tests/run tests/picomatch-ghsa-fc5q-39xc-vjpf.patch)
 PASSES="$REPO/.flow-states/$(git -C "$REPO" rev-parse --abbrev-ref HEAD)/tests"
 
 llvm_cov_version() {
@@ -31,7 +31,8 @@ tool_versions() {
   local probe cmd=()
   for probe in "node --version" "npm --version" "uv --version" "uv python find" "ruby --version" "bundle --version" \
     "rustc --version" "cargo --version" "cargo llvm-cov --version" "swift --version" "xcodebuild -version" \
-    "shellcheck --version" "shfmt --version" "jq --version" "rg --version"; do
+    "shellcheck --version" "shfmt --version" "jq --version" "rg --version" "bash --version" "git --version" \
+    "perl --version"; do
     read -r -a cmd <<<"$probe"
     printf '%s: %s\n' "$probe" "$("${cmd[@]}" 2>&1 || echo missing)"
   done
@@ -79,6 +80,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/bin-stubs-run.XXXXXX")"
 trap 'stop_spin; rm -rf "$WORK"' EXIT
 
 say "every kit script is bash and gives mktemp a template"
+maker=mktemp
+BARE_TEMP="(\\\$\\(|\`)[[:space:]]*$maker([[:space:]][^)\`]*)?[[:space:]]*(\\)|\`)"
 git -C "$REPO" ls-files -z --cached --others --exclude-standard >"$WORK/files" ||
   die "tests/run: git could not list the repo's files"
 while IFS= read -r -d '' path; do
@@ -89,7 +92,7 @@ while IFS= read -r -d '' path; do
     "#!"*) [ "$first" = "#!/usr/bin/env bash" ] || die "$path: shebang is $first" ;;
     *) continue ;;
   esac
-  bare="$(grep -nE '\$\(mktemp( -d)?\)' "$REPO/$path" | head -n 1 | cut -d: -f1)" || true
+  bare="$(grep -nE "$BARE_TEMP" "$REPO/$path" | grep -v XXXXXX | head -n 1 | cut -d: -f1)" || true
   [ -z "$bare" ] || die "$path:$bare: mktemp with no template ignores TMPDIR on macOS"
 done <"$WORK/files"
 stop_spin "✓"
@@ -100,8 +103,8 @@ run_part() {
       say "repo guards (starter suite on this repo)"
       expect_ok "$REPO/starter/tests/run"
       ;;
-    core) part core "tests/core .claude/settings.json checks ${LANGUAGES[*]}" "$HERE/core" ;;
-    *) part "$1" "tests/language $1" "$HERE/language" "$1" ;;
+    core) part core "starter tests/lib tests/core .claude checks ${LANGUAGES[*]}" "$HERE/core" ;;
+    *) part "$1" "tests/lib/seeds.sh tests/lib/xcode.sh tests/lib/root.sh tests/language" "$HERE/language" "$1" ;;
   esac
 }
 

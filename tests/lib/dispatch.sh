@@ -187,7 +187,7 @@ EOF
   unset BUILT
   printf '%s\n' '#!/usr/bin/env bash' 'kill -KILL 0' >"$repo/bin/_shell/build"
   printf 'x\n' >"$repo/a/x.txt"
-  expect_fail "$repo/bin/build"
+  expect_fail perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/build"
   assert_eq "$(row_of a "$(summary)")" "FAIL" "an app whose run left no result"
 }
 

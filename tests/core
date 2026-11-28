@@ -972,7 +972,11 @@ test_parts() {
   : >"$log"
   echo "two" >>"$repo/python/notes.md"
   expect_ok "$repo/tests/run"
-  assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards python " "a python edit"
+  assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards " "a python edit"
+  : >"$log"
+  echo "two" >"$repo/starter/notes.md"
+  expect_ok "$repo/tests/run"
+  assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards " "a starter edit"
   : >"$log"
   rm "$repo/checks/pin"
   expect_ok "$repo/tests/run"
@@ -1029,11 +1033,17 @@ EOF
     chmod +x "$WORK/tool-stub/$tool"
     echo "$tool 1" >"$run.${tool#bin/}"
   done
+  for tool in git perl; do
+    printf '%s\n' '#!/usr/bin/env bash' "case \"\${1:-}\" in --version | -v) cat \"$run.$tool\" && exit 0 ;; esac" \
+      "exec \"$(command -v "$tool")\" \"\$@\"" >"$WORK/tool-stub/$tool"
+    chmod +x "$WORK/tool-stub/$tool"
+    echo "$tool 1" >"$run.$tool"
+  done
   expect_ok env PATH="$WORK/tool-stub:$PATH" CARGO_HOME="$WORK/tool-stub" "$repo/tests/run"
   : >"$log"
   expect_ok env PATH="$WORK/tool-stub:$PATH" CARGO_HOME="$WORK/tool-stub" "$repo/tests/run"
   assert_eq "$(sort "$log" | tr '\n' ' ')" "guards " "an unchanged toolchain"
-  for tool in shfmt rg cargo-llvm-cov llvm-cov; do
+  for tool in shfmt rg cargo-llvm-cov llvm-cov git perl; do
     echo "$tool 2" >"$run.$tool"
     : >"$log"
     expect_ok env PATH="$WORK/tool-stub:$PATH" CARGO_HOME="$WORK/tool-stub" "$repo/tests/run"
@@ -1043,11 +1053,16 @@ EOF
   expect_fail "$repo/tests/run"
   grep -qF "bin/posix: shebang is #!/bin/sh" "${LAST_LOG}" || die "tests/run passed a kit script that is not bash"
   rm "$repo/bin/posix"
-  local maker=mktemp
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"\$($maker)\"" "rm -f \"\$log\"" >"$repo/bin/scratch"
-  expect_fail "$repo/tests/run"
-  grep -qF "bin/scratch:3: mktemp with no template ignores TMPDIR on macOS" "${LAST_LOG}" ||
-    die "tests/run passed a kit script whose mktemp ignores TMPDIR"
+  local maker=mktemp form
+  for form in "\$($maker)" "\$($maker -t probe)" "\$( $maker -q )" "\`$maker -d\`"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"$form\"" "rm -rf \"\$log\"" >"$repo/bin/scratch"
+    expect_fail "$repo/tests/run"
+    grep -qF "bin/scratch:3: mktemp with no template ignores TMPDIR on macOS" "${LAST_LOG}" ||
+      die "tests/run passed a kit script whose mktemp ignores TMPDIR: $form"
+  done
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"\$($maker -t probe.XXXXXX)\"" "rm -f \"\$log\"" \
+    >"$repo/bin/scratch"
+  expect_ok "$repo/tests/run"
   rm "$repo/bin/scratch"
   mkdir -p "$WORK/parts-tmp"
   expect_ok env -u NODE_COMPILE_CACHE TMPDIR="$WORK/parts-tmp" "$repo/tests/run" --force
