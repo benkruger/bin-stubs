@@ -77,7 +77,6 @@ root_section() {
   printf '%s\n' "$loose" >"$app/web/loose.$ext"
   printf '%s\n' "$lint_body" >"$app/web/lint.$ext"
   [ -z "$build_body" ] || printf '%s\n' "$build_body" >"$app/web/build.$ext"
-  printf '%s\n' '#Loose' >"$app/web/loose.md"
   if [ "$lang" = typescript ]; then
     mkdir -p "$app/node_modules/@types/plant"
     printf 'declare const plantGlobal: number;\n' >"$app/node_modules/@types/plant/index.d.ts"
