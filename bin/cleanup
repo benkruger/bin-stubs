@@ -52,7 +52,7 @@ while IFS= read -r branch; do
     echo "bin/cleanup: kept $branch: started but nothing committed"
     continue
   fi
-  if [ -n "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain)" ]; then
+  if [ -n "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain --untracked-files=normal)" ]; then
     echo "bin/cleanup: kept $branch: uncommitted changes in $worktree"
     continue
   fi

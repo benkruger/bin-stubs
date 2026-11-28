@@ -493,23 +493,43 @@ stamp_current() {
     shasum -a 256 | cut -c1-12)" ]
 }
 
+committed_before() {
+  local blob ref
+  blob="$(git hash-object -- "$1")" || return 1
+  while IFS= read -r ref; do
+    [ "$(git rev-parse -q --verify "$ref:$1" 2>/dev/null)" != "$blob" ] || return 0
+  done < <(git for-each-ref --contains HEAD --format='%(refname)' refs/heads)
+  return 1
+}
+
+reviewed_state() {
+  local path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    printf '%s %s\n' "$(git hash-object -- "$path")" "$path"
+  done
+}
+
 read_files() {
   files=()
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    stamp_current "$f" || files+=("$f")
+    { stamp_current "$f" && committed_before "$f"; } || files+=("$f")
   done <<<"$1"
 }
 
 review_rules() {
   local files=() list findings rechecked f round=0 log stopped over
-  [ -x bin/stamp-rules ] || return 0
   if ! list="$(rule_edits)"; then
     printf '%s' "rule audit: could not read the working tree's rule edits" >"$WORK/review"
     return 1
   fi
   read_files "$list"
   [ "${#files[@]}" -gt 0 ] || return 0
+  if [ ! -x bin/stamp-rules ]; then
+    printf '%s' "rule audit: bin/stamp-rules is missing or not executable, and an edited rule needs its review" >"$WORK/review"
+    return 1
+  fi
   if ! command -v claude >/dev/null 2>&1; then
     printf '%s' "rule audit: claude is not installed, and an edited rule needs its review" >"$WORK/review"
     return 1
@@ -629,6 +649,10 @@ if ! review_rules; then
   emit_error ci "$WORK/review"
   exit 1
 fi
+if ! list="$(rule_edits)" || ! reviewed_state <<<"$list" >"$WORK/reviewed"; then
+  error_text ci "rule audit: could not read the working tree's rule edits; nothing was committed"
+  exit 1
+fi
 
 timeout_ms="${FLOW_CI_TIMEOUT_MS:-}"
 if ! [[ "$timeout_ms" =~ ^[0-9]+$ ]] || [ "$timeout_ms" -eq 0 ]; then
@@ -667,6 +691,21 @@ if [ "$staged_rc" -ne 1 ]; then
   error_text commit "could not read the staged diff — git failed; nothing was committed"
   exit 1
 fi
+if ! git diff --cached --name-only --no-renames -z --diff-filter=d >"$WORK/staged" 2>"$WORK/git.err"; then
+  error_text commit "could not read the staged diff — git failed; nothing was committed"
+  exit 1
+fi
+while IFS= read -r -d '' path; do
+  case "$path" in
+    .claude/rules/*.md | */.claude/rules/*.md) ;;
+    *) continue ;;
+  esac
+  [ ! -L "$path" ] || continue
+  if ! grep -qxF "$(git rev-parse ":$path") $path" "$WORK/reviewed"; then
+    error_text ci "rule audit: $path changed after its review; nothing was committed"
+    exit 1
+  fi
+done <"$WORK/staged"
 if [ -f .githooks/pre-commit ] && [ -z "$(git config --get core.hooksPath || true)" ]; then
   git config core.hooksPath .githooks
 fi

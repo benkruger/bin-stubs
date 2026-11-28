@@ -9,31 +9,39 @@ if [ "${1:0:1}" = "\\" ]; then
   exit 2
 fi
 if ! perl -e '
-  my ($sql, $code, $i) = ($ARGV[0], "", 0);
-  my $n = length $sql;
-  while ($i < $n) {
-    my $c = substr($sql, $i, 1);
-    my $two = substr($sql, $i, 2);
-    my $end;
-    if ($two eq "--") {
-      $end = index($sql, "\n", $i);
-      $i = $end < 0 ? $n : $end;
-    } elsif ($two eq "/*") {
-      $end = index($sql, "*/", $i + 2);
-      $i = $end < 0 ? $n : $end + 2;
-    } elsif ($c eq "\x27" || $c eq "\"") {
-      $end = index($sql, $c, $i + 1);
-      $i = $end < 0 ? $n : $end + 1;
-    } elsif (substr($sql, $i) =~ /\A(\$[A-Za-z_]*\$)/) {
+  my ($sql, $code) = ($ARGV[0], "");
+  pos($sql) = 0;
+  while (pos($sql) < length $sql) {
+    if ($sql =~ /\G[Ee]\x27(?:[^\x27\\]|\\.|\x27\x27)*+(?:\x27|\z)/gcs) {
+      exit 1 if $sql =~ /\G(?:[ \t\n\r\f\x0b]|--[^\n\r]*+)*\x27/;
+      $code .= " \x01 ";
+    } elsif ($sql =~ /\G\x27(?:[^\x27]|\x27\x27)*+(?:\x27|\z)/gc
+      || $sql =~ /\G"(?:[^"]|"")*+(?:"|\z)/gc
+      || $sql =~ /\G--[^\n\r]*/gc) {
+      $code .= " \x01 ";
+    } elsif ($sql =~ /\G([A-Za-z_\x80-\xff][A-Za-z0-9_\$\x80-\xff]*|[0-9]+(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\$\x80-\xff]*)?)/gc) {
+      $code .= $1;
+    } elsif ($sql =~ /\G\/\*/gc) {
+      my $depth = 1;
+      while ($depth > 0 && pos($sql) < length $sql) {
+        if ($sql =~ /\G\/\*/gc) {
+          $depth++;
+        } elsif ($sql =~ /\G\*\//gc) {
+          $depth--;
+        } else {
+          $sql =~ /\G./gcs;
+        }
+      }
+      $code .= " \x01 ";
+    } elsif ($sql =~ /\G(\$(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$)/gc) {
       my $tag = $1;
-      $end = index($sql, $tag, $i + length $tag);
-      $i = $end < 0 ? $n : $end + length $tag;
+      my $end = index($sql, $tag, pos($sql));
+      pos($sql) = $end < 0 ? length $sql : $end + length $tag;
+      $code .= " \x01 ";
     } else {
-      $code .= $c;
-      $i++;
-      next;
+      $sql =~ /\G(.)/gcs;
+      $code .= $1;
     }
-    $code .= " \x01 ";
   }
   $code =~ s/;\s*\z//;
   exit 1 if index($code, ";") >= 0;
@@ -42,8 +50,10 @@ if ! perl -e '
   echo "bin/query: takes one statement that reads: SELECT, WITH, EXPLAIN, SHOW, TABLE or VALUES" >&2
   exit 2
 fi
-PGOPTIONS="${PGOPTIONS:+$PGOPTIONS }-c default_transaction_read_only=on"
-export PGOPTIONS
+options="${PGOPTIONS:+$PGOPTIONS }-c default_transaction_read_only=on -c standard_conforming_strings=on"
+options="${options//\\/\\\\}"
+options="${options//\'/\\\'}"
+conninfo="client_encoding=UTF8 options='$options'"
 writes="SELECT EXISTS (SELECT FROM pg_roles m WHERE pg_has_role(m.oid, 'MEMBER') AND (
   m.rolsuper OR m.rolcreaterole OR m.rolcreatedb OR m.rolbypassrls OR m.rolreplication
   OR m.rolname IN ('pg_execute_server_program', 'pg_write_server_files')
@@ -56,9 +66,9 @@ writes="SELECT EXISTS (SELECT FROM pg_roles m WHERE pg_has_role(m.oid, 'MEMBER')
       OR has_any_column_privilege(m.oid, c.oid, 'INSERT, UPDATE')))
   OR EXISTS (SELECT FROM pg_class c WHERE c.relkind = 'S'
     AND (c.relowner = m.oid OR has_sequence_privilege(m.oid, c.oid, 'USAGE, UPDATE')))))"
-can_write="$(psql --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --command "$writes")"
+can_write="$(psql --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --dbname="$conninfo" --command "$writes")"
 if [ "$can_write" != f ]; then
   echo "bin/query: the role it connects as can change data or schema; set PGUSER to a role that can only read" >&2
   exit 1
 fi
-exec psql --no-psqlrc --set=ON_ERROR_STOP=1 --command "$1"
+exec psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname="$conninfo" --command "$1"

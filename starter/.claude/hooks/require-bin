@@ -1,374 +1,1165 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TOOLS=" bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop brakeman rspec cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2 "
-RUNNERS=" npx pnpm yarn npm bundle uv uvx xcrun "
-RUNNER_VALUE_OPTS=" -p --package --with --from --python --project --directory --sdk -sdk --toolchain "
-SHELLS=" sh bash zsh dash "
-WRAPPERS=" env time command exec nohup nice builtin timeout stdbuf xargs arch caffeinate sudo script "
-WRAPPER_VALUE_OPTS=" -n -u -S -a -s -k --signal --kill-after -I -P -L -d -E "
-KEYWORDS=" if then elif else do while until { ! "
-PYTHONS=" python python3 "
-NODE_VALUE_OPTS=" -r --require --import --loader --experimental-loader -C --conditions --input-type --env-file --title "
-GIT_OPTS_WITH_ARG=" -C -c --git-dir --work-tree --namespace "
-FIND_EXECS=" -exec -execdir -ok -okdir "
-REDIRECT='^[0-9]*(<<<|<<-|<<|&>>|&>|>>|>\||>&|<&|<>|>|<)(.*)$'
-
-if ! command -v jq >/dev/null 2>&1; then
-  echo "require-bin hook: jq is not installed (brew install jq)" >&2
-  exit 2
-fi
+for tool in jq shfmt; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "require-bin hook: $tool is not installed, so no command can be checked; a person has to run brew install $tool" >&2
+    exit 2
+  fi
+done
 
 command="$(jq -r '.tool_input.command // empty')"
 [ -n "$command" ] || exit 0
 
-segments() {
-  perl -e '
-    my ($text, $quote, $part) = ($ARGV[0], "", "");
-    my $i = 0;
-    while ($i < length $text) {
-      my $c = substr($text, $i, 1);
-      my $two = substr($text, $i, 2);
-      if ($quote eq "\x27") {
-        $quote = "" if $c eq "\x27";
-        $part .= $c;
-      } elsif ($two eq "\$(" || $c eq "`") {
-        print "$part\n";
-        $part = "";
-        $i += $two eq "\$(" ? 2 : 1;
+if ! blocked="$(perl -e '
+  use strict;
+  use warnings;
+  use JSON::PP;
+  use IPC::Open2;
+
+  my %TOOLS = map { $_ => 1 } qw(bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop
+    brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2);
+  my %RUNNERS = map { $_ => 1 } qw(npx pnpm yarn npm bundle uv uvx xcrun);
+  my %RUNNER_VALUE = map { $_ => 1 } qw(-p --package --with --from --python --project --directory --sdk -sdk
+    --toolchain);
+  my %SHELLS = map { $_ => 1 } qw(sh bash zsh dash ksh mksh);
+  my %FOREIGN_SHELLS = map { $_ => 1 } qw(csh tcsh fish);
+  my %WRAPPERS = map { $_ => 1 } qw(env time command exec nohup nice builtin timeout stdbuf xargs arch
+    caffeinate sudo script);
+  my %WRAPPER_VALUE = (
+    arch => { map { $_ => 1 } qw(-arch -d -e) },
+    caffeinate => { map { $_ => 1 } qw(-t -w) },
+    sudo => { map { $_ => 1 } qw(-u -g -C -D -h -p -r -R -t -T -U --user --group --close-from --chdir --host
+      --prompt --role --chroot --type --command-timeout --other-user) },
+    time => { map { $_ => 1 } qw(-o -f --output --format) },
+    stdbuf => { map { $_ => 1 } qw(-i -o -e --input --output --error) },
+    nice => { map { $_ => 1 } qw(-n --adjustment) },
+    timeout => { map { $_ => 1 } qw(-s -k --signal --kill-after) },
+    exec => { map { $_ => 1 } qw(-a) },
+    xargs => { map { $_ => 1 } qw(-a -d -E -I -J -L -n -P -R -S -s --arg-file --delimiter --max-args
+      --max-procs --max-chars --process-slot-var) },
+    env => { map { $_ => 1 } qw(-u -C -P -S --unset --chdir --split-string) },
+    script => { map { $_ => 1 } qw(-c -t -T -I -O -B -E -m --command) },
+  );
+  my %OPTIONAL_VALUE = (
+    xargs => { map { $_ => 1 } qw(-e -i -l --eof --replace --max-lines) },
+    env => { map { $_ => 1 } qw(--block-signal --default-signal --ignore-signal) },
+  );
+  my %DECLARES = map { $_ => 1 } qw(export declare readonly typeset local);
+  my %PYTHONS = map { $_ => 1 } qw(python python3);
+  my %NODE_VALUE = map { $_ => 1 } qw(-r --require --import --loader --experimental-loader -C --conditions
+    --input-type --env-file --title);
+  my %GIT_OPTS_WITH_ARG = map { $_ => 1 } qw(-C -c --git-dir --work-tree --namespace --attr-source
+    --config-env);
+  my %GIT_SAFE_SECTIONS = map { $_ => 1 } qw(user color advice log column i18n status format init fetch);
+  my %GIT_SAFE_KEYS = map { $_ => 1 } qw(core.quotepath core.abbrev core.autocrlf core.safecrlf protocol.version
+    push.default safe.directory);
+  my %GIT_COMMIT_MAKERS = map { $_ => 1 } qw(commit-tree update-ref cherry-pick revert am rebase history replay
+    filter-branch filter-repo fast-import replace reset);
+  my %FIND_EXECS = map { $_ => 1 } qw(-exec -execdir -ok -okdir);
+  my %FIND_VALUE = map { $_ => 1 } qw(-name -iname -path -ipath -wholename -iwholename -regex -iregex -lname
+    -ilname -type -xtype -newer -anewer -cnewer -user -group -uid -gid -perm -size -mtime -mmin -atime -amin
+    -ctime -cmin -maxdepth -mindepth -samefile -inum -links -fstype -regextype);
+  my %READ_VALUE = map { $_ => 1 } qw(-d -i -n -N -p -t -u);
+  my %MAPFILE_VALUE = map { $_ => 1 } qw(-d -n -O -s -u -c);
+  my %STDIN_PATHS = map { $_ => 1 } qw(/dev/stdin /dev/fd/0 /proc/self/fd/0);
+  my %ESCAPES = (a => "\a", b => "\b", e => "\e", E => "\e", f => "\f", n => "\n", r => "\r", t => "\t",
+    v => "\x0b", "\\" => "\\", "\x27" => "\x27", "\"" => "\"", "?" => "?");
+  my $depth = 0;
+
+  sub block {
+    print $_[0];
+    exit 0;
+  }
+
+  sub protected {
+    my ($name) = @_;
+    return "check-skip" if $name eq "CI" || $name eq "FLOW_CHECKED_APP";
+    return "shell-code" if $name =~ /\A(?:PS4|BASH_ENV|ENV|BASH_ALIASES|BASH_CMDS)\z/ || $name =~ /\ABASH_FUNC_/;
+    return "git-config" if $name =~ /\AGIT_CONFIG(?:|_GLOBAL|_SYSTEM|_COUNT|_PARAMETERS|_KEY_\d+|_VALUE_\d+)\z/
+      || $name =~ /\AGIT_(?:EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|SSH|SSH_COMMAND|PROXY_COMMAND|ASKPASS|EXEC_PATH)\z/;
+    return;
+  }
+
+  sub guard_name {
+    my ($name) = @_;
+    my $reason = protected($name // "");
+    block($reason) if $reason;
+  }
+
+  sub parse_sh {
+    my ($src) = @_;
+    block("parse") if ++$depth > 32;
+    my $pid = open2(my $out, my $in, "shfmt", "-ln", "bash", "--to-json");
+    binmode $in;
+    binmode $out;
+    print $in $src;
+    close $in;
+    my $json = do { local $/; <$out> };
+    close $out;
+    waitpid($pid, 0);
+    block("parse") if $? != 0 || !defined $json || $json eq "";
+    return JSON::PP->new->utf8->decode($json);
+  }
+
+  sub ansi {
+    my ($v) = @_;
+    my ($s, $i) = ("", 0);
+    while ($i < length $v) {
+      my $c = substr($v, $i, 1);
+      if ($c ne "\\") {
+        $s .= $c;
+        $i++;
         next;
-      } elsif ($quote eq "\"") {
-        $quote = "" if $c eq "\"";
-        $part .= $c;
-      } elsif ($c eq "\x27" || $c eq "\"") {
-        $quote = $c;
-        $part .= $c;
-      } elsif ($c eq "&" && (($i > 0 && substr($text, $i - 1, 1) =~ /[<>]/) || substr($text, $i + 1, 1) eq ">")) {
-        $part .= $c;
-      } elsif ($c =~ /[;&|()\n]/) {
-        print "$part\n";
-        $part = "";
+      }
+      my $r = substr($v, $i + 1);
+      my $ch;
+      if ($r =~ /\A([0-7]{1,3})/) {
+        $ch = chr(oct($1) & 255);
+      } elsif ($r =~ /\Ax([0-9A-Fa-f]{1,2})/ || $r =~ /\Au([0-9A-Fa-f]{1,4})/ || $r =~ /\AU([0-9A-Fa-f]{1,8})/) {
+        $ch = chr(hex $1);
+      } elsif ($r =~ /\Ac(.)/s) {
+        $ch = chr(ord(uc $1) ^ 64);
+      } elsif ($r =~ /\A(.)/s) {
+        $ch = exists $ESCAPES{$1} ? $ESCAPES{$1} : "\\$1";
       } else {
-        $part .= $c;
+        $s .= "\\";
+        last;
+      }
+      return $s if $ch eq "\0";
+      $s .= $ch;
+      $i += 1 + length $&;
+    }
+    return $s;
+  }
+
+  sub sgl_text {
+    my ($p) = @_;
+    return $p->{Dollar} ? ansi($p->{Value} // "") : ($p->{Value} // "");
+  }
+
+  sub unescape {
+    my ($raw, $set) = @_;
+    my $s = "";
+    for (my $i = 0; $i < length $raw; $i++) {
+      my $c = substr($raw, $i, 1);
+      my $d = substr($raw, $i + 1, 1);
+      if ($c eq "\\" && $d eq "\n") {
+        $i++;
+      } elsif ($c eq "\\" && index($set, $d) >= 0 && $d ne "") {
+        $s .= $d;
+        $i++;
+      } else {
+        $s .= $c;
+      }
+    }
+    return $s;
+  }
+
+  sub word_info {
+    my ($word) = @_;
+    my @segs;
+    my $first = 1;
+    for my $p (@{ $word->{Parts} || [] }) {
+      my $type = $p->{Type} // "";
+      if ($type eq "Lit") {
+        my $raw = $p->{Value} // "";
+        if ($first && $raw =~ /\A~[^\/]*/) {
+          push @segs, [$&, "q", "x" x length $&];
+          $raw = substr($raw, length $&);
+        }
+        my ($t, $shape) = ("", "");
+        for (my $i = 0; $i < length $raw; $i++) {
+          my $c = substr($raw, $i, 1);
+          if ($c eq "\\") {
+            my $d = substr($raw, ++$i, 1);
+            next if $d eq "\n" || $d eq "";
+            $t .= $d;
+            $shape .= "x";
+          } else {
+            $t .= $c;
+            $shape .= $c;
+          }
+        }
+        push @segs, [$t, "l", $shape];
+      } elsif ($type eq "SglQuoted") {
+        my $v = sgl_text($p);
+        push @segs, [$v, "l", "x" x length $v];
+      } elsif ($type eq "DblQuoted") {
+        push @segs, ["", "l", ""];
+        for my $q (@{ $p->{Parts} || [] }) {
+          if (($q->{Type} // "") eq "Lit") {
+            my $v = unescape($q->{Value} // "", "\$`\"\\");
+            push @segs, [$v, "l", "x" x length $v];
+          } else {
+            push @segs, ["\$", "q", "x"];
+          }
+        }
+      } else {
+        push @segs, ["\$", "u", "x"];
+      }
+      $first = 0;
+    }
+    my $shape = join "", map { $_->[2] } @segs;
+    my $glob = $shape =~ /[*?]/ || $shape =~ /\[[^\]]*\]/ || $shape =~ /\{[^{}]*(?:,|\.\.)[^{}]*\}/;
+    my $t = join "", map { $_->[0] } @segs;
+    my $unq = $glob || grep { $_->[1] eq "u" } @segs;
+    my $lit = !$unq && !grep { $_->[1] ne "l" } @segs;
+    block("subscript") if $lit && $t =~ /\[[^\]]*(?:\$[({]|`)/;
+    my $name;
+    if ($lit) {
+      ($name = $t) =~ s{\A.*/}{}s;
+    } elsif (!$unq) {
+      my $last = -1;
+      for my $k (0 .. $#segs) {
+        $last = $k if $segs[$k][1] eq "q";
+      }
+      my $tail = join "", map { $_->[0] } @segs[$last + 1 .. $#segs];
+      $name = $1 if $tail =~ m{/([^/]*)\z}s;
+    }
+    return { t => $t, lit => $lit, unq => $unq, name => $name };
+  }
+
+  sub unknown {
+    my ($w) = @_;
+    return { %$w, lit => 0, unq => 1, name => undef };
+  }
+
+  sub delimiter_quoted {
+    my ($redir) = @_;
+    for my $p (@{ $redir->{Word}{Parts} || [] }) {
+      return 1 if ($p->{Type} // "") ne "Lit" || index($p->{Value} // "", "\\") >= 0;
+    }
+    return 0;
+  }
+
+  sub heredoc {
+    my ($redir) = @_;
+    my $quoted = delimiter_quoted($redir);
+    my ($t, $lit) = ("", 1);
+    for my $p (@{ $redir->{Hdoc}{Parts} || [] }) {
+      if (($p->{Type} // "") ne "Lit") {
+        $lit = 0;
+      } elsif ($quoted) {
+        $t .= $p->{Value} // "";
+      } else {
+        $t .= unescape($p->{Value} // "", "\$`\\");
+      }
+    }
+    return { t => $t, lit => $lit };
+  }
+
+  sub stdin_script {
+    my ($stmt, $src) = @_;
+    my $script;
+    for my $redir (@{ $stmt->{Redirs} || [] }) {
+      my $at = $redir->{OpPos}{Offset};
+      my $op = defined $at ? substr($src, $at, 3) : "";
+      my $fd = $redir->{N} ? ($redir->{N}{Value} // "") : "";
+      next unless $fd eq "" || $fd eq "0";
+      if ($redir->{Hdoc}) {
+        $script = heredoc($redir);
+      } elsif ($op =~ /\A<<</) {
+        $script = word_info($redir->{Word});
+      } elsif ($op !~ /\A[>&]/) {
+        $script = { t => "", lit => 0 };
+      }
+    }
+    return $script;
+  }
+
+  sub check_text {
+    my ($text) = @_;
+    my $bytes = $text;
+    utf8::encode($bytes);
+    walk(parse_sh($bytes), $bytes, {});
+  }
+
+  sub check_stdin {
+    my ($stdin) = @_;
+    block("stdin") unless $stdin && $stdin->{lit};
+    check_text($stdin->{t});
+  }
+
+  sub check_script_path {
+    my ($w, $stdin) = @_;
+    return 0 unless $w->{lit};
+    if ($STDIN_PATHS{ $w->{t} }) {
+      check_stdin($stdin);
+      return 1;
+    }
+    block("stdin") if $w->{t} =~ m{\A/dev/fd/};
+    return 0;
+  }
+
+  sub long_match {
+    my ($set, $name) = @_;
+    return $name if $set->{$name};
+    my @hits = grep { index($_, $name) == 0 } grep { /\A--/ } sort keys %$set;
+    return @hits ? $hits[0] : undef;
+  }
+
+  sub read_options {
+    my ($args, $i, $values, $optional, $seen) = @_;
+    while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
+      my $w = $args->[$i];
+      my $t = $w->{t};
+      return $i + 1 if $t eq "--";
+      if ($t =~ /\A(--[^=]+)(?:=(.*))?\z/s) {
+        my ($name, $value) = ($1, $2);
+        my $full = long_match($values, $name);
+        if (defined $full) {
+          $seen->($full, defined $value ? { %$w, t => $value } : $args->[$i + 1]);
+          $i += defined $value ? 1 : 2;
+          next;
+        }
+        $full = long_match($optional, $name);
+        $seen->($full, defined $value ? { %$w, t => $value } : undef) if defined $full;
+        $i++;
+        next;
+      }
+      if ($values->{$t}) {
+        $seen->($t, $args->[$i + 1]);
+        $i += 2;
+        next;
+      }
+      my ($cluster, $step) = (substr($t, 1), 1);
+      for my $k (0 .. length($cluster) - 1) {
+        my $letter = "-" . substr($cluster, $k, 1);
+        my $rest = substr($cluster, $k + 1);
+        if ($values->{$letter}) {
+          $seen->($letter, $rest eq "" ? $args->[$i + 1] : { %$w, t => $rest });
+          $step = 2 if $rest eq "";
+          last;
+        }
+        if ($optional->{$letter}) {
+          $seen->($letter, $rest eq "" ? undef : { %$w, t => $rest });
+          last;
+        }
+      }
+      $i += $step;
+    }
+    return $i;
+  }
+
+  sub skip_options {
+    my ($args, $i, $values) = @_;
+    while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
+      $i += $values->{ $args->[$i]{t} } ? 2 : 1;
+    }
+    return $i;
+  }
+
+  sub joined {
+    my @words = @_;
+    for (@words) {
+      block("expansion") unless $_->{lit};
+    }
+    return join " ", map { $_->{t} } @words;
+  }
+
+  sub find_execs {
+    my ($args, $j) = @_;
+    my @risky;
+    my $later = 0;
+    for my $k (reverse $j + 1 .. $#$args) {
+      $risky[$k] = $later;
+      my $w = $args->[$k];
+      $later = 1 if $w->{unq} || ($w->{lit} && ($w->{t} eq ";" || $w->{t} eq "+"));
+    }
+    $j++;
+    while ($j < @$args) {
+      my $w = $args->[$j];
+      block("expansion") unless $w->{lit} || (!$w->{unq} && !$risky[$j]);
+      if ($w->{lit} && $FIND_EXECS{ $w->{t} }) {
+        my @run;
+        $j++;
+        while ($j < @$args && !($args->[$j]{lit} && ($args->[$j]{t} eq ";" || $args->[$j]{t} eq "+"))) {
+          my $r = $args->[$j++];
+          push @run, index($r->{t}, "{}") >= 0 ? unknown($r) : $r;
+        }
+        check_argv(\@run, undef);
+      } elsif ($w->{lit} && $FIND_VALUE{ $w->{t} }) {
+        $j++;
+      }
+      $j++;
+    }
+  }
+
+  sub git_config_ok {
+    my ($key) = @_;
+    $key = lc $key;
+    return 1 if $GIT_SAFE_KEYS{$key};
+    my ($section) = $key =~ /\A([^.]+)\./;
+    return defined $section && $GIT_SAFE_SECTIONS{$section} && $key !~ /\.(?:textconv|command|program|cmd|helper)\z/;
+  }
+
+  sub git_subcommand {
+    my ($args, $j, $config, $dirs) = @_;
+    while ($j < @$args) {
+      my $w = $args->[$j];
+      if ($w->{lit} && $w->{t} eq "--") {
+        return -1;
+      } elsif ($w->{lit} && ($w->{t} eq "-c" || $w->{t} eq "--config-env" || $w->{t} =~ /\A--config-env=/)) {
+        my $value = $w->{t} =~ /\A--config-env=(.*)\z/s ? { %$w, t => $1 } : $args->[$j + 1];
+        my $from_env = $w->{t} ne "-c";
+        block("expansion") unless $value && $value->{lit};
+        my ($key, $setting) = split /=/, $value->{t}, 2;
+        block("git-config") unless git_config_ok($key) || (!$from_env && lc($key) =~ /\Aalias\./);
+        $config->{ lc $key } = $setting // "true" unless $from_env;
+        $j += $w->{t} =~ /=/ ? 1 : 2;
+      } elsif ($w->{lit} && $w->{t} =~ /\A--exec-path=/) {
+        block("git-config");
+      } elsif ($w->{lit} && $w->{t} =~ /\A(-C|--git-dir|--work-tree)\z/) {
+        my $value = $args->[$j + 1];
+        if ($value && $value->{lit}) {
+          push @$dirs, $w->{t}, $value->{t};
+        } else {
+          $config->{"\0unknown"} = 1;
+        }
+        $j += 2;
+      } elsif ($w->{lit} && $w->{t} =~ /\A(--git-dir|--work-tree)=/) {
+        push @$dirs, $w->{t};
+        $j++;
+      } elsif ($w->{lit} && $GIT_OPTS_WITH_ARG{ $w->{t} }) {
+        $j += 2;
+      } elsif (!$w->{lit}) {
+        block("expansion");
+      } elsif ($w->{t} =~ /\A-/) {
+        $j++;
+      } else {
+        return $j;
+      }
+    }
+    return -1;
+  }
+
+  sub quietly {
+    my @command = @_;
+    open(my $saved, ">&", \*STDERR) or return;
+    open(STDERR, ">", "/dev/null") or return;
+    my $out = "";
+    if (open(my $fh, "-|", @command)) {
+      $out = do { local $/; <$fh> } // "";
+      close $fh;
+    }
+    open(STDERR, ">&", $saved);
+    chomp $out;
+    return $out;
+  }
+
+  my (%GIT_COMMANDS, %GIT_DEPRECATED);
+  our %ASSIGNED;
+
+  sub git_known {
+    my ($sub) = @_;
+    unless (%GIT_COMMANDS) {
+      %GIT_COMMANDS = map { $_ => 1 } split /\n/, quietly("git", "--list-cmds=main,others");
+      %GIT_DEPRECATED = map { $_ => 1 } split /\n/, quietly("git", "--list-cmds=deprecated");
+    }
+    return $GIT_COMMANDS{$sub} ? ($GIT_DEPRECATED{$sub} ? 1 : 2) : 0;
+  }
+
+  sub git_alias {
+    my ($sub, $config, $dirs) = @_;
+    return if git_known($sub) == 2;
+    for my $key ("alias.$sub", "alias.$sub.command") {
+      my $value = $config->{$key};
+      $value = quietly("git", @$dirs, "config", "--get", $key) unless defined $value;
+      return $value if defined $value && $value ne "";
+    }
+    return;
+  }
+
+  sub split_cmdline {
+    my ($text) = @_;
+    my (@words, $word, $quote);
+    for (my $k = 0; $k < length $text; $k++) {
+      my $c = substr($text, $k, 1);
+      if (!defined $quote && $c =~ /\s/) {
+        push @words, $word if defined $word;
+        undef $word;
+        next;
+      }
+      $word //= "";
+      if ($c eq "\\" && (!defined $quote || $quote eq "\"")) {
+        $word .= substr($text, ++$k, 1);
+      } elsif (defined $quote && $c eq $quote) {
+        undef $quote;
+      } elsif (!defined $quote && ($c eq "\x27" || $c eq "\"")) {
+        $quote = $c;
+      } else {
+        $word .= $c;
+      }
+    }
+    push @words, $word if defined $word;
+    return map { (my $name = $_) =~ s{\A.*/}{}s; +{ t => $_, lit => 1, unq => 0, name => $name } } @words;
+  }
+
+  sub option_value {
+    my ($args, $k, $names) = @_;
+    my $t = $args->[$k]{t};
+    for my $name (@$names) {
+      return $args->[$k + 1] if $t eq $name;
+      return { %{ $args->[$k] }, t => $1 } if $t =~ /\A\Q$name\E=(.*)\z/s;
+    }
+    return;
+  }
+
+  sub git_rest {
+    my ($args, $j, $sub) = @_;
+    my @rest = @$args[$j + 1 .. $#$args];
+    my @texts = map { $_->{t} } @rest;
+    my %flags = map { $_ => 1 } @texts;
+    my $recovery = @texts == 1 && $texts[0] =~ /\A--(?:abort|quit)\z/;
+    block("commit") if $GIT_COMMIT_MAKERS{$sub} && !($recovery && $sub =~ /\A(?:cherry-pick|revert|am|rebase)\z/);
+    block("commit") if $sub eq "branch" && grep { /\A-[a-zA-Z]*[fMC]|\A--force\z/ } @texts;
+    block("commit") if $sub eq "switch" && grep { /\A-[a-zA-Z]*C|\A--force-create/ } @texts;
+    block("commit") if ($sub eq "checkout" || $sub eq "worktree") && grep { /\A-[a-zA-Z]*B/ } @texts;
+    block("commit") if $sub eq "symbolic-ref" && (grep { !/\A-/ } @texts) >= 2;
+    block("commit") if $sub eq "hash-object" && grep { /\A-[a-zA-Z]*w/ } @texts;
+    block("commit") if $sub eq "stash" && @texts && $texts[0] =~ /\A(?:create|store)\z/;
+    block("commit") if ($sub eq "push" || $sub eq "fetch") && (grep { !/\A-/ } @texts)[0] && (grep { !/\A-/ } @texts)[0] eq ".";
+    if ($sub eq "config") {
+      return if grep { /\A(?:--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|get|list)\z/ } @texts;
+      block("git-config") if grep { /\A(?:-e|--edit)\z/ } @texts;
+      for my $w (@rest) {
+        block("expansion") unless $w->{lit};
+        next if $w->{t} =~ /\A-/ || $w->{t} =~ /\A(?:set|unset|rename-section|remove-section)\z/;
+        block("git-config") unless git_config_ok($w->{t});
+        last;
+      }
+    }
+    for my $k (0 .. $#rest) {
+      my $value = option_value(\@rest, $k, ["--upload-pack", "--receive-pack", "--exec", "--extcmd"])
+        // ($sub =~ /\A(?:clone|ls-remote)\z/ ? option_value(\@rest, $k, ["-u"]) : undef)
+        // ($sub eq "difftool" ? option_value(\@rest, $k, ["-x"]) : undef);
+      check_text(joined($value)) if $value;
+    }
+    if ($sub eq "bisect" && @texts && $texts[0] eq "run") {
+      check_argv([@rest[1 .. $#rest]], undef);
+    }
+    if ($sub eq "submodule" && grep { $_ eq "foreach" } @texts) {
+      my @cmd = @rest;
+      shift @cmd while @cmd && $cmd[0]{t} ne "foreach";
+      shift @cmd;
+      shift @cmd while @cmd && $cmd[0]{t} =~ /\A-/;
+      check_text(joined(@cmd));
+    }
+    if ($sub eq "for-each-repo") {
+      my $k = 0;
+      $k++ while $k < @rest && $rest[$k]{t} =~ /\A-/ && $rest[$k]{t} ne "--";
+      $k++ if $k < @rest && $rest[$k]{t} eq "--";
+      check_argv([$args->[0], @rest[$k .. $#rest]], undef);
+    }
+  }
+
+  sub check_git {
+    my ($args, $i) = @_;
+    block("parse") if ++$depth > 64;
+    my (%config, @dirs);
+    my $j = git_subcommand($args, $i + 1, \%config, \@dirs);
+    return if $j < 0;
+    my $sub = $args->[$j]{t};
+    block("commit") if $sub eq "commit";
+    my $alias = git_alias(lc $sub, \%config, \@dirs);
+    if (defined $alias) {
+      if ($alias =~ /\A\s*!(.*)\z/s) {
+        check_text(join " ", $1, joined(@$args[$j + 1 .. $#$args]));
+        return;
+      }
+      check_argv([@$args[0 .. $j - 1], split_cmdline($alias), @$args[$j + 1 .. $#$args]], undef);
+      return;
+    }
+    block("git-unknown") unless git_known($sub);
+    git_rest($args, $j, $sub);
+    block("force-push") if $sub =~ /\Aremote-/;
+    if ($sub eq "remote") {
+      for my $w (@$args[$j + 1 .. $#$args]) {
+        block("force-push") if $w->{t} =~ /\A--([^=]+)/ && index("mirror", $1) == 0;
+      }
+    }
+    return unless $sub =~ /\A(?:push|send-pack|http-push)\z/;
+    if ($sub eq "push") {
+      block("push-expansion") if $config{"\0unknown"} || grep { $ASSIGNED{$_} } qw(GIT_DIR GIT_COMMON_DIR HOME XDG_CONFIG_HOME);
+      my $mirror = quietly("git", @dirs, "config", "--type=bool", "--get-regexp", "^remote\\..*\\.mirror\$");
+      my $pushes = quietly("git", @dirs, "config", "--get-regexp", "^remote\\..*\\.push\$");
+      block("force-push") if $mirror =~ /\s+true\s*$/m || $pushes =~ /\.push\s+\+/m;
+      my $common = quietly("git", @dirs, "rev-parse", "--path-format=absolute", "--git-common-dir");
+      if ($common ne "" && opendir(my $dh, "$common/remotes")) {
+        for my $file (grep { !/\A\./ } readdir $dh) {
+          open(my $fh, "<", "$common/remotes/$file") or next;
+          block("force-push") if grep { /\APush:\s*\+/ } <$fh>;
+        }
+      }
+    }
+    my $options = 1;
+    for my $w (@$args[$j + 1 .. $#$args]) {
+      block("push-expansion") unless $w->{lit};
+      my $t = $w->{t};
+      if ($t eq "--") {
+        $options = 0;
+        next;
+      }
+      block("force-push") if $t =~ /\A\+/;
+      next unless $options;
+      if ($t =~ /\A--([^=]+)/) {
+        my $name = $1;
+        block("force-push") if grep { index($_, $name) == 0 } qw(force force-with-lease force-if-includes mirror);
+        next;
+      }
+      if ($t =~ /\A-(.*)/s) {
+        (my $cluster = $1) =~ s/o.*//s;
+        block("force-push") if index($cluster, "f") >= 0;
+      }
+    }
+  }
+
+  my %RAKE_OPTS = (
+    (map { $_ => "" } qw(-A -B -n -m -N -q -s -g -G -t -v -X --all --build-all --comments --dry-run --multitask
+      --no-search --nosearch --quiet --rules --silent --system --no-system --nosystem --verbose
+      --no-deprecation-warnings --trace --backtrace)),
+    (map { $_ => "x" } qw(-D -P -T -V -W -h -H -e -p --describe --prereqs --tasks --version --where --help --execute
+      --execute-print)),
+    (map { $_ => "r" } qw(-E -I -R -r --execute-continue --libdir --rakelibdir --rakelib --require
+      --suppress-backtrace)),
+    (map { $_ => "p" } qw(-C -f -j --directory --rakefile --jobs --job-stats)),
+  );
+
+  sub check_rake {
+    my ($args, $i) = @_;
+    my @tasks;
+    for (my $k = $i + 1; $k < @$args; $k++) {
+      my $w = $args->[$k];
+      block("expansion") unless $w->{lit};
+      my $t = $w->{t};
+      my $takes = sub {
+        my ($kind) = @_;
+        return $kind eq "r" || ($kind eq "p" && $k + 1 < @$args && $args->[$k + 1]{t} !~ /\A-./s);
+      };
+      if ($t =~ /\A(--[^=]+)(=.*)?\z/s) {
+        my $kind = $RAKE_OPTS{$1} // block("rake test");
+        return if $kind eq "x";
+        $k++ if !defined $2 && $takes->($kind);
+      } elsif ($t =~ /\A-./s) {
+        for my $n (1 .. length($t) - 1) {
+          my $kind = $RAKE_OPTS{ "-" . substr($t, $n, 1) } // block("rake test");
+          return if $kind eq "x";
+          next if $kind eq "";
+          $k++ if $n == length($t) - 1 && $takes->($kind);
+          last;
+        }
+      } elsif ($t ne "-" && $t !~ /\A\w+=/) {
+        push @tasks, $t;
+      }
+    }
+    block("rake test") if !@tasks || grep { /\A(?:rake:|\^+)?(?:test|default)(?:[:\[]|\z)/ && $_ ne "test:prepare" } @tasks;
+  }
+
+  my %RAILS_THOR = map { $_ => 1 } qw(about app:update application boot console c credentials credentials:diff
+    credentials:edit credentials:fetch credentials:show db:system:change dbconsole db destroy d dev dev:cache
+    devcontainer encrypted encrypted:edit encrypted:show generate g help initializers middleware new notes plugin
+    restart routes runner r secret server s stats unused_routes version -h -? --help -v --version test t);
+
+  sub ruby_script {
+    my ($args, $k) = @_;
+    while ($k < @$args) {
+      my $w = $args->[$k];
+      block("expansion") unless $w->{lit};
+      my $t = $w->{t};
+      return $k if $t !~ /\A-./s;
+      return $k + 1 if $t eq "--";
+      my $step = 1;
+      if ($t !~ /\A--/) {
+        for my $n (1 .. length($t) - 1) {
+          my $c = substr($t, $n, 1);
+          return -1 if $c eq "e";
+          if (index("IrCE", $c) >= 0) {
+            $step = 2 if $n == length($t) - 1;
+            last;
+          }
+          last if index("FxiKW0", $c) >= 0;
+        }
+      }
+      $k += $step;
+    }
+    return $k;
+  }
+
+  sub check_python {
+    my ($args, $i) = @_;
+    $i++;
+    while ($i < @$args) {
+      my $w = $args->[$i];
+      block("expansion") unless defined $w->{name};
+      my $t = $w->{t};
+      return if $t !~ /\A-/ || $t eq "--" || $t eq "-";
+      block("expansion") unless $w->{lit};
+      my $cluster = substr($t, 1);
+      if ($cluster =~ /\A-/) {
+        $i++;
+        next;
+      }
+      while ($cluster ne "") {
+        my $letter = substr($cluster, 0, 1, "");
+        return if $letter eq "c";
+        if ($letter eq "m") {
+          my $module = $cluster ne "" ? { t => $cluster, lit => 1 } : $args->[$i + 1];
+          return unless $module;
+          block("expansion") unless $module->{lit};
+          block($module->{t}) if $TOOLS{ $module->{t} };
+          return;
+        }
+        if ($letter eq "W" || $letter eq "X") {
+          $i++ if $cluster eq "";
+          last;
+        }
       }
       $i++;
     }
-    print "$part\n";
-  ' "$1"
-}
+  }
 
-skip_assignments() {
-  while [ "$i" -lt "${#words[@]}" ]; do
-    if [[ "${words[$i]}" == [A-Za-z_]*=* ]]; then
-      name="${words[$i]%%=*}"
-      case "${name%+}" in
-        CI | FLOW_CHECKED_APP) blocked="check-skip" ;;
-      esac
-      i=$((i + 1))
-    elif [[ "${words[$i]}" =~ $REDIRECT ]]; then
-      if [ -n "${BASH_REMATCH[2]}" ]; then
-        i=$((i + 1))
-      else
-        i=$((i + 2))
-      fi
-    else
-      return 0
-    fi
-  done
-}
+  sub check_runner {
+    my ($args, $i) = @_;
+    while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
+      my $t = $args->[$i]{t};
+      if ($t eq "-c" || $t eq "--call" || $t eq "--shell-mode") {
+        check_text(joined($args->[$i + 1] // { t => "", lit => 1 }));
+        return -1;
+      }
+      if ($t =~ /\A--call=(.*)\z/s) {
+        block("expansion") unless $args->[$i]{lit};
+        check_text($1);
+        return -1;
+      }
+      $i += $RUNNER_VALUE{$t} ? 2 : 1;
+    }
+    return $i;
+  }
 
-skip_env_options() {
-  local w
-  while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" == -* ]]; do
-    w="${words[$i]}"
-    case "$w" in
-      -S | --split-string)
-        i=$((i + 1))
-        return 0
-        ;;
-      -S*)
-        words[i]="${w#-S}"
-        return 0
-        ;;
-      --split-string=*)
-        words[i]="${w#--split-string=}"
-        return 0
-        ;;
-      -u | -C | -P | --unset | --chdir) i=$((i + 2)) ;;
-      *) i=$((i + 1)) ;;
-    esac
-  done
-}
+  sub check_builtin {
+    my ($args, $i, $word) = @_;
+    my @rest = @$args[$i + 1 .. $#$args];
+    if ($word eq "trap") {
+      shift @rest while @rest && $rest[0]{lit} && $rest[0]{t} =~ /\A-[lp]\z/;
+      shift @rest if @rest && $rest[0]{lit} && $rest[0]{t} eq "--";
+      if (@rest >= 2) {
+        block("expansion") unless $rest[0]{lit};
+        check_text($rest[0]{t}) unless $rest[0]{t} eq "-" || $rest[0]{t} eq "";
+      }
+    } elsif ($word eq "read") {
+      for (my $k = 0; $k < @rest; $k++) {
+        my $t = $rest[$k]{t};
+        if ($t eq "-a") {
+          guard_name($rest[++$k]{t}) if $k + 1 < @rest;
+        } elsif ($t =~ /\A-a(.+)\z/s) {
+          guard_name($1);
+        } elsif ($READ_VALUE{$t}) {
+          $k++;
+        } elsif ($t !~ /\A-/) {
+          block("expansion") unless $rest[$k]{lit};
+          guard_name($t);
+        }
+      }
+    } elsif ($word eq "printf") {
+      for (my $k = 0; $k < @rest; $k++) {
+        my $t = $rest[$k]{t};
+        last if $t eq "--" || $t !~ /\A-/;
+        if ($t eq "-v" && $k + 1 < @rest) {
+          block("expansion") unless $rest[$k + 1]{lit};
+          guard_name($rest[++$k]{t});
+        } elsif ($t =~ /\A-v(.+)\z/s) {
+          guard_name($1);
+        }
+      }
+    } elsif ($word eq "getopts") {
+      if (@rest >= 2) {
+        block("expansion") unless $rest[1]{lit};
+        guard_name($rest[1]{t});
+      }
+    } elsif ($word eq "mapfile" || $word eq "readarray") {
+      my $name;
+      for (my $k = 0; $k < @rest; $k++) {
+        my $t = $rest[$k]{t};
+        if ($t eq "-C" && $k + 1 < @rest) {
+          check_text(joined($rest[++$k]));
+        } elsif ($t =~ /\A-C(.+)\z/s) {
+          block("expansion") unless $rest[$k]{lit};
+          check_text($1);
+        } elsif ($MAPFILE_VALUE{$t}) {
+          $k++;
+        } elsif ($t !~ /\A-/) {
+          block("expansion") unless $rest[$k]{lit};
+          $name = $t;
+        }
+      }
+      guard_name($name) if defined $name;
+    } elsif ($word eq "alias") {
+      for (@rest) {
+        block("alias") if !$_->{lit} || index($_->{t}, "=") >= 0;
+      }
+    } elsif ($word eq "hash") {
+      for (@rest) {
+        block("alias") if !$_->{lit} || $_->{t} =~ /\A-[a-z]*p/;
+      }
+    }
+  }
 
-skip_options() {
-  while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" == -* ]]; do
-    if [[ "$1" == *" ${words[$i]} "* ]]; then
-      i=$((i + 2))
-    else
-      i=$((i + 1))
-    fi
-  done
-}
+  sub check_argv {
+    my ($args, $stdin) = @_;
+    my ($i, $xargs, $last) = (0, 0, "");
+    my $repl;
+    while ($i < @$args) {
+      my $w = $args->[$i];
+      if ($w->{lit} && $w->{t} eq "--") {
+        $i++;
+        next;
+      }
+      if ($i > 0 && $w->{lit} && $w->{t} =~ /\A([^=]*)=/s) {
+        (my $name = $1) =~ s/\+\z//;
+        guard_name($name);
+        $ASSIGNED{$name} = 1;
+        $i++;
+        next;
+      }
+      block("expansion") unless defined $w->{name};
+      my $n = $w->{name};
+      if ($DECLARES{$n}) {
+        for my $v (@$args[$i + 1 .. $#$args]) {
+          block("expansion") unless $v->{lit};
+          guard_name($1) if $v->{t} =~ /\A([^=+-][^=+]*)\+?(?:=|\z)/s;
+        }
+        return;
+      }
+      return if $n eq "command" && $i + 1 < @$args && $args->[$i + 1]{t} =~ /\A-[vV]\z/;
+      last unless $WRAPPERS{$n};
+      ($last, $i) = ($n, $i + 1);
+      $xargs = 1 if $n eq "xargs";
+      my ($string, $missing) = (undef, { t => "", lit => 1 });
+      my $seen = sub {
+        my ($opt, $value) = @_;
+        if (($n eq "env" && $opt =~ /\A(?:-S|--split-string)\z/) || ($n eq "script" && $opt =~ /\A(?:-c|--command)\z/)) {
+          $string = $value // $missing;
+        } elsif ($n eq "xargs" && $opt =~ /\A-[IJ]\z/) {
+          $repl = $value ? $value->{t} : undef;
+        } elsif ($n eq "xargs" && $opt =~ /\A(?:-i|--replace)\z/) {
+          $repl = $value && $value->{t} ne "" ? $value->{t} : "{}";
+        }
+      };
+      $i = read_options($args, $i, $WRAPPER_VALUE{$n} || {}, $OPTIONAL_VALUE{$n} || {}, $seen);
+      if ($string) {
+        block("expansion") unless $string->{lit};
+        check_text(join " ", $string->{t}, joined(@$args[$i .. $#$args]));
+        return;
+      }
+      $i++ if $n eq "timeout" || $n eq "script";
+    }
+    if ($i >= @$args) {
+      block("xargs") if $xargs && $last ne "xargs";
+      return;
+    }
+    if (defined $repl && $repl ne "") {
+      $args = [map { index($_->{t}, $repl) >= 0 ? unknown($_) : $_ } @$args];
+    }
+    my $w = $args->[$i];
+    block("expansion") unless defined $w->{name};
+    if ($w->{lit} && "/$w->{t}/" =~ m{\A/(?:\./)?bin/} && "/$w->{t}/" =~ m{/\.\./}) {
+      block("climb");
+    }
+    block("shell") if $FOREIGN_SHELLS{ $w->{name} };
+    if ($SHELLS{ $w->{name} }) {
+      $i++;
+      my ($cmode, $smode) = (0, 0);
+      while ($i < @$args) {
+        my $t = $args->[$i]{t};
+        if ($t !~ /\A[-+]/) {
+          block("expansion") unless defined $args->[$i]{name};
+          last;
+        }
+        block("expansion") unless $args->[$i]{lit};
+        if ($t eq "--" || $t eq "-") {
+          $i++;
+          last;
+        } elsif ($t =~ /\A--(?:rcfile|init-file|emulate)\z/) {
+          $i += 2;
+        } elsif ($t =~ /\A--/) {
+          $i++;
+        } elsif ($t =~ /\A[-+]([A-Za-z]+)\z/) {
+          my $cluster = $1;
+          $cmode = 1 if $t =~ /\A-/ && index($cluster, "c") >= 0;
+          $smode = 1 if $t =~ /\A-/ && index($cluster, "s") >= 0;
+          $i += 1 + ($cluster =~ tr/oO//);
+        } else {
+          last;
+        }
+      }
+      if ($cmode) {
+        return if $i >= @$args;
+        block("expansion") unless $args->[$i]{lit};
+        check_text($args->[$i]{t});
+        return;
+      }
+      if ($smode || $i >= @$args) {
+        check_stdin($stdin);
+        return;
+      }
+      return if check_script_path($args->[$i], $stdin);
+    } elsif ($w->{name} eq "." || $w->{name} eq "source") {
+      $i++;
+      $i++ if $i < @$args && $args->[$i]{lit} && $args->[$i]{t} eq "--";
+      return if $i < @$args && check_script_path($args->[$i], $stdin);
+    }
+    return if $i >= @$args;
+    $w = $args->[$i];
+    block("expansion") unless defined $w->{name};
+    my $word = $w->{name};
+    if ($word eq "eval") {
+      my @rest = @$args[$i + 1 .. $#$args];
+      shift @rest if @rest && $rest[0]{lit} && $rest[0]{t} eq "--";
+      check_text(joined(@rest));
+      return;
+    }
+    if ($word eq "find") {
+      find_execs($args, $i);
+      return;
+    }
+    check_builtin($args, $i, $word);
+    if ($word eq "node") {
+      $i = skip_options($args, $i + 1, \%NODE_VALUE);
+      return if $i >= @$args;
+      block("expansion") unless defined $args->[$i]{name};
+      ($word = $args->[$i]{name}) =~ s/\.[^.]*js\z//;
+    }
+    if ($word eq "git") {
+      check_git($args, $i);
+      return;
+    }
+    block("stamp-rules") if $word eq "stamp-rules";
+    if ($word eq "gh") {
+      my @texts = map { $_->{t} } @$args[$i + 1 .. $#$args];
+      block("force-push") if @texts >= 2 && $texts[0] eq "repo" && $texts[1] eq "sync" && grep { /\A--force/ } @texts;
+      if (@texts && $texts[0] eq "api") {
+        block("force-push") if grep { /updateRef/i } @texts;
+        block("force-push") if (grep { m{git/refs} } @texts)
+          && grep { /\A(?:-X|--method|-f|-F|--field|--raw-field|--input)/ } @texts;
+      }
+    }
+    if ($RUNNERS{$word}) {
+      $i = check_runner($args, $i + 1);
+      return if $i < 0;
+      if ($i < @$args && $args->[$i]{lit} && $args->[$i]{t} =~ /\A(?:exec|run|x|dlx)\z/) {
+        $i = check_runner($args, $i + 1);
+        return if $i < 0;
+      }
+      return if $i >= @$args;
+      block("expansion") unless defined $args->[$i]{name};
+      if ($args->[$i]{t} =~ /\s/) {
+        check_text($args->[$i]{t});
+        return;
+      }
+      ($word = $args->[$i]{name}) =~ s/\@.*//s;
+    }
+    if ($PYTHONS{ $word =~ s/[0-9.].*\z//sr }) {
+      check_python($args, $i);
+      return;
+    }
+    if ($xargs && !(defined $repl && $repl ne "") && ($word eq "ruby" || $word eq "rails" || $word eq "rake")) {
+      $args = [@$args, { t => "", lit => 0, unq => 1, name => undef }];
+    }
+    if ($word eq "ruby") {
+      $i = ruby_script($args, $i + 1);
+      return if $i < 0 || $i >= @$args;
+      block("expansion") unless defined $args->[$i]{name};
+      $word = $args->[$i]{name};
+      block("rails test") if $word =~ /\A(?:test_.*|.*_test)\.rb\z/s;
+    }
+    block($word) if $TOOLS{$word};
+    if ($word eq "rails" && $i + 1 < @$args) {
+      block("expansion") unless $args->[$i + 1]{lit};
+      my $first = $args->[$i + 1]{t};
+      block("rails test") if $first =~ /\A(?:test|t)(?::|\z)/ && $first ne "test:prepare";
+      check_rake($args, $i) unless $RAILS_THOR{$first};
+    }
+    check_rake($args, $i) if $word eq "rake";
+  }
 
-script_command() {
-  while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" == -* ]]; do
-    case "${words[$i]}" in
-      -c | --command)
-        check_text "${words[*]:$((i + 1))}"
-        i="${#words[@]}"
-        return 0
-        ;;
-      -t | -T | -I | -O | -B | -E | -m) i=$((i + 2)) ;;
-      *) i=$((i + 1)) ;;
-    esac
-  done
-  i=$((i + 1))
-}
+  sub check_assign {
+    my ($assign, $declared) = @_;
+    if ($assign->{Name}) {
+      guard_name($assign->{Name}{Value});
+    } elsif ($assign->{Naked} && $assign->{Value}) {
+      my $w = word_info($assign->{Value});
+      block("expansion") unless $w->{lit};
+      guard_name($1) if $w->{t} =~ /\A([^=+-][^=+]*)\+?(?:=|\z)/s;
+      return;
+    }
+    return unless $assign->{Value};
+    my $w = word_info($assign->{Value});
+    guard_name($w->{t}) if $declared && $w->{lit};
+  }
 
-skip_wrappers() {
-  local wrapper
-  while [ "$i" -lt "${#words[@]}" ]; do
-    skip_assignments
-    [ "$i" -lt "${#words[@]}" ] || return 0
-    case " ${words[$i]##*/} " in
-      " export " | " declare " | " readonly " | " typeset " | " local ")
-        i=$((i + 1))
-        skip_options ""
-        skip_assignments
-        return 0
-        ;;
-    esac
-    if [[ "$KEYWORDS" == *" ${words[$i]} "* ]]; then
-      i=$((i + 1))
-      continue
-    fi
-    wrapper="${words[$i]##*/}"
-    if [ "$wrapper" = command ] && [[ "${words[$((i + 1))]:-}" == -[vV] ]]; then
-      i="${#words[@]}"
-      return 0
-    fi
-    [[ "$WRAPPERS" == *" $wrapper "* ]] || return 0
-    i=$((i + 1))
-    case "$wrapper" in
-      env) skip_env_options ;;
-      arch) skip_options " -arch -d -e " ;;
-      caffeinate) skip_options " -t -w " ;;
-      sudo) skip_options " -u -g -C -D -h -p -r -t -T -U " ;;
-      script) script_command ;;
-      *) skip_options "$WRAPPER_VALUE_OPTS" ;;
-    esac
-    [ -z "$blocked" ] || return 0
-    if [ "$wrapper" = timeout ]; then
-      i=$((i + 1))
-    fi
-  done
-}
+  sub check_stmt {
+    my ($stmt, $src, $ctx) = @_;
+    for my $redir (@{ $stmt->{Redirs} || [] }) {
+      unless ($redir->{Hdoc}) {
+        my $at = $redir->{OpPos}{Offset};
+        my $op = defined $at ? substr($src, $at, 2) : ">";
+        my $target = $redir->{Word} ? word_info($redir->{Word}) : { t => "", lit => 1 };
+        block("git-write") if $op =~ /\A(?:>|&>|<>)/ && $target->{t} =~ m{(?:\A|/)\.git(?:/|\z)};
+        next;
+      }
+      block("parse") if $ctx->{bq};
+      for my $p (@{ $redir->{Word}{Parts} || [] }) {
+        my $type = $p->{Type} // "";
+        block("parse") if $type eq "SglQuoted" && $p->{Dollar};
+        if ($type eq "DblQuoted") {
+          for my $q (@{ $p->{Parts} || [] }) {
+            block("parse") if index($q->{Value} // "\\", "\\") >= 0;
+          }
+        }
+      }
+    }
+    my $cmd = $stmt->{Cmd};
+    my $type = $cmd->{Type} // "";
+    if ($type eq "DeclClause") {
+      check_assign($_, 1) for @{ $cmd->{Args} || [] };
+      return;
+    }
+    return unless $type eq "CallExpr";
+    check_assign($_, 0) for @{ $cmd->{Assigns} || [] };
+    local %ASSIGNED = map { (($_->{Name} ? $_->{Name}{Value} : "") // "") => 1 } @{ $cmd->{Assigns} || [] };
+    my @args = map { word_info($_) } @{ $cmd->{Args} || [] };
+    check_argv(\@args, stdin_script($stmt, $src)) if @args;
+  }
 
-git_commits() {
-  local j="$1" w
-  while [ "$j" -lt "${#words[@]}" ]; do
-    w="${words[$j]}"
-    if [ "$w" = "--" ]; then
-      return 1
-    elif [[ "$GIT_OPTS_WITH_ARG" == *" $w "* ]]; then
-      j=$((j + 2))
-    elif [[ "$w" == -* ]]; then
-      j=$((j + 1))
-    else
-      [ "$w" = "commit" ]
-      return
-    fi
-  done
-  return 1
-}
+  sub check_param {
+    my ($node, $src) = @_;
+    my $name = $node->{Param} ? ($node->{Param}{Value} // "") : "";
+    guard_name($name) if $node->{Exp};
+    my $from = $node->{Dollar}{Offset};
+    my $to = $node->{Rbrace}{Offset};
+    if (defined $from && defined $to && $to > $from) {
+      block("shell-code") if substr($src, $from, $to - $from + 1) =~ /\@P\}\z/;
+    }
+  }
 
-git_force_pushes() {
-  local j="$1" w cluster
-  while [ "$j" -lt "${#words[@]}" ]; do
-    w="${words[$j]}"
-    if [[ "$GIT_OPTS_WITH_ARG" == *" $w "* ]]; then
-      j=$((j + 2))
-    elif [[ "$w" == -* ]]; then
-      j=$((j + 1))
-    else
-      break
-    fi
-  done
-  [ "${words[$j]:-}" = push ] || return 1
-  for w in "${words[@]:$((j + 1))}"; do
-    case "$w" in
-      --) return 1 ;;
-      --force* | +*) return 0 ;;
-      --*) ;;
-      -*)
-        cluster="${w#-}"
-        cluster="${cluster%%o*}"
-        [[ "$cluster" != *f* ]] || return 0
-        ;;
-    esac
-  done
-  return 1
-}
+  sub backquote_close {
+    my ($src, $at) = @_;
+    my $i = $at + 1;
+    while ($i < length $src) {
+      my $c = substr($src, $i, 1);
+      if ($c eq "\\") {
+        $i += 2;
+      } elsif ($c eq "`") {
+        return $i;
+      } else {
+        $i++;
+      }
+    }
+    return -1;
+  }
 
-shell_body() {
-  local rest="$1" n="$2" quote
-  while [ "$n" -gt 0 ]; do
-    rest="${rest#"${rest%%[![:space:]]*}"}"
-    rest="${rest#"${rest%%[[:space:]]*}"}"
-    n=$((n - 1))
-  done
-  rest="${rest#"${rest%%[![:space:]]*}"}"
-  quote="${rest:0:1}"
-  case "$quote" in
-    \" | \')
-      rest="${rest:1}"
-      rest="${rest%%"$quote"*}"
-      ;;
-  esac
-  printf '%s\n' "$rest"
-}
+  sub walk {
+    my ($node, $src, $ctx) = @_;
+    if (ref $node eq "ARRAY") {
+      walk($_, $src, $ctx) for @$node;
+      return;
+    }
+    return unless ref $node eq "HASH";
+    my $type = $node->{Type} // "";
+    my %c = %$ctx;
+    if ($type eq "CmdSubst" || $type eq "ProcSubst") {
+      %c = ();
+      if ($type eq "CmdSubst" && $node->{Backquotes}) {
+        my $close = backquote_close($src, $node->{Left}{Offset} // -2);
+        block("parse") if $close < 0 || $close != ($node->{Right}{Offset} // -1);
+        $c{bq} = 1;
+      }
+    }
+    if ($type eq "SglQuoted" && ($ctx->{arith} || ($ctx->{pexp} && $ctx->{dq}))) {
+      block("parse") if sgl_text($node) =~ /[\$`]/;
+    }
+    $c{dq} = 1 if $type eq "DblQuoted";
+    $c{arith} = 1 if $type =~ /\A(?:ArithmExp|ArithmCmd|CStyleLoop|LetClause)\z/;
+    $c{test} = 1 if $type eq "TestClause";
+    if (($ctx->{arith} || $ctx->{test}) && ref $node->{Parts} eq "ARRAY") {
+      my $w = word_info($node);
+      guard_name($w->{t}) if $w->{lit} && $ctx->{arith};
+    }
+    guard_name($node->{Name}{Value}) if $type eq "WordIter" && $node->{Name};
+    check_param($node, $src) if $type eq "ParamExp";
+    check_stmt($node, $src, $ctx) if ref $node->{Cmd} eq "HASH";
+    for my $k (sort keys %$node) {
+      my %cc = %c;
+      $cc{arith} = 1 if $k eq "Index" || $k eq "Slice";
+      $cc{pexp} = 1 if $type eq "ParamExp" && ($k eq "Exp" || $k eq "Repl");
+      $cc{dq} = 1 if $k eq "Hdoc" && !delimiter_quoted($node);
+      walk($node->{$k}, $src, \%cc);
+    }
+  }
 
-find_execs() {
-  local j=$((i + 1)) run=()
-  while [ "$j" -lt "${#words[@]}" ]; do
-    if [[ "$FIND_EXECS" == *" ${words[$j]} "* ]]; then
-      run=()
-      j=$((j + 1))
-      while [ "$j" -lt "${#words[@]}" ]; do
-        case "${words[$j]}" in
-          ";" | "\\;" | "\\" | +) break ;;
-        esac
-        run+=("${words[$j]}")
-        j=$((j + 1))
-      done
-      check_text "${run[*]-}"
-      [ -z "$blocked" ] || return 0
-    fi
-    j=$((j + 1))
-  done
-}
-
-check_segment() {
-  local segment="$1" words=() i=0 k word n name
-  read -r -a words <<<"$segment" || true
-  [ "${#words[@]}" -gt 0 ] || return 0
-  for k in "${!words[@]}"; do
-    words[k]="${words[k]//\"/}"
-    words[k]="${words[k]//\'/}"
-  done
-  skip_wrappers
-  [ -z "$blocked" ] || return 0
-  [ "$i" -lt "${#words[@]}" ] || return 0
-  case "/${words[$i]}/" in
-    /bin/* | /./bin/*)
-      if [[ "/${words[$i]}/" == */../* ]]; then
-        blocked="climb"
-        return 0
-      fi
-      ;;
-  esac
-  if [[ "$SHELLS" == *" ${words[$i]##*/} "* ]]; then
-    i=$((i + 1))
-    while [ "$i" -lt "${#words[@]}" ] && [[ "${words[$i]}" == -* ]]; do
-      if [[ "${words[$i]}" == -c || "${words[$i]}" == -[!-]*c ]]; then
-        n=$((i + 1))
-        [ "${words[$n]:-}" != "--" ] || n=$((n + 1))
-        check_text "$(shell_body "$segment" "$n")"
-        return 0
-      fi
-      i=$((i + 1))
-    done
-  elif [ "${words[$i]}" = . ] || [ "${words[$i]}" = source ]; then
-    i=$((i + 1))
-  fi
-  word="${words[$i]:-}"
-  word="${word##*/}"
-  if [ "$word" = eval ]; then
-    check_text "${words[*]:$((i + 1))}"
-    return 0
-  fi
-  if [ "$word" = find ]; then
-    find_execs
-    return 0
-  fi
-  if [ "$word" = node ]; then
-    i=$((i + 1))
-    skip_options "$NODE_VALUE_OPTS"
-    word="${words[$i]:-}"
-    word="${word##*/}"
-    word="${word%.*js}"
-  fi
-  if [ "$word" = "git" ] && git_commits $((i + 1)); then
-    blocked="commit"
-    return 0
-  fi
-  if [ "$word" = "git" ] && git_force_pushes $((i + 1)); then
-    blocked="force-push"
-    return 0
-  fi
-  if [ "$word" = "stamp-rules" ]; then
-    blocked="stamp-rules"
-    return 0
-  fi
-  if [[ "$RUNNERS" == *" $word "* ]]; then
-    i=$((i + 1))
-    skip_options "$RUNNER_VALUE_OPTS"
-    case "${words[$i]:-}" in
-      exec | run | x | dlx)
-        i=$((i + 1))
-        skip_options "$RUNNER_VALUE_OPTS"
-        ;;
-    esac
-    word="${words[$i]:-}"
-    word="${word##*/}"
-    word="${word%%@*}"
-  fi
-  if [[ "$PYTHONS" == *" ${word%%[0-9.]*} "* ]] || [[ "$PYTHONS" == *" $word "* ]]; then
-    if [ "${words[$((i + 1))]:-}" = "-m" ]; then
-      word="${words[$((i + 2))]:-}"
-    fi
-  fi
-  if [[ "$TOOLS" == *" $word "* ]]; then
-    blocked="$word"
-    return 0
-  fi
-  if [ "$word" = "rails" ] && [ "${words[$((i + 1))]:-}" = "test" ]; then
-    blocked="rails test"
-  fi
-}
-
-check_text() {
-  local segment
-  while IFS= read -r segment; do
-    check_segment "$segment"
-    [ -z "$blocked" ] || return 0
-  done < <(segments "$1")
-}
-
-blocked=""
-check_text "$command"
-
-if [ "$blocked" = "check-skip" ]; then
-  echo "Blocked: CI and FLOW_CHECKED_APP make the bin/ scripts skip their toolchain and package checks; run the command without them." >&2
+  my $src = $ARGV[0];
+  walk(parse_sh($src), $src, {});
+' "$command")"; then
+  echo "require-bin hook: could not check the command" >&2
   exit 2
 fi
-if [ "$blocked" = "climb" ]; then
-  echo "Blocked: a bin/ path with .. in it leaves bin/; run that program by its own name." >&2
-  exit 2
-fi
-if [ "$blocked" = "stamp-rules" ]; then
-  echo "Blocked: only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." >&2
-  exit 2
-fi
-if [ "$blocked" = "force-push" ]; then
-  echo "Blocked: a force push rewrites history others may have; push without forcing." >&2
-  exit 2
-fi
-if [ "$blocked" = "commit" ]; then
-  echo "Blocked: commit with bin/commit <branch> <msgfile>, which runs bin/ci first, not git commit directly." >&2
-  exit 2
-fi
-if [ -n "$blocked" ]; then
-  echo "Blocked: call the bin/ script that wraps $blocked (bin/changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
-  exit 2
-fi
+
+case "$blocked" in
+  "") exit 0 ;;
+  parse)
+    echo "Blocked: the hook could not read this command the way bash does; write it as plain bash." >&2
+    ;;
+  stdin)
+    echo "Blocked: a shell that reads its script from a pipe or a file cannot be checked; pass the script with -c or run its commands directly." >&2
+    ;;
+  xargs)
+    echo "Blocked: a command that xargs reads from its input cannot be checked; write the command out." >&2
+    ;;
+  shell)
+    echo "Blocked: csh, tcsh and fish scripts cannot be checked; run the commands in bash." >&2
+    ;;
+  check-skip)
+    echo "Blocked: CI and FLOW_CHECKED_APP make the bin/ scripts skip their toolchain and package checks; run the command without them." >&2
+    ;;
+  shell-code)
+    echo "Blocked: PS4, BASH_ENV, ENV, BASH_FUNC_*, BASH_ALIASES, BASH_CMDS and \${x@P} make bash run code the hook cannot see; leave them alone." >&2
+    ;;
+  alias)
+    echo "Blocked: an alias or hash -p renames a command so the hook cannot see it; call the command by its own name." >&2
+    ;;
+  git-config)
+    echo "Blocked: this git setting or variable can make git run another program; run git without it, or with a -c key such as user.*, color.* or core.quotepath." >&2
+    ;;
+  git-write)
+    echo "Blocked: writing into .git/ by hand can change what git runs or where it pushes; use git commands instead." >&2
+    ;;
+  git-unknown)
+    echo "Blocked: that git subcommand is neither a git command nor an alias the hook can read; call the git command itself." >&2
+    ;;
+  subscript)
+    echo "Blocked: an array subscript holding \$(, \${ or a backtick runs code when bash evaluates it; write the command out." >&2
+    ;;
+  expansion)
+    echo "Blocked: a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in trap 'rm -f \"\$tmp\"' EXIT." >&2
+    ;;
+  push-expansion)
+    echo "Blocked: a git push argument built from an expansion cannot be checked; name it, as in git push -u origin HEAD." >&2
+    ;;
+  climb)
+    echo "Blocked: a bin/ path with .. in it leaves bin/; run that program by its own name." >&2
+    ;;
+  stamp-rules)
+    echo "Blocked: only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." >&2
+    ;;
+  force-push)
+    echo "Blocked: a force push rewrites history others may have; push without forcing." >&2
+    ;;
+  commit)
+    echo "Blocked: commit with bin/commit <branch> <msgfile>, which runs bin/ci first, not git commit directly." >&2
+    ;;
+  *)
+    echo "Blocked: call the bin/ script that wraps $blocked (bin/changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
+    ;;
+esac
+exit 2

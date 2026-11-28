@@ -19,6 +19,21 @@ case "$branch" in
 esac
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
+clean_worktree() {
+  local dirty
+  [ -d "$1" ] || return 0
+  dirty="$(git -C "$1" status --porcelain --untracked-files=normal)" ||
+    refuse "could not read the status of $branch's worktree at $1"
+  [ -z "$dirty" ] || refuse "$branch's worktree has uncommitted changes; commit them with bin/commit, then run bin/merge again"
+}
+path=""
+while IFS= read -r -d '' line; do
+  case "$line" in
+    "worktree "*) path="${line#worktree }" ;;
+    "branch refs/heads/$branch") clean_worktree "$path" ;;
+  esac
+done < <(git worktree list --porcelain -z)
+clean_worktree ".worktrees/$branch"
 if [ "$(git branch --show-current)" = "$branch" ]; then
   git switch -q main
 fi

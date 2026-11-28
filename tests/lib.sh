@@ -63,6 +63,16 @@ run_log() {
   fi
 }
 
+hook_on() {
+  LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
+  if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |
+    "$HERE/../starter/.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
+    LAST_RC=0
+  else
+    LAST_RC=$?
+  fi
+}
+
 assert_rc() {
   [ "${LAST_RC}" -eq "$1" ] || die "exit ${LAST_RC}, expected $1 — ${2:-command}"
 }

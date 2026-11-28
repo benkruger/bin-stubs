@@ -5,6 +5,17 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cmd="${1:-}"
 shift || true
 
+refuse_options() {
+  local a banned=" $1 "
+  shift
+  for a in "$@"; do
+    if [[ "$banned" == *" ${a%%=*} "* ]]; then
+      echo "bin/scan $cmd: ${a%%=*} runs a program or writes a file; leave it out" >&2
+      exit 2
+    fi
+  done
+}
+
 case "$cmd" in
   refs)
     [ "$#" -ge 1 ] || {
@@ -16,6 +27,7 @@ case "$cmd" in
     git log --oneline -S "$1"
     ;;
   log)
+    refuse_options "--output --ext-diff" "$@"
     git log "$@"
     ;;
   grep)
@@ -23,7 +35,8 @@ case "$cmd" in
       echo "bin/scan grep: ripgrep (rg) not installed" >&2
       exit 2
     }
-    rg "$@"
+    refuse_options "--pre --hostname-bin" "$@"
+    rg --no-config "$@"
     ;;
   files)
     git ls-files "$@"

@@ -84,6 +84,20 @@ test_scan() {
   grep -qx "notes.txt" "${LAST_LOG}" || die "scan files missed the file"
   expect_fail "$repo/bin/scan" sideways
   grep -q "usage: bin/scan" "${LAST_LOG}" || die "scan printed no usage"
+  local args parts
+  printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/ran\"" "cat \"\$1\"" >"$WORK/marker"
+  chmod +x "$WORK/marker"
+  for args in "log -1 --output=$WORK/out" "log -1 --output $WORK/out" "log -1 -p --ext-diff" \
+    "grep --pre $WORK/marker needle" "grep --pre=$WORK/marker needle" "grep --hostname-bin=$WORK/marker needle" \
+    "log -1 --decorate-refs -- --output=$WORK/out" "grep -e -- --pre=$WORK/marker needle"; do
+    read -ra parts <<<"$args"
+    run_log "$repo/bin/scan" "${parts[@]}"
+    assert_rc 2 "bin/scan $args"
+    grep -q "runs a program or writes a file" "${LAST_LOG}" || die "bin/scan ran: $args"
+  done
+  printf -- '--pre=%s\n' "$WORK/marker" >"$WORK/rgrc"
+  expect_ok env RIPGREP_CONFIG_PATH="$WORK/rgrc" "$repo/bin/scan" grep needle
+  [ ! -e "$WORK/out" ] && [ ! -e "$WORK/ran" ] || die "bin/scan wrote a file or ran a program it was handed"
 }
 
 test_root_format() {
@@ -293,165 +307,6 @@ EOF
   grep -q "bin/qa: the run printed a warning" "${LAST_LOG}" || die "rails bin/qa passed a warning"
   run_log "$repo/bin/qa"
   assert_rc 2 "bin/qa with no app"
-}
-
-test_query() {
-  say "query"
-  local stubs log want
-  stubs="$WORK/query-stubs"
-  log="$WORK/query.log"
-  mkdir -p "$stubs"
-  cat >"$stubs/psql" <<'EOF'
-#!/usr/bin/env bash
-if [ "$3" = --tuples-only ]; then
-  [ -z "${STUB_LOG:-}" ] || printf '%s\n' "$*" >"$STUB_LOG.writes"
-  printf '%s\n' "$QUERY_WRITES"
-  exit 0
-fi
-printf 'psql %s\n' "$*" >>"$STUB_LOG"
-printf 'PGOPTIONS=%s\n' "$PGOPTIONS" >>"$STUB_LOG"
-EOF
-  chmod +x "$stubs/psql"
-  run_log "$REPO/bin/query"
-  assert_rc 2 "bin/query with no statement"
-  run_log "$REPO/bin/query" "select 1" "select 2"
-  assert_rc 2 "bin/query with two statements"
-  : >"$log"
-  run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" '\! touch pwned'
-  assert_rc 2 "bin/query with a psql backslash command"
-  grep -q "takes SQL, not a psql backslash command" "${LAST_LOG}" || die "bin/query ran a psql backslash command"
-  [ ! -s "$log" ] || die "bin/query handed a backslash command to psql"
-  for want in "BEGIN READ WRITE; SELECT 1" "START TRANSACTION READ WRITE" "SET TRANSACTION READ WRITE" \
-    "select 1; select 2" "select '' as x; commit" "insert into t values (1)" "/* x; */ begin"; do
-    run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" "$want"
-    assert_rc 2 "bin/query with: $want"
-    grep -q "takes one statement that reads" "${LAST_LOG}" || die "bin/query ran: $want"
-    [ ! -s "$log" ] || die "bin/query handed psql: $want"
-  done
-  for want in "select ';' as x;" "with t as (select 1) select * from t" "(select 1)" "select \$q\$a;b\$q\$" \
-    "-- note"$'\n'"select 1" "select \"a;b\" from t"; do
-    : >"$log"
-    run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" "$want"
-    assert_rc 0 "bin/query with: $want"
-  done
-  : >"$log"
-  run_log env QUERY_WRITES=t PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" "select 1"
-  assert_rc 1 "bin/query as a role that can write"
-  grep -q "set PGUSER to a role that can only read" "${LAST_LOG}" || die "bin/query ran as a role that can write"
-  [ ! -s "$log" ] || die "bin/query ran a statement as a role that can write"
-  run_log env -u PGOPTIONS QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" "select 1"
-  assert_rc 0 "bin/query"
-  grep -qx "psql --no-psqlrc --set=ON_ERROR_STOP=1 --command select 1" "$log" || die "bin/query ran psql wrongly"
-  grep -qx "PGOPTIONS=-c default_transaction_read_only=on" "$log" || die "bin/query was not read-only"
-  grep -q "FROM pg_roles m WHERE pg_has_role(m.oid, 'MEMBER')" "$log.writes" ||
-    die "bin/query judged only the role it connects as, not every role it can SET ROLE to"
-  for want in "m.rolname IN ('pg_execute_server_program', 'pg_write_server_files')" \
-    "has_database_privilege(m.oid, current_database(), 'CREATE')" "has_schema_privilege(m.oid, n.oid, 'CREATE')" \
-    "c.relowner = m.oid" "'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER'" "has_any_column_privilege(m.oid, c.oid, 'INSERT, UPDATE')" \
-    "has_sequence_privilege(m.oid, c.oid, 'USAGE, UPDATE')"; do
-    grep -qF "$want" "$log.writes" || die "bin/query does not check: $want"
-  done
-  : >"$log"
-  run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$REPO/bin/query" "select 1"
-  grep -qx "PGOPTIONS=-c default_transaction_read_only=off -c default_transaction_read_only=on" "$log" ||
-    die "a PGOPTIONS that turns writes on was not overridden"
-}
-
-hook_on() {
-  LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
-  if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |
-    "$REPO/starter/.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
-    LAST_RC=0
-  else
-    LAST_RC=$?
-  fi
-}
-
-test_hooks() {
-  say "starter hooks"
-  local cmd
-  for cmd in "bun test" "cd app && cargo build" "bundle exec rubocop -A" \
-    "RAILS_ENV=test bundle exec rails test" "npx biome check ." "uv run pytest" \
-    "xcrun swift-format lint Sources" "ls; /opt/homebrew/bin/ruff check ." \
-    "env cargo test" "time cargo test" "command cargo test" "nice -n 5 cargo test" "python -m pytest" \
-    "uv run python3 -m mypy src" "echo \$(cargo test)" "echo \`cargo test\`" "bin/lint & cargo test" \
-    "(cargo test)" "echo \"\$(cargo test)\"" "if true; then cargo test; fi" "{ cargo test; }" "! cargo test" \
-    "for f in a; do cargo test; done" "while cargo test; do :; done" "sh -c \"cd app && cargo test\"" \
-    "bash -c 'cargo test' arg0" "sh -ec \"cargo test\"" "npx --yes vitest run" "npx @biomejs/biome check ." "npx prettier@3 --check ." \
-    "npm exec -- biome check" "uv run --frozen pytest" "xcrun --sdk macosx swift build" "pnpm dlx biome check" \
-    "uvx ruff check ." "timeout -s KILL 60 cargo test" "ls | xargs -n 1 cargo test" "stdbuf -oL cargo test" \
-    "eval cargo test" "eval \"true; cargo test\"" ">/dev/null cargo test" "> /dev/null cargo test" \
-    "2>&1 cargo test" "&>/dev/null cargo test" "</dev/null cargo test" "env -S \"cargo test\"" \
-    "env -S'cargo test'" "env --split-string='cargo test'" "bash -c -- 'cargo test'" \
-    "node node_modules/.bin/tsc" "node --require ./x.js node_modules/vitest/vitest.mjs run" \
-    "find . -name x -exec cargo test \\;" "find . -execdir cargo test {} +" "arch -arm64 cargo test" \
-    "arch -arch arm64 cargo test" "caffeinate -i cargo test" "caffeinate -t 5 cargo test" "sudo cargo test" \
-    "sudo -u me cargo test" "script -q /dev/null cargo test" "script -c 'cargo test' /dev/null" \
-    "ls | xargs -t cargo test"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: call the bin/ script" "${LAST_LOG}" || die "no block message for: $cmd"
-  done
-  for cmd in "git commit -m x" "cd app && git commit -am x" \
-    "git -C app commit -m x" "git -c user.name=x commit" "'git' commit -m x" \
-    "sh -c \"git commit -m x\"" "GIT_DIR=. /usr/bin/git commit" "env git commit -m x" \
-    "eval \"git commit -m x\"" "find . -name x -exec git commit -m x \\;" "2>/dev/null git commit -m x"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: commit with bin/commit" "${LAST_LOG}" || die "no commit block message for: $cmd"
-  done
-  for cmd in "bin/stamp-rules .claude/rules/a.md" "./bin/stamp-rules" "cd app && bin/stamp-rules" \
-    "bash bin/stamp-rules a.md" "sh -x bin/stamp-rules a.md" ". bin/stamp-rules a.md" "source bin/stamp-rules a.md" \
-    "find .claude/rules -name a.md -exec bin/stamp-rules {} +" "eval bin/stamp-rules a.md"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: only bin/commit stamps rules" "${LAST_LOG}" || die "no stamp block message for: $cmd"
-  done
-  for cmd in "CI=1 bin/ci" "env FLOW_CHECKED_APP=x bin/lint" "export CI=1" "declare -x CI=1; bin/ci" \
-    "typeset -x FLOW_CHECKED_APP=x; bin/lint" "local CI=1" "CI+=1 bin/ci" "FLOW_CHECKED_APP+=web bin/lint" \
-    "export CI+=1" "declare -x CI+=1; bin/ci" "typeset -x FLOW_CHECKED_APP+=/repo/web; bin/lint"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: CI and FLOW_CHECKED_APP" "${LAST_LOG}" || die "no check-skip block message for: $cmd"
-  done
-  for cmd in "git push -fu origin main" "git push -uf origin main" "git -C . push -uf origin main" \
-    "git push --force-with-lease origin main" "git push origin +main" "cd app && git push -f"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: a force push" "${LAST_LOG}" || die "no force-push block message for: $cmd"
-  done
-  for cmd in "bin/../../../../usr/bin/git reset --hard" "./bin/_python/../../x"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: a bin/ path with .. in it" "${LAST_LOG}" || die "no climb block message for: $cmd"
-  done
-  for cmd in "bin/test src/add.ts" "bin/ci --typescript" "git status" \
-    "bundle exec rails runner 1" "npm test" "ls -la" "git log --grep commit" \
-    "bin/commit main /tmp/flow-commit-msg.abc123" "grep -n \"a\|bun test\" README.md" "echo 'cargo test'" \
-    "command -v cargo" "ls >/dev/null 2>&1" "bin/ci 2>&1 | tail -n 5" "node --version" "eval echo hi" \
-    "find . -name '*.md' -exec grep -l x {} +" "env -S \"ls -la\"" "caffeinate -i bin/ci" \
-    "script -q /dev/null bin/ci" "sudo -u me bin/ci" "git push -u origin main" "git push -o ci.skip origin main" \
-    "git push -oforce=x origin main"; do
-    hook_on "$cmd"
-    assert_rc 0 "require-bin should allow: $cmd"
-  done
-  run_log env -u CLAUDE_CODE_REMOTE "$REPO/starter/.claude/hooks/session-start"
-  assert_rc 0 "session-start outside the cloud"
-  [ ! -s "${LAST_LOG}" ] || die "session-start ran something outside the cloud"
-  local cloud="$WORK/cloud" source
-  mkdir -p "$cloud/bin"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "bin/ci ran"' >"$cloud/bin/ci"
-  chmod +x "$cloud/bin/ci"
-  for source in resume clear compact; do
-    run_log env CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$cloud" \
-      "$REPO/starter/.claude/hooks/session-start" < <(printf '{"source":"%s"}\n' "$source")
-    assert_rc 0 "session-start on $source"
-    [ ! -s "${LAST_LOG}" ] || die "session-start ran bin/ci again on $source"
-  done
-  run_log env CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$cloud" \
-    "$REPO/starter/.claude/hooks/session-start" < <(printf '{"source":"startup"}\n')
-  assert_rc 0 "session-start on startup"
-  grep -qx "bin/ci ran" "${LAST_LOG}" || die "session-start did not run bin/ci when a cloud session started"
 }
 
 test_starter() {

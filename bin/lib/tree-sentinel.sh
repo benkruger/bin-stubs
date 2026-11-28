@@ -44,10 +44,37 @@ case "${GATE_DRIVER##*/}" in
   _rails) ANCESTOR_NAMES=(.rubocop.yml) ;;
 esac
 
+nested_configs() {
+  local top="$1" main="$2" dir="${1%/*}" name sum
+  while :; do
+    for name in "${ANCESTOR_NAMES[@]}"; do
+      [ -f "$dir/$name" ] || continue
+      sum="$(git hash-object --no-filters -- "$dir/$name")" || return 1
+      [ "$dir" != "$main" ] || [ ! -f "$top/$name" ] ||
+        [ "$sum" != "$(git hash-object --no-filters -- "$top/$name")" ] || continue
+      printf '@%s/%s %s\n' "${dir#"$main"}" "$name" "$sum"
+    done
+    [ "$dir" != "$main" ] || return 0
+    dir="${dir%/*}"
+  done
+}
+
 ancestor_configs() {
-  local dir up="" name sum
+  local dir top main up="" name sum
+  [ "${#ANCESTOR_NAMES[@]}" -gt 0 ] || return 0
   dir="$(pwd -P)"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || top=""
+  main="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')" || main=""
+  [ -z "$main" ] || main="$(cd "$main" 2>/dev/null && pwd -P)" || main=""
+  case "$top" in
+    "$main"/?*) ;;
+    *) main="" ;;
+  esac
   while [ -n "$dir" ]; do
+    if [ -n "$main" ] && [ "$dir" = "$top" ]; then
+      nested_configs "$top" "$main" || return 1
+      dir="$main"
+    fi
     dir="${dir%/*}"
     up="../$up"
     for name in "${ANCESTOR_NAMES[@]+"${ANCESTOR_NAMES[@]}"}"; do

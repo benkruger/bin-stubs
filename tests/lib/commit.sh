@@ -226,7 +226,7 @@ test_commit() {
 
 test_commit_review() {
   say "commit reviews the rules a change adds or edits"
-  local repo origin rule msg finding
+  local repo origin rule msg finding head
   commit_setup
 
   commit_case
@@ -245,8 +245,34 @@ test_commit_review() {
   printf '# Probe\n\nA probe rule.\n' >"$rule"
   "$repo/bin/stamp-rules" "$rule"
   commit -- main "$msg"
-  assert_rc 0 "a rule already stamped for its text"
-  [ ! -s "$CLAUDE_LOG" ] || die "a rule whose stamp matches its text was reviewed again"
+  assert_rc 0 "a rule stamped by hand"
+  assert_eq "$(sessions)" "audit " "a rule whose stamp no commit holds"
+
+  commit_case
+  printf '# Probe\n\nA probe rule.\n' >"$rule"
+  "$repo/bin/stamp-rules" "$rule"
+  git -C "$repo" switch -q -c side
+  git -C "$repo" add "$rule"
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "reviewed on a branch"
+  git -C "$repo" switch -q main
+  git -C "$repo" show side:.claude/rules/probe.md >"$rule"
+  git -C "$repo" update-ref refs/held/side side
+  git -C "$repo" branch -q -D side
+  commit -- main "$msg"
+  assert_rc 0 "a rule whose stamped text only a ref outside the branches holds"
+  assert_eq "$(sessions)" "audit " "a rule whose stamped text no branch holds"
+
+  commit_case
+  printf '# Probe\n\nA probe rule.\n' >"$rule"
+  "$repo/bin/stamp-rules" "$rule"
+  git -C "$repo" switch -q -c side
+  git -C "$repo" add "$rule"
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "reviewed on a branch"
+  git -C "$repo" switch -q main
+  git -C "$repo" show side:.claude/rules/probe.md >"$rule"
+  commit -- main "$msg"
+  assert_rc 0 "a rule whose stamped text a commit holds"
+  [ ! -s "$CLAUDE_LOG" ] || die "a rule whose stamped text a commit holds was reviewed again"
 
   commit_case
   perl -0pi -e 's/\n<!-- audited/\n- A probe line.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
@@ -259,6 +285,38 @@ test_commit_review() {
   grep -qx "+- A probe line." "$CLAUDE_LOG.prompt" ||
     die "the review did not see the changed line"
   grep -q "never ask for a new file" "$CLAUDE_LOG.prompt" || die "the review may ask for a new file"
+  git -C "$repo" show HEAD~1:.claude/rules/guard-tests.md >"$repo/.claude/rules/guard-tests.md"
+  git -C "$repo" branch old HEAD~1
+  commit -- main "$msg"
+  assert_rc 0 "an older reviewed text put back"
+  assert_eq "$(sessions)" "audit " "a rule put back to text no branch holding HEAD has"
+  mkdir -p "$repo/app/.claude/rules"
+  cp "$repo/.claude/rules/script-standards.md" "$repo/app/.claude/rules/"
+  commit -- main "$msg"
+  assert_rc 0 "a reviewed rule copied to another folder"
+  assert_eq "$(sessions)" "audit " "a rule copied to a path no branch holds it at"
+
+  commit_case
+  mkdir -p "$repo/checks"
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "# X\n\nUnreviewed.\n" >.claude/rules/x.md' \
+    'bin/stamp-rules .claude/rules/x.md' >"$repo/checks/plant"
+  chmod +x "$repo/checks/plant"
+  printf 'edit\n' >>"$repo/notes.md"
+  head="$(git -C "$repo" rev-parse HEAD)"
+  commit -- main "$msg"
+  assert_rc 1 "a rule written while the gate ran"
+  assert_eq "$(commit_json .step)" "ci" "the step that refuses a rule written while the gate ran"
+  commit_json .detail | grep -q "rule audit: .claude/rules/x.md changed after its review" ||
+    die "a rule written while the gate ran was not named"
+  assert_eq "$(git -C "$repo" rev-parse HEAD)" "$head" "HEAD after a rule written while the gate ran"
+
+  commit_case
+  rm "$repo/bin/stamp-rules"
+  printf '# Probe\n\nA probe rule.\n' >"$rule"
+  commit -- main "$msg"
+  assert_rc 1 "a rule edit with no bin/stamp-rules"
+  commit_json .detail | grep -q "bin/stamp-rules is missing or not executable" ||
+    die "a rule edit landed unreviewed with bin/stamp-rules gone"
 
   commit_case
   mkdir -p "$repo/app/.claude/rules"
