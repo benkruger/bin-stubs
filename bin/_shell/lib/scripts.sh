@@ -37,7 +37,7 @@ shell_listing() {
 }
 
 shell_scripts() {
-  local path first shebang='^#!.*[/[:space:]](ba)?sh([[:space:]]|$)'
+  local path first shebang='^#!(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$)'
   while IFS= read -r path; do
     [ -n "$path" ] && [ -f "$path" ] && [ ! -L "$path" ] || continue
     ! in_nested_app "$path" || continue

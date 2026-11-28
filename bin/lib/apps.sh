@@ -4,7 +4,7 @@ workspace_member() {
   local d="${1%/}" parent
   [ -f "$d/Cargo.toml" ] && [ -f "$d/../Cargo.toml" ] || return 1
   parent="$(cd "$d/.." && pwd)"
-  perl -MCwd=abs_path -e '
+  perl -MCwd=abs_path -MFile::Glob=bsd_glob -e '
     my ($root, $name) = @ARGV;
     $root = abs_path($root);
     sub manifest {
@@ -33,9 +33,10 @@ workspace_member() {
     exit 1 if $excluded->($name);
     exit 0 if grep { $matches->($name, $_) } @{ $list{members} };
     my @queue = $text =~ /^\[package\][ \t]*$/m ? (".") : ();
+    chdir $root or exit 1;
     for my $glob (@{ $list{members} }) {
-      for my $dir (glob("$root/$glob")) {
-        push @queue, substr($dir, length("$root/")) if -f "$dir/Cargo.toml";
+      for my $dir (bsd_glob($glob)) {
+        push @queue, $dir if -f "$dir/Cargo.toml";
       }
     }
     my %seen = map { $_ => 1 } @queue;

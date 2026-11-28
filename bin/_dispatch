@@ -65,6 +65,10 @@ for d in "$REPO_ROOT"/*/; do
         echo "bin/$PHASE: an app folder cannot be named $name, which picks the $name; rename $name/" >&2
         exit 2
         ;;
+      all | check | clean | files | force | jobs)
+        echo "bin/$PHASE: an app folder cannot be named $name, which is the --$name option; rename $name/" >&2
+        exit 2
+        ;;
     esac
     targets+=("$name")
   fi
@@ -172,24 +176,36 @@ named_paths() {
   for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
     case "$a" in
       -*) ;;
-      *) return 0 ;;
+      *)
+        { [ "$a" = . ] || owner_of "$a" >/dev/null || [ -e "$REPO_ROOT/$a" ] ||
+          [ -n "$(git -C "$REPO_ROOT" ls-files -- ":(literal)$a")" ] ||
+          git -C "$REPO_ROOT" cat-file -e "HEAD:$a" 2>/dev/null; } && return 0
+        ;;
     esac
   done
   return 1
 }
 
 suite_formats() {
-  local a="$1" owner="$2" first=""
+  local a="$1" owner="$2" first="" path found=1
   [ "$PHASE" = format ] && [ -n "$suite_leaf" ] || return 1
-  [ ! -d "$a" ] || return 0
-  case "$a" in
-    *.md) return 0 ;;
-  esac
-  [ "$(app_language "$REPO_ROOT/$owner")" != shell ] || return 1
-  case "$a" in
-    *.sh | *.bash) return 0 ;;
-  esac
-  [ -f "$a" ] && IFS= read -r first <"$a" && [[ "$first" =~ ^#!.*bash ]]
+  if [ "$(app_language "$REPO_ROOT/$owner")" = shell ]; then
+    if [ -d "$a" ]; then
+      while IFS= read -r -d '' path; do
+        case "$path" in
+          *.md)
+            suite_paths+=("$path")
+            found=0
+            ;;
+        esac
+      done < <(git -C "$REPO_ROOT" ls-files -z --cached --others --exclude-standard -- ":(literal)$a")
+      return "$found"
+    fi
+    [[ "$a" == *.md ]] || return 1
+  elif [ ! -d "$a" ] && [[ "$a" != *.md && "$a" != *.sh && "$a" != *.bash ]]; then
+    [ -f "$a" ] && IFS= read -r first <"$a" && [[ "$first" =~ ^#!.*bash ]] || return 1
+  fi
+  suite_paths+=("$a")
 }
 
 is_corpus() {
@@ -206,6 +222,7 @@ run_suite=0
 from_paths=0
 pins_only=0
 suite_paths=()
+suite_only=()
 
 git_config_count="${GIT_CONFIG_COUNT:-0}"
 export "GIT_CONFIG_KEY_$git_config_count=core.quotePath" "GIT_CONFIG_VALUE_$git_config_count=false"
@@ -226,9 +243,11 @@ picked_path() {
   if [ -n "$owner" ]; then
     picked "${owner//_/-}"
   elif is_corpus "$path"; then
-    picked suite
-  else
+    picked suite || { [ "$has_root_app" -eq 1 ] && [[ "$path" == tests/* ]] && picked root; }
+  elif [ "$has_root_app" -eq 1 ]; then
     picked root
+  else
+    picked suite
   fi
 }
 
@@ -260,7 +279,7 @@ if [ "${#picks[@]}" -gt 0 ]; then
   if picked suite; then
     run_suite=1
   fi
-elif [ "$force" -eq 1 ] || [ "$PHASE" = "dependencies" ]; then
+elif [ "$PHASE" = "dependencies" ]; then
   select_all=1
 elif [ "$PHASE" != changed ] && named_paths; then
   from_paths=1
@@ -275,15 +294,14 @@ elif [ "$PHASE" != changed ] && named_paths; then
     owner="$(owner_of "$a" || true)"
     if [ -n "$owner" ]; then
       already_selected "$owner" || selected+=("$owner")
-      if suite_formats "$a" "$owner"; then
-        run_suite=1
-        suite_paths+=("$a")
-      fi
-    elif [ -n "$suite_leaf" ] && { [ "$has_root_app" -eq 0 ] || { is_corpus "$a" && [[ "$a" != tests/* ]]; }; }; then
+      ! suite_formats "$a" "$owner" || run_suite=1
+    elif [ -n "$suite_leaf" ] && { [ "$has_root_app" -eq 0 ] || { is_corpus "$a" && [[ "$a" != tests && "$a" != tests/* ]]; }; }; then
       run_suite=1
       suite_paths+=("$a")
+      suite_only+=("$a")
     elif [ "$has_root_app" -eq 1 ]; then
       run_root_app=1
+      ! suite_formats "$a" . || run_suite=1
     elif [ -e "$REPO_ROOT/$a" ]; then
       echo "bin/$PHASE: no app owns $a" >&2
       exit 1
@@ -291,6 +309,7 @@ elif [ "$PHASE" != changed ] && named_paths; then
       select_all=1
     fi
   done
+  [ "$select_all" -eq 0 ] || suite_paths=()
   if [ "$PHASE" = ci ] && [ "$select_all" -eq 0 ] && [ "$run_suite" -eq 0 ] && [ -n "$suite_leaf" ] &&
     [[ " ${leaf_args[*]-} " != *" --clean "* ]]; then
     for check in "$REPO_ROOT"/checks/*; do
@@ -302,7 +321,7 @@ elif [ "$PHASE" != changed ] && named_paths; then
       pins_only=1
     fi
   fi
-elif [ "$PHASE" = ci ]; then
+elif [ "$force" -eq 1 ] || [ "$PHASE" = ci ]; then
   select_all=1
 else
   changed=()
@@ -401,6 +420,14 @@ RESULTS=()
 TIMES=()
 STARTED="${EPOCHSECONDS:-$(date +%s)}"
 
+suite_only_path() {
+  local p
+  for p in "${suite_only[@]+"${suite_only[@]}"}"; do
+    [ "$p" = "$1" ] && return 0
+  done
+  return 1
+}
+
 consider_paths() {
   local name="$1"
   local a paths=0 mine=0
@@ -418,7 +445,7 @@ consider_paths() {
         mine=$((mine + 1))
         ;;
       "$name"/*)
-        FILTERED+=("${a#"$name"/}")
+        [ "$PHASE" = ci ] || FILTERED+=("${a#"$name"/}")
         paths=$((paths + 1))
         mine=$((mine + 1))
         ;;
@@ -434,8 +461,9 @@ consider_paths() {
         done
         if [ "$known" -eq 0 ]; then
           paths=$((paths + 1))
-          if [ "$name" = __root__ ] || [ ! -e "$REPO_ROOT/$a" ]; then
-            FILTERED+=("$a")
+          if { [ "$name" = __root__ ] && ! suite_only_path "$a"; } ||
+            { [ "$name" != __root__ ] && [ ! -e "$REPO_ROOT/$a" ]; }; then
+            [ "$PHASE" = ci ] || FILTERED+=("$a")
             mine=$((mine + 1))
           fi
         fi
@@ -577,7 +605,7 @@ queue_one() {
     rc=0
     began="${EPOCHSECONDS:-$(date +%s)}"
     (cd "$folder" && APP_DIR="$folder" "$leaf" ${args[@]+"${args[@]}"}) >"$log" 2>&1 3>&- || rc=$?
-    printf '%s %s\n' "$rc" "$((${EPOCHSECONDS:-$(date +%s)} - began))" >"$log.rc"
+    printf '%s %s %s\n' "$rc" "$began" "${EPOCHSECONDS:-$(date +%s)}" >"$log.rc"
     printf . >&3
   ) </dev/null &
   set +m
@@ -604,15 +632,21 @@ fi
 for name in "${selected[@]+"${selected[@]}"}"; do
   queue_one "$name" "$REPO_ROOT/$name" "$(leaf_of "$REPO_ROOT/$name")"
 done
-load="${#BG_PID[@]}"
-[ "$load" -le "$jobs" ] || load="$jobs"
+BG_RESULT=()
+BG_SECS=()
+BG_FROM=()
+BG_TO=()
+BG_FULL=()
 i=0
 while [ "$i" -lt "${#BG_PID[@]}" ]; do
   wait "${BG_PID[$i]}" || true
   rc=1
+  from=""
+  to=""
   secs=""
   if [ -f "${BG_LOG[$i]}.rc" ]; then
-    read -r rc secs <"${BG_LOG[$i]}.rc"
+    read -r rc from to <"${BG_LOG[$i]}.rc"
+    secs=$((to - from))
   fi
   cat "${BG_LOG[$i]}"
   rm -f "${BG_LOG[$i]}" "${BG_LOG[$i]}.rc"
@@ -624,16 +658,49 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
   else
     result=PASS
   fi
+  full=0
+  ! { [ "$result" = PASS ] && ran_every_step "${BG_STEPS[$i]}" "$(steps_snapshot "${BG_FOLDER[$i]}")"; } || full=1
+  BG_RESULT+=("$result")
+  BG_SECS+=("$secs")
+  BG_FROM+=("$from")
+  BG_TO+=("$to")
+  BG_FULL+=("$full")
+  i=$((i + 1))
+done
+
+load_of() {
+  local i="$1" j lo hi shared=0 secs="${BG_SECS[$1]}" load
+  if [ "$secs" -le 0 ]; then
+    echo 1
+    return
+  fi
+  for j in "${!BG_PID[@]}"; do
+    [ "${BG_RESULT[$j]}" != SKIP ] && [ -n "${BG_FROM[$j]}" ] || continue
+    lo="${BG_FROM[$i]}"
+    [ "${BG_FROM[$j]}" -le "$lo" ] || lo="${BG_FROM[$j]}"
+    hi="${BG_TO[$i]}"
+    [ "${BG_TO[$j]}" -ge "$hi" ] || hi="${BG_TO[$j]}"
+    [ "$hi" -le "$lo" ] || shared=$((shared + hi - lo))
+  done
+  load=$(((2 * shared + secs) / (2 * secs)))
+  [ "$load" -ge 1 ] || load=1
+  [ "$load" -le "$jobs" ] || load="$jobs"
+  echo "$load"
+}
+
+i=0
+while [ "$i" -lt "${#BG_PID[@]}" ]; do
+  result="${BG_RESULT[$i]}"
   folder="${BG_FOLDER[$i]}"
-  if [ "$result" = PASS ] && ran_every_step "${BG_STEPS[$i]}" "$(steps_snapshot "$folder")" &&
-    ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "$secs" "$load"; then
+  if [ "${BG_FULL[$i]}" -eq 1 ] &&
+    ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "${BG_SECS[$i]}" "$(load_of "$i")"; then
     result=FAIL
     EXIT=1
     rm -f "$folder/.flow-states/$BRANCH/ci-sentinel" "$folder/.flow-states/$BRANCH"/ci-*-sentinel
   fi
   NAMES+=("${BG_DISPLAY[$i]}")
   RESULTS+=("$result")
-  TIMES+=("$secs")
+  TIMES+=("${BG_SECS[$i]}")
   i=$((i + 1))
 done
 
