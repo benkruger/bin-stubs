@@ -1188,10 +1188,11 @@ pin_names() {
       ((.overrides // {}) | keys[])' "$app/package.json"
   fi
   if [ -f "$app/pyproject.toml" ]; then
-    grep -oE '"[A-Za-z0-9_.-]+ *(==|===|<|<=|~=|!=|@)[^"]*"' "$app/pyproject.toml" | sed -E 's/^"([A-Za-z0-9_.-]+).*/\1/' || true
+    grep -oE '"[A-Za-z0-9_.-]+(\[[^]]*\])?[^";]*(==|<|~=|!=|@)[^"]*"' "$app/pyproject.toml" |
+      sed -E 's/^"([A-Za-z0-9_.-]+).*/\1/' || true
   fi
   if [ -f "$app/Gemfile" ]; then
-    sed -nE "s/^gem '([^']+)', *['\"].*/\1/p" "$app/Gemfile"
+    sed -nE "s/^[[:space:]]*gem ['\"]([^'\"]+)['\"], *['\"].*/\1/p" "$app/Gemfile"
   fi
 }
 
@@ -1208,7 +1209,7 @@ pin_findings() {
 
 test_pins() {
   say "every pin a test app makes has a dated check"
-  local lang found
+  local lang found found_name want=""
   export PICOMATCH_DIR="$WORK/picomatch"
   mkdir -p "$PICOMATCH_DIR"
   for lang in typescript javascript python rails; do
@@ -1216,12 +1217,17 @@ test_pins() {
   done
   found="$(pin_findings "$REPO/checks" "$WORK/pins"/*)"
   [ -z "$found" ] || die "$found"
-  jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0"' "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
+  jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0" | .dependencies["is-odd"] = "1.0.0"' \
+    "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
   mv "$WORK/pins.json" "$WORK/pins/javascript/package.json"
-  perl -pi -e 's/"pytest>=8"/"pytest<9"/' "$WORK/pins/python/pyproject.toml"
-  printf "gem 'rack', '< 3'\n" >>"$WORK/pins/rails/Gemfile"
+  perl -pi -e 's/"ruff>=0.8"/"ruff==0.8"/; s/"mypy>=2.4"/"mypy~=2.4"/; s/"pytest>=8"/"pytest>=8,<9"/;
+    s/"pytest-cov>=6"/"pytest-cov!=6.0", "pkg \@ https:\/\/example.com\/pkg.whl", "black[d]==24.0"/;
+    s/(dev = \[)/$1"tomli>=1.1; python_version < \x273.11\x27", /' "$WORK/pins/python/pyproject.toml"
+  printf '%s\n' "gem 'rack', '< 3'" 'gem "json", "2.0.0"' "  gem 'thor', '1.0.0'" >>"$WORK/pins/rails/Gemfile"
   found="$(pin_findings "$REPO/checks" "$WORK/pins"/*)"
-  assert_eq "$found" "$(printf '%s\n' "javascript pins @biomejs/biome with no check in checks/ naming it" \
-    "javascript pins left-pad with no check in checks/ naming it" "python pins pytest with no check in checks/ naming it" \
-    "rails pins rack with no check in checks/ naming it")" "pins with no check"
+  for found_name in "javascript @biomejs/biome" "javascript is-odd" "javascript left-pad" "python black" "python mypy" \
+    "python pkg" "python pytest" "python pytest-cov" "python ruff" "rails json" "rails rack" "rails thor"; do
+    want+="${found_name% *} pins ${found_name#* } with no check in checks/ naming it"$'\n'
+  done
+  assert_eq "$found" "${want%$'\n'}" "pins with no check"
 }

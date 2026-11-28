@@ -66,7 +66,7 @@ root_section() {
       fi
       ;;
     python) own=src ext=py loose='x=1' lint_body='import os' build_body=$'def untyped(a):\n    return a' ;;
-    rails) own=app/models ext=rb loose='loose = 1' lint_body='loose = 1' build_body=$'class Wrong\nend' ;;
+    rails) own=app/models ext=rb loose='loose=1' lint_body='loose = 1' build_body=$'class Wrong\nend' ;;
     ios)
       own=Sources/App ext=swift loose='let  spaced=1' lint_body='let Bad_Name = 1'
       build_body='let wrong: Int = "text"'

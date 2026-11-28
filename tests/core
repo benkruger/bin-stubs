@@ -32,6 +32,14 @@ settings_findings() {
     echo "this repo's settings are not the starter's less the gate-edit denies"
 }
 
+link_findings() {
+  local root="$1"
+  [ "$(readlink "$root/.claude/hooks")" = ../starter/.claude/hooks ] ||
+    echo "this repo's .claude/hooks is not a link to the starter's"
+  [ "$(readlink "$root/.claude/rules/rule-authoring.md")" = ../../starter/.claude/rules/rule-authoring.md ] ||
+    echo "this repo's rule-authoring.md is not a link to the starter's"
+}
+
 test_settings() {
   say "settings"
   local found want plant="$WORK/settings"
@@ -47,6 +55,13 @@ test_settings() {
   cp "$REPO/.claude/settings.json" "$plant/.claude/settings.json"
   assert_eq "$(settings_findings "$plant")" "the starter's settings do not deny editing the gate" \
     "starter settings that leave a worktree's gate editable"
+  found="$(link_findings "$REPO")"
+  [ -z "$found" ] || die "$found"
+  mkdir -p "$plant/.claude/hooks" "$plant/.claude/rules"
+  printf '# Rule Authoring\n' >"$plant/.claude/rules/rule-authoring.md"
+  want=$(printf '%s\n' "this repo's .claude/hooks is not a link to the starter's" \
+    "this repo's rule-authoring.md is not a link to the starter's")
+  assert_eq "$(link_findings "$plant")" "$want" "planted copies in place of the links"
 }
 
 test_scan() {
@@ -979,6 +994,29 @@ test_parts() {
   : >"$log"
   expect_ok "$repo/tests/run"
   assert_eq "$(sort "$log" | tr '\n' ' ')" "guards rust " "a rerun after a forced run failed one part on unchanged inputs"
+  mkdir -p "$WORK/git-all" "$WORK/git-inputs"
+  cat >"$WORK/git-all/git" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  [ "\$arg" != ls-files ] || exit 128
+done
+exec "$(command -v git)" "\$@"
+EOF
+  cat >"$WORK/git-inputs/git" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  [ "\$arg" != -- ] || exit 128
+done
+exec "$(command -v git)" "\$@"
+EOF
+  chmod +x "$WORK/git-all/git" "$WORK/git-inputs/git"
+  : >"$log"
+  expect_fail env PATH="$WORK/git-all:$PATH" "$repo/tests/run"
+  grep -q "tests/run: git could not list the repo's files" "${LAST_LOG}" || die "tests/run passed a repo listing that failed"
+  [ ! -s "$log" ] || die "tests/run ran a part after git could not list the repo's files"
+  expect_fail env PATH="$WORK/git-inputs:$PATH" "$repo/tests/run"
+  grep -q "tests/run: git could not list the files core reads" "${LAST_LOG}" ||
+    die "tests/run passed a part whose inputs git could not list"
   mkdir -p "$WORK/tool-stub/bin"
   for tool in shfmt rg bin/cargo-llvm-cov llvm-cov; do
     printf '%s\n' '#!/usr/bin/env bash' "cat \"$run.${tool#bin/}\"" >"$WORK/tool-stub/$tool"

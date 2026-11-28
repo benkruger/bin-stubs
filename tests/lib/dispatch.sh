@@ -193,7 +193,7 @@ EOF
 
 test_dispatch_path_args() {
   say "a path argument selects the app that owns it"
-  local repo app sum
+  local repo app sum form want
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -219,7 +219,11 @@ EOF
     sum="$(summary)"
     assert_eq "$(row_of b "$sum")" "PASS" "bin/test $form"
     assert_eq "$(row_of a "$sum")" "SKIP" "bin/test $form left a"
-    grep -q "^ran b with:" "${LAST_LOG}" || die "bin/test $form did not run b's tests"
+    case "$form" in
+      b | b/) want="ran b with: " ;;
+      *) want="ran b with: test/run" ;;
+    esac
+    grep -qxF "$want" "${LAST_LOG}" || die "bin/test $form did not hand b its own path: want '$want'"
   done
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   printf '%s\n' '#!/usr/bin/env bash' "echo \"\$1\"" >"$repo/x.sh"
@@ -315,6 +319,21 @@ EOF
   [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed a git listing that failed"
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/ios" "$repo/bin/_ios/lint"
   [ "${LAST_RC}" -ne 0 ] || die "iOS lint with no paths passed a git listing that failed"
+  mkdir -p "$stubs/untracked"
+  cat >"$stubs/untracked/git" <<EOF
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  [ "\$arg" != ls-files ] || exit 128
+done
+exec "$real" "\$@"
+EOF
+  chmod +x "$stubs/untracked/git"
+  for lang in typescript javascript python rails rust ios shell; do
+    run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/changed" --files
+    [ "${LAST_RC}" -ne 0 ] || die "$lang changed --files passed an untracked listing that failed"
+  done
+  run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint"
+  [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed an untracked listing that failed"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "apps"
   rm "$repo/shell/test/run"

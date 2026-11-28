@@ -468,8 +468,9 @@ EOF
       rm "$app/src/loose.js"
       printf '%s\n' 'import { b } from "./b.js";' 'import { a } from "./a.js";' '' 'export const both = a + b;' \
         >"$app/src/order.js"
+      cp "$app/src/order.js" "$WORK/order.keep"
       expect_fail leaf "$app" "$lang" format --check src/order.js
-      grep -qF 'import { b } from "./b.js";' "$app/src/order.js" || die "$lang format --check rewrote a file"
+      cmp -s "$WORK/order.keep" "$app/src/order.js" || die "$lang format --check rewrote a file"
       expect_ok leaf "$app" "$lang" format src/order.js
       expect_ok leaf "$app" "$lang" format --check src/order.js
       rm "$app/src/order.js"
@@ -732,10 +733,15 @@ EOF
         "  test 'home' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/system/home_test.rb"
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class FlowTest < ActiveSupport::TestCase' \
         "  test 'flow' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/integration/flow_test.rb"
+      mkdir -p "$app/test/support" "$app/test/fixtures/files"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HelpersTest < ActiveSupport::TestCase' \
+        "  test 'helps' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/support/helpers_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class SampleTest < ActiveSupport::TestCase' \
+        "  test 'samples' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/fixtures/files/sample_test.rb"
       expect_ok leaf "$app" "$lang" test --all
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
-        die "$lang test --all failed an integration or system test that has no source"
-      rm -r "$app/test/system" "$app/test/integration"
+        die "$lang test --all failed an integration, system, support or fixture test that has no source"
+      rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures"
       cp "$app/test/test_helper.rb" "$WORK/helper.keep"
       perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  skip '\/app\/'\n/" "$app/test/test_helper.rb"
       expect_fail leaf "$app" "$lang" test --all
@@ -1121,4 +1127,6 @@ say "$lang bin"
 PICOMATCH_DIR="$WORK/picomatch"
 [ "$lang" != typescript ] || fixed_picomatch >/dev/null
 run_all "$WORK/logs" run_section sentinels installed
+leaked="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 \( -name 'bin-*' -o -name 'run-quiet.*' \))"
+[ -z "$leaked" ] || die "$lang scripts left temp files behind: $leaked"
 stop_spin "✓"

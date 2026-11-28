@@ -177,10 +177,11 @@ EOF
     "Xcode test selection"
   failing_scans "$repo" "$WORK/failing" perl "autotests" "Cargo test target"
   failing_scans "$repo" "$WORK/failing" grep "-lI" "text file"
-  failing_scans "$repo" "$WORK/failing" grep "-E -vE" rustfmt setup.cfg
+  failing_scans "$repo" "$WORK/failing" grep "-E" rustfmt setup.cfg
   failing_scans "$repo" "$WORK/failing" perl "pop @stack" "config section"
   failing_scans "$repo" "$WORK/failing" perl "install = shift" "helper install"
   failing_scans "$repo" "$WORK/failing" perl "my %seen" "sourced file"
+  failing_scans "$repo" "$WORK/failing" perl "abs_path" "rule link"
   failing_scans "$repo" "$WORK/failing" awk "keys=" shellcheckrc
 }
 
