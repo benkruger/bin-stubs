@@ -19,8 +19,9 @@ deleted.
   `skip`, `only`, `todo` or `fails` key not set to `false` in an object
   passed to a `test`, `it`, `describe` or `suite` call, on whatever line
   it sits. It also fails any key in `PYTEST_COLLECTION`, whatever its
-  value, quoting or `=` or `:` separator, under pytest's section, its
-  header's quotes ignored, of a `pyproject.toml`, `pytest.toml`,
+  value, quoting or `=` or `:` separator, in pytest's section, as a table,
+  dotted or inline-table key, its header's quotes and comment ignored,
+  of a `pyproject.toml`, `pytest.toml`,
   `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `tox.ini` or `setup.cfg`: a
   key that sets which directories, files, classes or functions pytest
   collects. Trigger: any new or edited test, `.rs` file or pytest config.
@@ -29,6 +30,7 @@ deleted.
   skipped or selected tests or tags, a target that is not enabled), and a
   `Cargo.toml` line `cargo_test_targets` finds: `autotests` under
   `[package]`, `test` under `[lib]`, `[[bin]]` or `[[test]]`, or `harness`
-  under `[[test]]`, set to `false`. Trigger: any new or edited scheme,
+  under `[[test]]`, set to `false` in a table, dotted key, inline table or
+  array of them. Trigger: any new or edited scheme,
   test plan or `Cargo.toml`.
-<!-- audited: f6818a0a0d76 -->
+<!-- audited: 4f0adde17b9f -->

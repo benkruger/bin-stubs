@@ -14,10 +14,15 @@ match it or its lockfile.
   `lock` or `pip`; bundle `install`, `update`, `add` or `lock`; cargo
   `fetch`, `update`, `add` or `generate-lockfile`; `swift package update`
   or `resolve`; `xcodebuild -resolvePackageDependencies`; each with any
-  options before its subcommand), and none matching `UPDATE_COMMANDS`, an
-  `update`, `upgrade` or `--upgrade` argument. It fails a line matching
-  `INSTALL_COMMANDS` in any other script directly under such a folder.
-  Trigger: any change to a gate script.
+  options before its subcommand; `bundle` or `yarn` alone or with options
+  only, as a command), and none matching `UPDATE_COMMANDS`, an `update`,
+  `upgrade` or `--upgrade` argument. It fails a line matching
+  `INSTALL_COMMANDS` in any other script directly under such a folder, and
+  there a `uv run` line without `--no-sync` in a script that never holds
+  `UV_NO_SYNC=1` or `UV_NO_SYNC=true`, unquoted. It fails a line matching
+  `INSTALL_COMMANDS`, outside a quoted string, in a helper under that
+  folder's `lib/`, bar a `uv sync` with `--check` or a `cargo fetch` with
+  `--offline`. Trigger: any change to a gate script or helper.
 - Every other gate script of a language whose
   `bin/_<language>/lib/toolchain.sh` defines `packages_check` runs it
   before it runs a tool, and it fails with "run bin/dependencies" when the
@@ -28,4 +33,4 @@ match it or its lockfile.
   directly under that `bin/_<language>/` folder that never names
   `packages_check`. Trigger: any change to how a gate script gets its
   packages.
-<!-- audited: b5816edf79c9 -->
+<!-- audited: a07e089b5736 -->

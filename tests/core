@@ -106,6 +106,10 @@ test_root_format() {
   grep -qx "#Heading without a space" "$repo/notes.md" && die "bin/format notes.md left it unformatted"
   grep -qx "if true;then" "$repo/messy" || die "bin/format notes.md rewrote a script it was not given"
   printf '%s\n' '# Notes' '' '#Heading without a space' >"$repo/notes.md"
+  printf '%s\n' '# Notes' '' '#Heading without a space' >"$repo/#notes.md"
+  expect_ok "$repo/bin/format" "#notes.md"
+  grep -qx "#Heading without a space" "$repo/#notes.md" && die "bin/format left a Markdown file named #... unformatted"
+  rm "$repo/#notes.md"
   rm -r "$repo/a"
   printf '{ broken\n' >"$repo/.markdownlint.jsonc"
   expect_fail "$repo/bin/format"
@@ -836,6 +840,17 @@ EOF
   chmod +x "$repo/tests/guards"
   expect_fail "$repo/tests/run"
   grep -q "does not pin MAX_AUTHORED_BYTES=65536 in its one assignment" "${LAST_LOG}" || die "a second cap assignment was not caught"
+  sed '$d' "$repo/tests/guards" >"$repo/tests/guards.raised"
+  printf '((MAX_RULE_LINES += 10))\n' >>"$repo/tests/guards.raised"
+  mv "$repo/tests/guards.raised" "$repo/tests/guards"
+  chmod +x "$repo/tests/guards"
+  expect_fail "$repo/tests/run"
+  grep -q "does not pin MAX_RULE_LINES=40 in its one assignment" "${LAST_LOG}" || die "an arithmetic cap assignment was not caught"
+  sed -e "\$d" -e "s/CAP=\"\\\$MAX_AUTHORED_BYTES\"/CAP=999999/" "$repo/tests/guards" >"$repo/tests/guards.raised"
+  mv "$repo/tests/guards.raised" "$repo/tests/guards"
+  chmod +x "$repo/tests/guards"
+  expect_fail "$repo/tests/run"
+  grep -q "does not hold every file to MAX_AUTHORED_BYTES" "${LAST_LOG}" || die "a byte cap kept from its scan was not caught"
 }
 
 copies_findings() {
@@ -1005,61 +1020,6 @@ test_parts() {
   [ -z "$left" ] || die "tests/run under /bin/bash left files in TMPDIR: $left"
 }
 
-test_shellcheck_cache() {
-  say "the guards skip shellcheck on a set of scripts that already passed it"
-  local repo stub calls real
-  repo="$(new_repo)"
-  KEEP="$repo"
-  copy_dir "$REPO/starter" "$repo"
-  stub="$WORK/stub"
-  calls="$WORK/shellcheck-calls"
-  real="$(command -v shellcheck)"
-  mkdir -p "$stub"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
-    "if [ \"\${1:-}\" = --version ] && [ -n \"\${FAKE_SHELLCHECK_VERSION:-}\" ]; then" \
-    "  echo \"version: \$FAKE_SHELLCHECK_VERSION\"" '  exit 0' 'fi' \
-    "[ \"\${1:-}\" = --version ] || echo called >>\"$calls\"" "exec \"$real\" \"\$@\"" >"$stub/shellcheck"
-  chmod +x "$stub/shellcheck"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  [ -s "$calls" ] || die "the first guard run did not run shellcheck"
-  : >"$calls"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  [ ! -s "$calls" ] || die "the guards reran shellcheck on scripts that passed it unchanged"
-  printf 'true\n' >>"$repo/tests/run"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  [ -s "$calls" ] || die "the guards skipped shellcheck after a script changed"
-  mkdir -p "$repo/sub" "$WORK/xdg" "$WORK/home"
-  printf 'enable=require-variable-braces\n' >"$repo/sub/.shellcheckrc"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  mv "$repo/sub/.shellcheckrc" "$repo/.shellcheckrc"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after a .shellcheckrc moved"
-  mv "$repo/.shellcheckrc" "$WORK/xdg/shellcheckrc"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" "$repo/tests/guards"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/xdg" \
-    "$repo/tests/guards"
-  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after the user's shellcheckrc changed"
-  mkdir -p "$WORK/home2"
-  cp "$WORK/xdg/shellcheckrc" "$WORK/home2/.shellcheckrc"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home2" "$repo/tests/guards"
-  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after ~/.shellcheckrc changed"
-  : >"$calls"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" FAKE_SHELLCHECK_VERSION=99 \
-    "$repo/tests/guards"
-  [ -s "$calls" ] || die "the guards replayed a pass under another shellcheck version"
-  cat >"$repo/loose" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-echo $1
-EOF
-  chmod +x "$repo/loose"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  grep -q "SC2086" "${LAST_LOG}" || die "the guards cached a shellcheck finding"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" SHELLCHECK_OPTS="-e SC2086" "$repo/tests/guards"
-  grep -q "SC2086" "${LAST_LOG}" || die "SHELLCHECK_OPTS silenced a shellcheck finding"
-}
-
 test_rust_offline() {
   say "Rust's build, lint and test never reach the network"
   local stubs="$WORK/offline-cargo" app="$WORK/offline-app" script
@@ -1195,7 +1155,7 @@ run_test() {
 }
 
 run_all "$WORK/logs" run_test test_settings test_scan test_root_format test_open test_qa test_query \
-  test_hooks test_starter test_bare_guards test_guards_scans test_guards_tools test_guards_markdownlint test_commit test_commit_review test_commit_fix test_commit_rounds test_commit_stops test_commit_gate test_commit_failures test_copies_match test_failed_writes test_changed_empty test_parts \
+  test_hooks test_starter test_bare_guards test_guards_scans test_guards_tools test_guards_markdownlint test_guard_gaps test_backward_wording test_commit test_commit_review test_commit_fix test_commit_rounds test_commit_stops test_commit_gate test_commit_failures test_copies_match test_failed_writes test_changed_empty test_parts \
   test_dispatch test_dispatch_select test_dispatch_paths test_dispatch_path_args test_git_failures test_suite_seal test_unborn test_suite_missing test_root_check test_pins \
   test_shellcheck_cache test_rust_offline test_no_installs test_checked_once test_dependencies_once test_steps test_jobs test_interrupt test_start test_merge test_cleanup test_complete test_ci_time test_root_app test_root_js test_root_shell test_root_changed test_die_fixture \
   test_app_language test_fingerprint test_changed_ci_timeout test_ios_changed_link \

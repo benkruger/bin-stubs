@@ -175,10 +175,12 @@ EOF
   failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install"
   failing_scans "$repo" "$WORK/failing" grep "-nE -noE -LE" skip "matching line" "time limit value" update \
     "Xcode test selection"
-  failing_scans "$repo" "$WORK/failing" awk "autotests" "Cargo test target"
+  failing_scans "$repo" "$WORK/failing" perl "autotests" "Cargo test target"
   failing_scans "$repo" "$WORK/failing" grep "-lI" "text file"
   failing_scans "$repo" "$WORK/failing" grep "-E -vE" rustfmt setup.cfg
-  failing_scans "$repo" "$WORK/failing" awk "want=" "config section"
+  failing_scans "$repo" "$WORK/failing" perl "pop @stack" "config section"
+  failing_scans "$repo" "$WORK/failing" perl "install = shift" "helper install"
+  failing_scans "$repo" "$WORK/failing" perl "my %seen" "sourced file"
   failing_scans "$repo" "$WORK/failing" awk "keys=" shellcheckrc
 }
 
@@ -282,4 +284,316 @@ failing_scans() {
     grep -qx "guards: the $label scan did not finish" "${LAST_LOG}" || missed+=" [$label]"
   done
   [ -z "$missed" ] || die "the guards passed a scan that did not finish:$missed"
+}
+
+gap_plants() {
+  local repo="$1"
+  mkdir -p "$repo/gaps/ini/a" "$repo/gaps/ini/b"
+  printf '%s\n' '[pytest] ; collection' 'python_files = check_*.py' 'timeout = 300' >"$repo/gaps/ini/pytest.ini"
+  printf '%s\n' '[pytest] # collection' 'norecursedirs = slow' 'timeout = 300' >"$repo/gaps/ini/a/tox.ini"
+  printf '%s\n' '[tool:pytest] # x' 'python_functions = check_*' 'timeout = 300' >"$repo/gaps/ini/b/setup.cfg"
+  mkdir -p "$repo/gaps/toml/a" "$repo/gaps/toml/b" "$repo/gaps/toml/c" "$repo/gaps/toml/d" "$repo/gaps/toml/e"
+  printf '%s\n' '[tool]' 'pytest.ini_options.python_files = ["check_*.py"]' 'pytest.ini_options.timeout = 300' \
+    >"$repo/gaps/toml/a/pyproject.toml"
+  printf '%s\n' '[tool.pytest]' 'ini_options.python_files = ["check_*.py"]' 'ini_options.timeout = 300' \
+    >"$repo/gaps/toml/b/pyproject.toml"
+  printf '%s\n' '[tool.pytest]' 'ini_options = { python_files = ["check_*.py"] }' 'ini_options = { timeout = 300 }' \
+    >"$repo/gaps/toml/c/pyproject.toml"
+  printf '%s\n' 'pytest.python_files = ["check_*.py"]' 'pytest.timeout = 300' >"$repo/gaps/toml/d/pytest.toml"
+  printf '%s\n' 'test.timeout = 50000' 'test = { timeout = 50000 }' >"$repo/gaps/toml/e/bunfig.toml"
+  mkdir -p "$repo/gaps/cargo/a" "$repo/gaps/cargo/b" "$repo/gaps/cargo/c" "$repo/gaps/cargo/d"
+  printf '%s\n' 'lib = { path = "src/lib.rs", test = false }' \
+    'test = [{ name = "it", path = "tests/it.rs", harness = false }]' '[package]' 'name = "a"' \
+    >"$repo/gaps/cargo/a/Cargo.toml"
+  printf '%s\n' 'package = { name = "b", autotests = false }' 'bin = [{ name = "app", test = false }]' \
+    >"$repo/gaps/cargo/b/Cargo.toml"
+  printf '%s\n' 'test = [' '  { name = "it", harness = false },' ']' '[package]' 'name = "c"' \
+    >"$repo/gaps/cargo/c/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "d"' 'lib = { doctest = false }' '[lib]' 'doctest = false' '[[test]]' 'name = "it"' \
+    'harness = true' >"$repo/gaps/cargo/d/Cargo.toml"
+  local form
+  for form in a b c d e; do
+    mkdir -p "$repo/gaps/flags/$form/.cargo"
+  done
+  printf '%s\n' '[build]' 'rustflags = """-A clippy::all"""' >"$repo/gaps/flags/a/.cargo/config.toml"
+  printf '%s\n' '[build]' "rustflags = '''-A clippy::all'''" >"$repo/gaps/flags/b/.cargo/config.toml"
+  printf '[build]\nrustflags = ["\134u002DA", "clippy::all"]\n' >"$repo/gaps/flags/c/.cargo/config.toml"
+  printf '%s\n' '[build]' 'rustflags = """' '-A clippy::all' '"""' >"$repo/gaps/flags/d/.cargo/config.toml"
+  printf '%s\n' '[build]' 'rustflags = ["-D", "warnings"]' '[target.x]' 'rustflags = """-C target-cpu=native"""' \
+    >"$repo/gaps/flags/e/.cargo/config.toml"
+  mkdir -p "$repo/gaps/erb"
+  printf '%s\n' 'AllCops:' '  TargetRubyVersion: <%= "3.3\nStyle/StringLiterals:\n  Enabled: false" %>' \
+    >"$repo/gaps/erb/.rubocop.yml"
+  mkdir -p "$repo/bin/_g" "$repo/bin/_h"
+  cat >"$repo/bin/_g/test" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+uv run pytest
+bundle
+yarn --frozen-lockfile
+(cd app && yarn)
+bundle --jobs 4 && echo installed
+pick() {
+  local destination bundle
+  destination=1 bundle=2
+  echo "$destination $bundle"
+}
+uv run --no-sync pytest
+EOF
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'export UV_NO_SYNC=1' 'uv run pytest' >"$repo/bin/_h/test"
+  chmod +x "$repo/bin/_g/test" "$repo/bin/_h/test"
+  mkdir -p "$repo/bin/_y/lib"
+  cat >"$repo/bin/_y/lib/toolchain.sh" <<'EOF'
+#!/usr/bin/env bash
+
+packages_check() {
+  npm ci
+}
+
+check_only() {
+  uv sync --locked --offline --check
+  cargo fetch --offline --locked
+  echo "install it with: npm install -g npm@1"
+}
+EOF
+  mkdir -p "$repo/gaps/pw/e2e" "$repo/gaps/pw2"
+  printf '%s\n' 'export default { timeout: 600_000 };' >"$repo/gaps/pw/playwright.config.ts"
+  printf '%s\n' 'export default {' '  globalTimeout: 600_000,' '};' >"$repo/gaps/pw2/playwright.config.ts"
+  printf '%s\n' 'import { test } from "@playwright/test";' '' 'test("home", async ({}, testInfo) => {' '  test.slow();' \
+    '  test.setTimeout(LIMIT);' '  testInfo.setTimeout(LIMIT);' '  test.setTimeout(5_000);' '});' \
+    >"$repo/gaps/pw/e2e/home.spec.ts"
+  mkdir -p "$repo/gaps/js/tests"
+  printf '%s\n' 'test("waits", async () => {' '  await vi.waitFor(check, { timeout: WAIT });' '});' \
+    >"$repo/gaps/js/tests/wait.test.ts"
+  printf '%s\n' 'const options = { timeout: LIMIT };' 'test("slow", options, () => {});' \
+    'test("slower", { timeout: LIMIT }, () => {});' 'test("fixed", { timeout: 5_000 }, () => {});' \
+    >"$repo/gaps/js/tests/opts.test.ts"
+  printf '%s\n' 'test("the test (setup, act, then assert)", () => {});' \
+    'test("renders it ({ skip: true }) as plain text", () => {});' 'test("x", () => {}, LIMIT * 2);' \
+    >"$repo/gaps/js/tests/name.test.ts"
+  mkdir -p "$repo/gaps/heredoc"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'cat <<END-OF-TEXT' 'text' 'END-OF-TEXT' \
+    '# a real comment' >"$repo/gaps/heredoc/hyphen.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "cat <<'END-OF-TEXT'" '# not a comment' 'END-OF-TEXT' \
+    >"$repo/gaps/heredoc/quoted.sh"
+  printf '%s\n' 'QUERY = <<~SQL.squish' '  SELECT 1' 'SQL' '# a real comment' >"$repo/gaps/heredoc/query.rb"
+  printf '#!/usr/bin/env bash\nset -euo pipefail\ncat <<\134EOF\n# not a comment\nEOF\n' >"$repo/gaps/heredoc/legacy.sh"
+  chmod +x "$repo/gaps/heredoc/hyphen.sh" "$repo/gaps/heredoc/quoted.sh" "$repo/gaps/heredoc/legacy.sh"
+  mkdir -p "$repo/gaps/ruby"
+  cat >"$repo/gaps/ruby/literals.rb" <<'EOF'
+SHEBANG = %r{\A#!/}
+WORDS = %w[# x].freeze
+MARK = %q(#)
+LIST = %w[
+  a #b
+].freeze
+# a real comment
+EOF
+  cat >"$repo/gaps/ruby/tags.rb" <<'EOF'
+TAGS = "##{ITEMS.join(" #")}".freeze
+LINE = "a #{ITEMS.map { |i| "#{i}!" }.join}".freeze
+# a real comment
+EOF
+  mkdir -p "$repo/gaps/rust/src"
+  printf '%s\n' '#[derive(Educe)]' '#[educe(Debug(ignore))]' 'pub struct A;' '' '#[cfg_attr(' '    miri,' '    ignore' ')]' \
+    'fn slow() {}' >"$repo/gaps/rust/src/lib.rs"
+  mkdir -p "$repo/gaps/py/tests"
+  local filter=filterwarnings simple=simplefilter
+  printf '%s\n' 'import warnings' '' 'import pytest' '' '' "@pytest.mark.$filter(\"ignore\")" 'def test_a() -> None:' \
+    "    warnings.$simple(\"always\")" "    warnings.$filter(action=\"once\")" "    warnings.$simple(\"error\")" \
+    >"$repo/gaps/py/tests/test_warn.py"
+  printf 'no heading here\n' >"$repo/#notes.md"
+  mkdir -p "$repo/gaps/swift"
+  mkdir -p "$repo/gaps/ruby/views" "$repo/gaps/ios"
+  printf '%s\n' '# a comment in Ruby code' 'json.name user.name' >"$repo/gaps/ruby/views/show.json.jbuilder"
+  printf '%s\n' '# a comment in Ruby code' "platform :ios, '17.0'" >"$repo/gaps/ios/Podfile"
+  printf '%s\n' '# a comment in Ruby code' 'lane :beta do' 'end' >"$repo/gaps/ios/Fastfile"
+  cat >"$repo/gaps/swift/Link.swift" <<'EOF'
+let url = "\(base ?? "https://example.com")/v1"
+// a real comment
+EOF
+}
+
+test_guard_gaps() {
+  say "guards catch every form of what they scan for"
+  local repo path missed=""
+  repo="$(bare_guards)"
+  keep "$repo"
+  gap_plants "$repo"
+  run_log "$repo/tests/guards"
+  assert_rc 1 "guards on the gap plants"
+  for path in gaps/ini/pytest.ini gaps/ini/a/tox.ini gaps/ini/b/setup.cfg; do
+    grep -qF "guards: $path:2: leaves test files out of pytest's collection" "${LAST_LOG}" || missed+=" [$path:2]"
+    grep -qF "guards: $path:3: raises the test time limit" "${LAST_LOG}" || missed+=" [$path:3]"
+  done
+  for path in gaps/toml/a/pyproject.toml:2 gaps/toml/b/pyproject.toml:2 gaps/toml/c/pyproject.toml:2 \
+    gaps/toml/d/pytest.toml:1; do
+    grep -qF "guards: $path: leaves test files out of pytest's collection" "${LAST_LOG}" || missed+=" [$path]"
+  done
+  for path in gaps/toml/a/pyproject.toml:3 gaps/toml/b/pyproject.toml:3 gaps/toml/c/pyproject.toml:3 \
+    gaps/toml/d/pytest.toml:2 gaps/toml/e/bunfig.toml:1 gaps/toml/e/bunfig.toml:2; do
+    grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
+  done
+  for path in gaps/cargo/a/Cargo.toml:1 gaps/cargo/a/Cargo.toml:2 gaps/cargo/b/Cargo.toml:1 gaps/cargo/b/Cargo.toml:2 \
+    gaps/cargo/c/Cargo.toml:1; do
+    grep -qF "guards: $path: leaves tests out of the run" "${LAST_LOG}" || missed+=" [$path]"
+  done
+  grep -qF "guards: gaps/cargo/d/Cargo.toml:" "${LAST_LOG}" && missed+=" [a doctest switch failed as a test target]"
+  for path in a b c d; do
+    grep -qF "guards: gaps/flags/$path/.cargo/config.toml: sets a lint level in rustflags" "${LAST_LOG}" ||
+      missed+=" [rustflags form $path]"
+  done
+  grep -qF "guards: gaps/flags/e/.cargo/config.toml:" "${LAST_LOG}" && missed+=" [rustflags with no lint level failed]"
+  grep -qF "guards: gaps/erb/.rubocop.yml: holds ERB" "${LAST_LOG}" || missed+=" [ERB in .rubocop.yml]"
+  grep -qF "guards: bin/_g/test:3: uv run syncs the environment" "${LAST_LOG}" || missed+=" [uv run]"
+  for path in 4 5 6 7; do
+    grep -qF "guards: bin/_g/test:$path: installs packages" "${LAST_LOG}" || missed+=" [install with no subcommand :$path]"
+  done
+  grep -qF "guards: bin/_y/lib/toolchain.sh:4: installs packages" "${LAST_LOG}" || missed+=" [install in a helper]"
+  for path in gaps/pw/playwright.config.ts:1 gaps/pw2/playwright.config.ts:2 gaps/pw/e2e/home.spec.ts:4 \
+    gaps/pw/e2e/home.spec.ts:5 gaps/pw/e2e/home.spec.ts:6; do
+    grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
+  done
+  grep -qF "guards: gaps/pw/e2e/home.spec.ts:7:" "${LAST_LOG}" && missed+=" [a plain-number setTimeout failed]"
+  for path in gaps/js/tests/opts.test.ts:2 gaps/js/tests/opts.test.ts:3; do
+    grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
+  done
+  grep -qF "guards: gaps/js/tests/name.test.ts:3: raises the test time limit" "${LAST_LOG}" ||
+    missed+=" [a limit after a test name]"
+  for path in gaps/heredoc/hyphen.sh:6 gaps/heredoc/query.rb:4; do
+    grep -qF "guards: $path: a comment" "${LAST_LOG}" || missed+=" [comment after a heredoc $path]"
+  done
+  grep -qF "guards: gaps/heredoc/quoted.sh:4:" "${LAST_LOG}" && missed+=" [a quoted heredoc body failed as code]"
+  grep -qF "guards: gaps/heredoc/legacy.sh:4:" "${LAST_LOG}" && missed+=" [a <<\\EOF heredoc body failed as code]"
+  for path in 1 2 3 4 5 6; do
+    grep -qF "guards: gaps/ruby/literals.rb:$path:" "${LAST_LOG}" && missed+=" [a # in a percent literal :$path]"
+  done
+  grep -qF "guards: gaps/ruby/literals.rb:7: a comment" "${LAST_LOG}" || missed+=" [a comment after percent literals]"
+  for path in gaps/ruby/tags.rb:1: gaps/ruby/tags.rb:2: gaps/swift/Link.swift:1:; do
+    grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [a string inside interpolation $path]"
+  done
+  grep -qF "guards: gaps/rust/src/lib.rs:2: a Rust attribute" "${LAST_LOG}" && missed+=" [an unrelated ignore argument]"
+  grep -qF "guards: gaps/rust/src/lib.rs:5: a Rust attribute" "${LAST_LOG}" || missed+=" [a cfg_attr ignore over lines]"
+  for path in 6 8 9; do
+    grep -qF "guards: gaps/py/tests/test_warn.py:$path: suppression" "${LAST_LOG}" || missed+=" [a warning filter :$path]"
+  done
+  grep -qF "guards: gaps/py/tests/test_warn.py:10:" "${LAST_LOG}" && missed+=" [an error warning filter failed]"
+  grep -qF "#notes.md:1" "${LAST_LOG}" || missed+=" [a root Markdown file named #...]"
+  for path in gaps/ruby/views/show.json.jbuilder:1 gaps/ios/Podfile:1 gaps/ios/Fastfile:1; do
+    grep -qF "guards: $path: a comment" "${LAST_LOG}" || missed+=" [a comment in $path]"
+  done
+  for path in gaps/ruby/tags.rb:3 gaps/swift/Link.swift:2; do
+    grep -qF "guards: $path: a comment" "${LAST_LOG}" || missed+=" [a comment after interpolation $path]"
+  done
+  for path in gaps/js/tests/wait.test.ts: gaps/js/tests/opts.test.ts:1: gaps/js/tests/opts.test.ts:4: \
+    gaps/js/tests/name.test.ts:1: gaps/js/tests/name.test.ts:2:; do
+    grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as a test limit]"
+  done
+  for path in bin/_g/test:9 bin/_g/test:13 bin/_h/test: bin/_y/lib/toolchain.sh:8 bin/_y/lib/toolchain.sh:9 \
+    bin/_y/lib/toolchain.sh:10; do
+    grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as an install]"
+  done
+  [ -z "$missed" ] || die "the guards passed a gap plant:$missed"
+}
+
+test_shellcheck_cache() {
+  say "the guards skip shellcheck on a set of scripts that already passed it"
+  local repo stub calls real
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$HERE/../starter" "$repo"
+  stub="$WORK/stub"
+  calls="$WORK/shellcheck-calls"
+  real="$(command -v shellcheck)"
+  mkdir -p "$stub"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+    "if [ \"\${1:-}\" = --version ] && [ -n \"\${FAKE_SHELLCHECK_VERSION:-}\" ]; then" \
+    "  echo \"version: \$FAKE_SHELLCHECK_VERSION\"" '  exit 0' 'fi' \
+    "[ \"\${1:-}\" = --version ] || echo called >>\"$calls\"" "exec \"$real\" \"\$@\"" >"$stub/shellcheck"
+  chmod +x "$stub/shellcheck"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  [ -s "$calls" ] || die "the first guard run did not run shellcheck"
+  : >"$calls"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  [ ! -s "$calls" ] || die "the guards reran shellcheck on scripts that passed it unchanged"
+  printf 'true\n' >>"$repo/tests/run"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  [ -s "$calls" ] || die "the guards skipped shellcheck after a script changed"
+  mkdir -p "$repo/sub" "$WORK/xdg" "$WORK/home"
+  printf 'enable=require-variable-braces\n' >"$repo/sub/.shellcheckrc"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  mv "$repo/sub/.shellcheckrc" "$repo/.shellcheckrc"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after a .shellcheckrc moved"
+  mv "$repo/.shellcheckrc" "$WORK/xdg/shellcheckrc"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" "$repo/tests/guards"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/xdg" \
+    "$repo/tests/guards"
+  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after the user's shellcheckrc changed"
+  mkdir -p "$WORK/home2"
+  cp "$WORK/xdg/shellcheckrc" "$WORK/home2/.shellcheckrc"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home2" "$repo/tests/guards"
+  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after ~/.shellcheckrc changed"
+  : >"$calls"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" FAKE_SHELLCHECK_VERSION=99 \
+    "$repo/tests/guards"
+  [ -s "$calls" ] || die "the guards replayed a pass under another shellcheck version"
+  mkdir -p "$repo/sourcing"
+  printf 'name=app\n' >"$repo/sourcing/vars.env"
+  cat >"$repo/sourcing/show.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=vars.env
+. "$(dirname "${BASH_SOURCE[0]}")/vars.env"
+echo "$name"
+EOF
+  chmod +x "$repo/sourcing/show.sh"
+  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  printf 'other=app\n' >"$repo/sourcing/vars.env"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "SC2154" "${LAST_LOG}" || die "the guards replayed a pass after a sourced file changed"
+  rm -r "$repo/sourcing"
+  cp "$repo/.gitignore" "$WORK/gitignore.keep"
+  printf '.shellcheckrc\n' >>"$repo/.gitignore"
+  printf 'enable=require-variable-braces\n' >"$repo/.shellcheckrc"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after an ignored .shellcheckrc appeared"
+  printf 'disable=all\n' >"$repo/.shellcheckrc"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "guards: .shellcheckrc: holds a directive other than" "${LAST_LOG}" ||
+    die "the guards passed an ignored .shellcheckrc that turns shellcheck off"
+  rm "$repo/.shellcheckrc"
+  mv "$WORK/gitignore.keep" "$repo/.gitignore"
+  cat >"$repo/loose" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo $1
+EOF
+  chmod +x "$repo/loose"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "SC2086" "${LAST_LOG}" || die "the guards cached a shellcheck finding"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" SHELLCHECK_OPTS="-e SC2086" "$repo/tests/guards"
+  grep -q "SC2086" "${LAST_LOG}" || die "SHELLCHECK_OPTS silenced a shellcheck finding"
+}
+
+test_backward_wording() {
+  say "guards fail backward-facing wording, not its forward-facing look-alikes"
+  local repo line
+  for line in "- A check whose revisit date is in the past fails; renew it." \
+    "- Keep each script no longer than the file-size cap."; do
+    repo="$(bare_guards)"
+    printf '%s\n' '# Project' '' "$line" >"$repo/CLAUDE.md"
+    run_log "$repo/tests/guards"
+    grep -qF "guards: CLAUDE.md: backward-facing wording" "${LAST_LOG}" &&
+      die "forward-facing wording failed as backward-facing: $line"
+  done
+  for line in "- In the past this ran by hand." "- The hook no longer blocks it."; do
+    repo="$(bare_guards)"
+    printf '%s\n' '# Project' '' "$line" >"$repo/CLAUDE.md"
+    run_log "$repo/tests/guards"
+    grep -qF "guards: CLAUDE.md: backward-facing wording" "${LAST_LOG}" ||
+      die "backward-facing wording passed: $line"
+  done
+  return 0
 }

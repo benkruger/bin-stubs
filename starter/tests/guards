@@ -17,8 +17,8 @@ GENERATED_NAMES=(
 )
 EXEMPT_PATHS=()
 
-BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)'
-BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b|\b(previously|formerly)\b|in the past|removed in PR|\bported (of|from)\b'
+BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)'
+BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b(?! than\b)|\b(previously|formerly)\b|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )\bin the past\b|removed in PR|\bported (of|from)\b'
 NARRATIVE_HEADING='^##[[:space:]]+(why|rationale|background|history|cross-references?|how to apply)\b'
 
 failures=0
@@ -91,8 +91,10 @@ if [ "${#files[@]}" -gt 0 ]; then
     cut -d: -f1,2)
 fi
 
+RUBY_FILES='(?:\.(?:rb|arb|axlsx|builder|gemfile|gemspec|jb|jbuilder|mspec|opal|pluginspec|podspec|rabl|rake|rbw|ru|ruby|schema|spec|thor)|(?:\A|/)(?:\.irbrc|\.pryrc|\.simplecov|buildfile|Appraisals|Berksfile|Brewfile|Buildfile|Capfile|Dangerfile|Deliverfile|[^/]*Fastfile|Gemfile|Guardfile|Jarfile|Mavenfile|Podfile|Puppetfile|Rakefile|rakefile|Schemafile|Snapfile|Steepfile|Thorfile|Vagrantfile))\z'
+
 comment_lines() {
-  perl - "$@" <<'PERL'
+  RUBY_FILES="$RUBY_FILES" perl - "$@" <<'PERL'
 use strict;
 use warnings;
 
@@ -104,7 +106,7 @@ sub kind_of {
   my ($path, $first) = @_;
   return 'slash' if $path =~ /\.(?:[cm]?[jt]sx?|jsonc?|rs|swift)\z/;
   return 'css' if $path =~ /\.css\z/;
-  return 'ruby' if $path =~ /(?:\.rb|\.rake|\.ru|\.gemspec|(?:\A|\/)(?:Gemfile|Rakefile))\z/;
+  return 'ruby' if $path =~ /$ENV{RUBY_FILES}/;
   return 'python' if $path =~ /\.pyi?\z/;
   return 'toml' if $path =~ /\.toml\z/;
   return 'yaml' if $path =~ /\.ya?ml\z/;
@@ -191,6 +193,27 @@ sub slash_lines {
       }
       next;
     }
+    if ($stack[-1] eq 'swiftstr') {
+      if ($c eq '\\' && $d eq '(') {
+        push @stack, 'interp';
+        $i += 2;
+      } elsif ($c eq '\\') {
+        $i += 2;
+      } else {
+        pop @stack if $c eq '"' || $c eq "\n";
+        $i++;
+      }
+      next;
+    }
+    if ($stack[-1] eq 'interp' && ($c eq '(' || $c eq ')')) {
+      if ($c eq '(') {
+        push @stack, 'interp';
+      } else {
+        pop @stack;
+      }
+      $i++;
+      next;
+    }
     if ($stack[-1] eq 'jsxtext') {
       if ($c eq '{') {
         push @stack, 'code';
@@ -263,6 +286,9 @@ sub slash_lines {
         $j += substr($text, $j, 1) eq '\\' ? 2 : 1;
       }
       $i = $j + 1;
+    } elsif ($swift && $c eq '"') {
+      push @stack, 'swiftstr';
+      $i++;
     } elsif ($c eq "'" || $c eq '"') {
       $i = skip_quoted($text, $i, $c);
     } elsif (!$block_only && $c eq '`') {
@@ -294,7 +320,7 @@ sub hash_lines {
   my ($text, $kind) = @_;
   my @found;
   my ($quote, $heredoc, $block, $leading, $scalar) = ('', '', 0, 1, -1);
-  my (@outer, @depth);
+  my (@outer, @depth, @closer);
   my @lines = split /\n/, $text, -1;
   for my $k (0 .. $#lines) {
     my ($line, $no) = ($lines[$k], $k + 1);
@@ -328,9 +354,12 @@ sub hash_lines {
           $i += 2;
           next;
         }
-        if ($kind eq 'shell' && $quote eq '"' && $c eq '$' && substr($line, $i + 1, 1) eq '(') {
+        my $opener = substr($line, $i, 2);
+        if (($kind eq 'shell' && $quote eq '"' && $opener eq '$(')
+          || ($kind eq 'ruby' && ($quote eq '"' || $quote eq '`') && $opener eq '#{')) {
           push @outer, $quote;
           push @depth, 0;
+          push @closer, $opener eq '$(' ? ')' : '}';
           $quote = '';
           $i += 2;
           next;
@@ -342,13 +371,14 @@ sub hash_lines {
       } elsif ((($c eq "'" || $c eq '"') && ($kind ne 'yaml' || substr($line, 0, $i) =~ /(?:\A|[:,\[{-])\s*\z/))
         || ($c eq '`' && ($kind eq 'shell' || $kind eq 'ruby'))) {
         $quote = $kind eq 'shell' && $c eq "'" && $i > 0 && substr($line, $i - 1, 1) eq '$' ? "\$'" : $c;
-      } elsif (@outer && $c eq '(') {
+      } elsif (@outer && $c eq ($closer[-1] eq ')' ? '(' : '{')) {
         $depth[-1]++;
-      } elsif (@outer && $c eq ')') {
+      } elsif (@outer && $c eq $closer[-1]) {
         if ($depth[-1]) {
           $depth[-1]--;
         } else {
           pop @depth;
+          pop @closer;
           $quote = pop @outer;
         }
       } elsif ($kind eq 'ruby' && $c eq '/'
@@ -363,10 +393,18 @@ sub hash_lines {
         }
         $i = $j + 1;
         next;
+      } elsif ($kind eq 'ruby' && $c eq '%' && substr($line, $i) =~ /\A%[rqQwWiIsx]?([^\w\s=])/) {
+        my %pair = ('(' => ')', '[' => ']', '{' => '}', '<' => '>');
+        $quote = $pair{$1} // $1;
+        $i += $+[1];
+        next;
       } elsif ($c eq '#' && hash_comment_at($kind, $line, $i)) {
         $hit = 1;
         last;
-      } elsif (($kind eq 'shell' || $kind eq 'ruby') && ($i == 0 || substr($line, $i - 1, 1) ne '<')
+      } elsif ($kind eq 'shell' && ($i == 0 || substr($line, $i - 1, 1) ne '<')
+        && substr($line, $i) =~ /\A<<(?!<)-?\s*\\?(?:(['"])(.+?)\1|([^\s;&|<>()'"\\]+))/) {
+        $opens = defined $2 ? $2 : $3;
+      } elsif ($kind eq 'ruby' && ($i == 0 || substr($line, $i - 1, 1) ne '<')
         && substr($line, $i) =~ /\A<<(?!<)[-~]?(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/) {
         $opens = $2;
       }
@@ -593,18 +631,37 @@ use strict;
 use warnings;
 
 my $text = do { local $/; <> };
-while ($text =~ /\brustflags\s*=\s*(\[[^\]]*\]|"[^"]*"|'[^']*')/g) {
-  my $value = $1;
-  my @flags = $value =~ /\A\[/ ? $value =~ /["']([^"']*)["']/g : split ' ', substr($value, 1, -1);
-  for my $flag (@flags) {
-    exit 1 if $flag =~ /\A(?:-A|--allow|--cap-lints)/;
+my $str = qr/"""(.*?)"""|'''(.*?)'''|"((?:[^"\\\n]|\\.)*)"|'([^'\n]*)'/s;
+my %plain = (t => "\t", n => "\n", r => "\r", b => "\b", f => "\f");
+sub decode {
+  my $s = shift;
+  $s =~ s/\\\r?\n\s*//g;
+  $s =~ s/\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))/defined $1 ? chr(hex $1) : defined $2 ? chr(hex $2) : ($plain{$3} \/\/ $3)/gse;
+  return $s;
+}
+sub strings {
+  my $value = shift;
+  my @out;
+  while ($value =~ /$str/g) {
+    push @out, defined $1 ? decode($1) : defined $2 ? $2 : defined $3 ? decode($3) : $4;
+  }
+  return @out;
+}
+while ($text =~ /\brustflags\s*=\s*/g) {
+  my $rest = substr($text, pos($text));
+  my ($value) = $rest =~ /\A\[/ ? $rest =~ /\A(\[(?:$str|[^\]"'])*\])/s : $rest =~ /\A($str)/s;
+  next unless defined $value;
+  for my $string (strings($value)) {
+    for my $flag (split ' ', $string) {
+      exit 1 if $flag =~ /\A(?:-A|--allow|--cap-lints)/;
+    }
   }
 }
 exit 0;
 PERL
 }
 
-RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\bignor[e]\b|\bcoverag[e]\b'
+RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\bcoverag[e]\b'
 
 rust_quiet_attrs() {
   ATTRS="$RUST_QUIET_ATTRS" perl - "$@" <<'PERL'
@@ -709,6 +766,8 @@ for path in "${files[@]}" ${links[@]+"${links[@]}"}; do
     .rubocop.yml)
       if ! command -v ruby >/dev/null 2>&1; then
         fail "$path: ruby is not installed to read it"
+      elif grep -qF '<%' "$path"; then
+        fail "$path: holds ERB, which RuboCop runs before it reads its settings"
       elif ! rubocop_ok "$path"; then
         fail "$path: RuboCop settings outside its list ($RUBOCOP_KEYS; AllCops: $RUBOCOP_ALLCOPS_KEYS, NewCops enable; a cop only Enabled true; Style/Documentation may be Enabled false)"
       fi
@@ -759,6 +818,19 @@ for path in "${files[@]}" ${links[@]+"${links[@]}"}; do
     *.rs) rust_files+=("$path") ;;
   esac
 done
+
+ignored_rcs=()
+if listing="$(git ls-files -z --others --ignored --exclude-standard -- ':(glob)**/.shellcheckrc' \
+  ':(glob)**/shellcheckrc' 2>>"$scan_errors" | tr '\0' '\n')"; then
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    ignored_rcs+=("$path")
+    shellcheckrc_ok "$path" ||
+      fail "$path: holds a directive other than source-path, external-sources or enable"
+  done <<<"$listing"
+else
+  scan_ended "ignored shellcheckrc"
+fi
 
 if [ "${#rust_files[@]}" -gt 0 ]; then
   hits="$(rust_quiet_attrs "${rust_files[@]}")" || fail "the Rust attribute scan did not finish"
@@ -826,18 +898,27 @@ for my $path (@ARGV) {
   my $text = do { local $/; <$fh> };
   close $fh;
   my $line_at = sub { (substr($text, 0, $_[0]) =~ tr/\n//) + 1 };
-  while ($text =~ /$call/g) {
-    my $resume = pos $text;
+  (my $blank = $text) =~ s{(["\x27`])((?:(?!\1)[^\\]|\\.)*)\1}{$1 . ($2 =~ tr/\n/ /cr) . $1}gse;
+  while ($blank =~ /$call/g) {
+    my $resume = pos $blank;
     my @args = split_args($text, $resume);
     my @bodies = map { substr($text, $_->[0], $_->[1]) } @args;
     for my $i (0 .. $#args) {
       next unless $bodies[$i] =~ /\A\s*\{/;
       for my $entry (split_args($text, $args[$i][0] + $+[0])) {
         my ($at, $size) = @$entry;
-        next unless substr($text, $at, $size) =~ /\A(\s*)$flag\s*(?::\s*(.*?))?\s*\z/s;
+        my $body = substr($text, $at, $size);
+        if ($body =~ /\A(\s*)["\x27]?timeout["\x27]?\s*:\s*(.*?)\s*\z/s) {
+          print "limit $path:", $line_at->($at + length $1), "\n" unless $2 =~ /\A[0-9][0-9_]*\z/;
+          next;
+        }
+        next unless $body =~ /\A(\s*)$flag\s*(?::\s*(.*?))?\s*\z/s;
         next if defined $2 && $2 eq 'false';
         print "skip $path:", $line_at->($at + length $1), "\n";
       }
+    }
+    if (@args >= 3 && $bodies[2] =~ $function && $bodies[1] =~ /\A(\s*)[\w\$.]+\s*\z/ && $bodies[1] !~ $function) {
+      print "limit $path:", $line_at->($args[1][0] + length $1), "\n";
     }
     if (@args >= 3 && $bodies[2] =~ /\A(\s*)\S/) {
       my $lead = length $1;
@@ -847,7 +928,7 @@ for my $path (@ARGV) {
         print "limit $path:", $line_at->($args[2][0] + $lead), "\n";
       }
     }
-    pos($text) = $resume;
+    pos($blank) = $resume;
   }
 }
 PERL
@@ -888,17 +969,46 @@ fi
 
 TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout|--timeout)\b|(-o|--override-ini)[[:space:]=]*["'"'"']?timeout[[:space:]]*=|\bPYTEST_TIMEOUT\b|-(default|maximum)-test-execution-time-allowance\b|-test-timeouts-enabled\b'
 TIMEOUT_JS_CONFIG='\b(testTimeout|hookTimeout|teardownTimeout)\b'
-TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|setDefaultTimeout)[[:space:]]*\('
+TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|setDefaultTimeout|test(\.describe)?\.slow)[[:space:]]*\('
+TIMEOUT_PW_SET='\b(test|testInfo)\.setTimeout[[:space:]]*\([^)]*'
+TIMEOUT_PW_CONFIG='(^|[^[:alnum:]_])["'"'"']?(timeout|globalTimeout)["'"'"']?[[:space:]]*:'
 TIMEOUT_JS_LIMIT='\btimeout[[:space:]]*:[^,})]*'
 TIMEOUT_PY_LIMIT='@pytest\.mark\.timeout[[:space:]]*\([^)]*'
 TIMEOUT_SWIFT_CODE='\bexecutionTimeAllowance[[:space:]]*='
 TIMEOUT_XCTESTPLAN='"(defaultTestExecutionTimeAllowance|maximumTestExecutionTimeAllowance|testTimeoutsEnabled)"'
 
 section_key_lines() {
-  awk -v want="$2" -v key="$3" '
-    /^[[:space:]]*\[/ { section = $0; gsub(/[][[:space:]"\047]/, "", section); next }
-    section ~ want && $0 ~ ("^[[:space:]]*[\"\047]?" key "[\"\047]?[[:space:]]*[:=]") { print NR }
-  ' "$1" 2>>"$scan_errors" || scan_ended "config section"
+  perl -e '
+    my ($want, $key, $file) = @ARGV;
+    $want =~ s/\$\z//;
+    my $hit = qr/$want\.(?:$key)\z/;
+    open my $in, "<", $file or die "$file: $!\n";
+    my $section = "";
+    while (my $line = <$in>) {
+      if ($line =~ /^\s*\[/) {
+        ($section = $line) =~ s/[#;].*//s;
+        $section =~ s/[\[\]\s"\x27]//g;
+        next;
+      }
+      next unless $line =~ /^\s*([^=:]+?)\s*[:=]\s*(.*)$/;
+      my ($name, $value) = ($1, $2);
+      $name =~ s/[\s"\x27]//g;
+      my $full = length $section ? "$section.$name" : $name;
+      if ($full =~ $hit) { print "$.\n"; next; }
+      next unless $value =~ /^\{/;
+      my @tokens = $value =~ /("(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27|[{}\[\],=]|[^\s{}\[\],="\x27]+)/g;
+      my @stack = ($full);
+      for (my $i = 0; $i < @tokens; $i++) {
+        if ($tokens[$i] eq "{") { push @stack, $stack[-1]; next; }
+        if ($tokens[$i] eq "}") { pop @stack if @stack > 1; next; }
+        next unless $i + 1 < @tokens && $tokens[$i + 1] eq "=";
+        (my $inner = $tokens[$i]) =~ s/["\x27]//g;
+        my $path = "$stack[-1].$inner";
+        if ($path =~ $hit) { print "$.\n"; last; }
+        if ($i + 2 < @tokens && $tokens[$i + 2] eq "{") { push @stack, $path; $i += 2; }
+      }
+    }
+  ' "$2" "$3" "$1" 2>>"$scan_errors" || scan_ended "config section"
 }
 
 matching_lines() {
@@ -921,6 +1031,7 @@ timeout_lines() {
     */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*)
       matching_lines "$TIMEOUT_JS_CONFIG" "$1"
       ;;
+    */playwright.config.*) matching_lines "$TIMEOUT_PW_CONFIG" "$1" ;;
     */bunfig.toml) section_key_lines "$1" '^test$' timeout ;;
     */pyproject.toml)
       section_key_lines "$1" '^tool\.pytest(\.ini_options)?$' timeout
@@ -940,14 +1051,14 @@ timeout_lines() {
   case "$skip_pattern" in
     "$SKIP_JS")
       matching_lines "$TIMEOUT_JS_CODE" "$1"
-      non_number_limits "$TIMEOUT_JS_LIMIT" "$1"
+      non_number_limits "$TIMEOUT_PW_SET" "$1"
       ;;
     "$SKIP_PY") non_number_limits "$TIMEOUT_PY_LIMIT" "$1" ;;
     "$SKIP_SWIFT") matching_lines "$TIMEOUT_SWIFT_CODE" "$1" ;;
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_JS_LIMIT|$TIMEOUT_PY_LIMIT|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|^[[:space:]]*[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_JS_LIMIT|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_PY_LIMIT|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
 
 while IFS= read -r path; do
   while IFS= read -r line; do
@@ -973,13 +1084,45 @@ done
 TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b|"(skippedTests|selectedTests|skippedTags|selectedTags)"[[:space:]]*:|"enabled"[[:space:]]*:[[:space:]]*false\b'
 
 cargo_test_targets() {
-  awk '
-    /^[[:space:]]*\[/ { section = $0; gsub(/[][[:space:]"\047]/, "", section); next }
-    /=/ {
-      key = $0; sub(/[[:space:]]*=.*/, "", key); gsub(/[[:space:]"\047]/, "", key)
-      value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*$/, "", value)
-      full = section == "" ? key : section "." key
-      if (value == "false" && full ~ /^(package\.autotests|(lib|bin|test)\.test|test\.harness)$/) print NR
+  perl -e '
+    my $target = qr/\A(?:package\.autotests|(?:lib|bin|test)\.test|test\.harness)\z/;
+    my $token = qr/("(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27|[{}\[\],=]|[^\s{}\[\],="\x27#]+|#.*)/;
+    open my $in, "<", $ARGV[0] or die "$ARGV[0]: $!\n";
+    my ($section, $start, $depth, @tokens) = ("", 0, 0);
+    my $walk = sub {
+      my ($path, @t) = @_;
+      my @stack = ($path);
+      for (my $i = 0; $i < @t; $i++) {
+        my $t = $t[$i];
+        if ($t eq "{" || $t eq "[") { push @stack, $stack[-1]; next; }
+        if ($t eq "}" || $t eq "]") { pop @stack if @stack > 1; next; }
+        next unless $i + 2 < @t && $t[$i + 1] eq "=";
+        (my $name = $t) =~ s/["\x27]//g;
+        my $full = "$stack[-1].$name";
+        $full =~ s/\A\.//;
+        return 1 if $t[$i + 2] eq "false" && $full =~ $target;
+        if ($t[$i + 2] eq "{" || $t[$i + 2] eq "[") { push @stack, $full; $i += 2; }
+      }
+      return 0;
+    };
+    while (my $line = <$in>) {
+      my @t = grep { !/\A#/ } $line =~ /$token/g;
+      if ($depth > 0) {
+        push @tokens, @t;
+        $depth += (grep { $_ eq "[" || $_ eq "{" } @t) - (grep { $_ eq "]" || $_ eq "}" } @t);
+        next if $depth > 0;
+        print "$start\n" if $walk->($section, @tokens);
+        next;
+      }
+      if ($line =~ /^\s*\[/) {
+        ($section = $line) =~ s/#.*//s;
+        $section =~ s/[\[\]\s"\x27]//g;
+        next;
+      }
+      next unless @t >= 3 && $t[1] eq "=";
+      $depth = (grep { $_ eq "[" || $_ eq "{" } @t) - (grep { $_ eq "]" || $_ eq "}" } @t);
+      if ($depth > 0) { ($start, @tokens) = ($., @t); next; }
+      print "$.\n" if $walk->($section, @t);
     }
   ' "$1" 2>>"$scan_errors" || scan_ended "Cargo test target"
 }
@@ -1032,7 +1175,8 @@ for path in "${files[@]}"; do
 done
 
 INSTALL_OPTIONS='([[:space:]]+-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+'
-INSTALL_COMMANDS="\\b(npm|pnpm|yarn|bun)$INSTALL_OPTIONS(install|i|ci|add|update|upgrade)\\b|\\buv$INSTALL_OPTIONS(sync|add|lock|pip)\\b|\\bbundle$INSTALL_OPTIONS(install|update|add|lock)\\b|\\bcargo$INSTALL_OPTIONS(fetch|update|add|generate-lockfile)\\b|\\bswift$INSTALL_OPTIONS""package$INSTALL_OPTIONS(update|resolve)\\b|\\bxcodebuild\\b.*[[:space:]]-resolvePackageDependencies\\b"
+INSTALL_COMMANDS="\\b(npm|pnpm|yarn|bun)$INSTALL_OPTIONS(install|i|ci|add|update|upgrade)\\b|\\buv$INSTALL_OPTIONS(sync|add|lock|pip)\\b|\\bbundle$INSTALL_OPTIONS(install|update|add|lock)\\b|\\bcargo$INSTALL_OPTIONS(fetch|update|add|generate-lockfile)\\b|\\bswift$INSTALL_OPTIONS""package$INSTALL_OPTIONS(update|resolve)\\b|\\bxcodebuild\\b.*[[:space:]]-resolvePackageDependencies\\b|(^|[;&|(])[[:space:]]*(exec[[:space:]]+|env([[:space:]]+[^[:space:]]+)*[[:space:]]+)?(bundle|yarn)([[:space:]]+-[^[:space:];&|)]*([[:space:]]+[^-[:space:];&|)][^[:space:];&|)]*)?)*[[:space:]]*(\$|[;&|)])"
+UV_RUN="\\buv$INSTALL_OPTIONS""run\\b"
 
 leaf_scripts=()
 for path in "${files[@]}"; do
@@ -1046,6 +1190,40 @@ if [ "${#leaf_scripts[@]}" -gt 0 ]; then
   while IFS= read -r hit; do
     fail "$hit: installs packages; only bin/dependencies does"
   done < <(grep_scan "gate script install" -nHE "$INSTALL_COMMANDS" -- "${leaf_scripts[@]}" | cut -d: -f1,2)
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    [ -z "$(grep_scan "uv no sync" -lE 'UV_NO_SYNC=(1|true)\b' "$path")" ] || continue
+    while IFS=: read -r line text; do
+      case "$text" in
+        *--no-sync*) ;;
+        *) fail "$path:$line: uv run syncs the environment; set UV_NO_SYNC=1 or pass --no-sync" ;;
+      esac
+    done < <(grep_scan "uv run" -nE "$UV_RUN" "$path")
+  done < <(grep_scan "uv run file" -lE "$UV_RUN" -- "${leaf_scripts[@]}")
+fi
+
+helper_scripts=()
+for path in "${files[@]}"; do
+  case "$path" in
+    bin/_*/lib/*) helper_scripts+=("$path") ;;
+  esac
+done
+if [ "${#helper_scripts[@]}" -gt 0 ]; then
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    fail "$hit: installs packages; only bin/dependencies does"
+  done < <(perl -e '
+    my $install = shift;
+    for my $file (@ARGV) {
+      open my $in, "<", $file or die "$file: $!\n";
+      while (my $line = <$in>) {
+        (my $code = $line) =~ s/"(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27//g;
+        next unless $code =~ /$install/;
+        next if $code =~ /\buv\b.*\bsync\b.*\s--check\b/ || $code =~ /\bcargo\b.*\bfetch\b.*\s--offline\b/;
+        print "$file:$.\n";
+      }
+    }
+  ' "$INSTALL_COMMANDS" "${helper_scripts[@]}" 2>>"$scan_errors" || scan_ended "helper install")
 fi
 
 UPDATE_COMMANDS='[[:space:]](update|upgrade|--upgrade)([[:space:]]|$)'
@@ -1152,13 +1330,38 @@ done < <(printf '%s\n' "${files[@]}" |
 
 SHELLCHECK_PASSES="${XDG_CACHE_HOME:-$HOME/.cache}/flow-guards/shellcheck"
 
+sourced_files() {
+  perl -e '
+    my %seen;
+    for my $script (@ARGV) {
+      open my $in, "<", $script or die "$script: $!\n";
+      my $dir = $script =~ m{\A(.*)/} ? $1 : ".";
+      while (my $line = <$in>) {
+        my @paths;
+        push @paths, $1 if $line =~ /^\s*#\s*shellcheck\s+source=(\S+)/;
+        push @paths, $1 if $line =~ /(?:^|[;&|])\s*(?:source|\.)\s+["\x27]?([^\s"\x27\$;&|]+)/;
+        for my $path (@paths) {
+          for my $candidate ($path =~ m{\A/} ? ($path) : ("$dir/$path", $path)) {
+            print "$candidate\n" if -f $candidate && !$seen{$candidate}++;
+          }
+        }
+      }
+    }
+  ' "$@"
+}
+
 shellcheck_key() {
-  local path dir="$ROOT" rcs=("$HOME/.shellcheckrc" "${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc")
+  local path dir="$ROOT" rcs=("$HOME/.shellcheckrc" "${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc") sourced=()
+  local listing
+  listing="$(sourced_files "$@" 2>>"$scan_errors")" || scan_ended "sourced file"
+  while IFS= read -r path; do
+    [ -z "$path" ] || sourced+=("$path")
+  done <<<"$listing"
   while [ "$dir" != / ]; do
     dir="$(dirname "$dir")"
     rcs+=("$dir/.shellcheckrc" "$dir/shellcheckrc")
   done
-  for path in "${files[@]}"; do
+  for path in "${files[@]}" ${ignored_rcs[@]+"${ignored_rcs[@]}"}; do
     case "$path" in
       .shellcheckrc | */.shellcheckrc | shellcheckrc | */shellcheckrc) rcs+=("$path") ;;
     esac
@@ -1171,7 +1374,7 @@ shellcheck_key() {
         cat "$path"
       fi
     done
-    shasum -a 256 "$@"
+    shasum -a 256 "$@" ${sourced[@]+"${sourced[@]}"}
   } | shasum -a 256 | cut -d' ' -f1
 }
 
@@ -1206,7 +1409,7 @@ done
 if [ "${#markdown[@]}" -gt 0 ]; then
   if ! command -v markdownlint-cli2 >/dev/null 2>&1; then
     fail "markdownlint-cli2 is not installed (brew install markdownlint-cli2)"
-  elif ! markdown_report="$(markdownlint-cli2 "${markdown[@]}" 2>&1)"; then
+  elif ! markdown_report="$(markdownlint-cli2 "${markdown[@]/#/:}" 2>&1)"; then
     printf '%s\n' "$markdown_report" >&2
     fail "markdownlint reported findings (above; bin/format fixes what it can)"
   fi

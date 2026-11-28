@@ -12,8 +12,8 @@ does.
   heredoc: `//` or `/* */` in JavaScript, TypeScript, JSON, Rust and
   Swift, doc comments included; `/* */` in CSS; `#` in shell, Ruby (and
   `=begin`), Python, TOML, YAML, `.gitignore`, `.gitattributes`,
-  `.shellcheckrc` and `shellcheckrc`; Ruby also by `.rake`, `.ru`,
-  `.gemspec`, `Gemfile` and `Rakefile`. Any other file is classed by a
+  `.shellcheckrc` and `shellcheckrc`; Ruby also by every other name
+  RuboCop reads by default, in `RUBY_FILES`. Any other file is classed by a
   Ruby, Python or shell shebang, and one with none is not scanned.
   Trigger: any new or edited code file.
 - Only a line a tool reads stays: a line-1 shebang, a Ruby magic comment
@@ -23,4 +23,4 @@ does.
   comment can satisfy is handled as `no-lint-exceptions.md` states.
   `tests/guards` fails any other comment line in a file `comment_lines`
   classes. Trigger: any new or edited code file.
-<!-- audited: 8513acd056c4 -->
+<!-- audited: 8e6e243e37f1 -->

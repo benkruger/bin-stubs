@@ -13,8 +13,8 @@ is fixed in the code it flags, never silenced.
   takes. Biome: top-level keys in `BIOME_KEYS`; `linter` only `enabled`, true,
   and `rules`: `preset` `all` and a group in `BIOME_GROUPS` at `error`; `files`
   keys in `BIOME_FILES_KEYS`; `formatter` keys in `BIOME_FORMATTER_KEYS`,
-  enabled true; `assist` only `enabled` and `actions`, each on. RuboCop:
-  top-level keys in `RUBOCOP_KEYS`, or any other key set only to
+  enabled true; `assist` only `enabled` and `actions`, each on. RuboCop: no
+  `<%` anywhere; top-level keys in `RUBOCOP_KEYS`, or any other key set only to
   `Enabled: true`, bar `Style/Documentation`, which may be `Enabled: false`;
   `AllCops` keys in `RUBOCOP_ALLCOPS_KEYS`, NewCops enable; `require` and
   `plugins` gem names. Ruff: keys in `RUFF_KEYS`, lint keys in
@@ -32,10 +32,10 @@ is fixed in the code it flags, never silenced.
   `setup.cfg`, per-module ones included: mypy's settings live in
   `pyproject.toml`. A `.prettierignore` fails outright: Prettier formats
   every file. Trigger: any new or edited lint or format config file.
-- Code reaches every linter unsilenced. Suppression comments are free
-  text, so `tests/guards` fails each one it names in `BANNED_SUPPRESSIONS`,
-  which also lists the Ruby assignments that switch warnings off, and each Rust
-  attribute or `cfg!` matching `RUST_QUIET_ATTRS`, which allows or expects a
-  lint, ignores a test, skips rustfmt or hides code from coverage.
-  Trigger: any edit to a file it scans.
-<!-- audited: 1abf2840b9aa -->
+- Code reaches every linter unsilenced. Suppression comments are free text, so
+  `tests/guards` fails each one `BANNED_SUPPRESSIONS` names, which takes in
+  Ruby's warning-off assignments, a Python `filterwarnings` or `simplefilter`
+  call opening with a quoted action other than `error`, and each Rust attribute
+  or `cfg!` matching `RUST_QUIET_ATTRS`, which allows or expects a lint, ignores
+  a test, skips rustfmt or hides coverage. Trigger: any edit to a file it scans.
+<!-- audited: b298a5014f20 -->
