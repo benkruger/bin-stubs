@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 
 export NODE_DISABLE_COMPILE_CACHE=1
+unset NODE_NO_WARNINGS npm_config_loglevel NPM_CONFIG_LOGLEVEL npm_config_node_options NPM_CONFIG_NODE_OPTIONS
+
+node_options_kept() {
+  local option skip=0 given=() kept=()
+  read -r -a given <<<"${NODE_OPTIONS:-}"
+  for option in ${given[@]+"${given[@]}"}; do
+    if [ "$skip" -eq 1 ]; then
+      skip=0
+      continue
+    fi
+    case "$option" in
+      --no-warnings | --no-deprecation | --disable-warning=* | --redirect-warnings=*) ;;
+      --disable-warning | --redirect-warnings) skip=1 ;;
+      *) kept+=("$option") ;;
+    esac
+  done
+  printf '%s' "${kept[*]-}"
+}
+NODE_OPTIONS="$(node_options_kept)"
+export NODE_OPTIONS
 
 pm_version() {
   local name="$1" path link pkg found hops=0

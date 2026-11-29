@@ -561,6 +561,23 @@ test_hooks() {
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done
+  for cmd in "git --no-pager clean -fd" "git -C . checkout main" "git --no-pager stash" "git -c color.ui=never restore a" \
+    "git stash pop" "git -c alias.co=checkout co main" "git switch --discard-changes main" "git switch -f main" \
+    "git checkout-index -f -a" "git read-tree --reset -u HEAD" "git worktree remove --force .worktrees/x"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: git checkout, restore, clean and stash" "${LAST_LOG}" || die "no discard block message for: $cmd"
+  done
+  for cmd in "npm test" "npm tst" "npm it" "npm cit" "npm run-script test" "npm rum test" "npm urn test" \
+    "npm run lint" "yarn" "yarn lint" "pnpm test" "npm install" "npm i lodash" "uv sync" "uv pip install x" \
+    "uv lock" "bundle" "bundle install" "bundle update" "yarn add x" "npm exec npm test" "npx npm test" \
+    "uv run npm test" "bundle exec bundle install" "corepack yarn install" "node --run test" "pip install x" \
+    "python3 -m pip install x" "gem install rails" "npm version patch" "npm audit fix" "npm --cache ls test" \
+    "pnpm lint" "yarn workspace web test" "npm i -g npm@11 lodash"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: npm, pnpm, yarn, uv and bundle" "${LAST_LOG}" || die "no package-manager block message for: $cmd"
+  done
   for cmd in "bin/stamp-rules .claude/rules/a.md" "./bin/stamp-rules" "cd app && bin/stamp-rules" \
     "bash bin/stamp-rules a.md" "sh -x bin/stamp-rules a.md" ". bin/stamp-rules a.md" "source bin/stamp-rules a.md" \
     "find .claude/rules -name a.md -exec bin/stamp-rules {} +" "eval bin/stamp-rules a.md"; do
@@ -616,7 +633,11 @@ test_hooks() {
     grep -q "Blocked: a bin/ path with .. in it" "${LAST_LOG}" || die "no climb block message for: $cmd"
   done
   for cmd in "bin/test src/add.ts" "bin/ci --typescript" "git status" \
-    "bundle exec rails runner 1" "npm test" "ls -la" "git log --grep commit" \
+    "bundle exec rails runner 1" "npm view lodash" "npm --version" "npm ls" "bundle list" "uv tree" \
+    "pnpm outdated" "yarn why lodash" "npm install -g npm@11.2.0" "npm i --global npm@11" "uv python install 3.12" \
+    "uv python pin 3.12" "npm --prefix web view lodash" "npm -w web ls" "pnpm --filter web exec node x.js" \
+    "yarn --cwd web why lodash" "yarn workspace web why lodash" "yarn --version" "bundle -v" "uv pip list" \
+    "uv lock --check" "uv sync --check" "corepack enable" "npm version" "npm audit" "ls -la" "git log --grep commit" \
     "bin/commit main /tmp/flow-commit-msg.abc123" "grep -n \"a\|bun test\" README.md" "echo 'cargo test'" \
     "command -v cargo" "ls >/dev/null 2>&1" "bin/ci 2>&1 | tail -n 5" "node --version" "eval echo hi" \
     "find . -name '*.md' -exec grep -l x {} +" "env -S \"ls -la\"" "caffeinate -i bin/ci" \

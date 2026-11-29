@@ -14,13 +14,16 @@ trap 'rm -rf "$PYTHONPYCACHEPREFIX"' EXIT
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
 fi
 files=()
 stubs=()
-git ls-files -z --cached --others --exclude-standard -- '*.py' '*.pyi' >"$PYTHONPYCACHEPREFIX/listed"
+scripts=()
+git ls-files -z --cached --others --exclude-standard -- . >"$PYTHONPYCACHEPREFIX/listed"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
   case "$path" in
@@ -32,14 +35,24 @@ while IFS= read -r -d '' path; do
   fi
   if [[ "$path" == *.pyi && -f "${path%.pyi}.py" ]]; then
     stubs+=("$path")
-  else
+  elif [[ "$path" == *.py || "$path" == *.pyi ]]; then
     files+=("$path")
+  elif python_script "$path"; then
+    scripts+=("$path")
   fi
 done <"$PYTHONPYCACHEPREFIX/listed"
 if [ "${#files[@]}" -gt 0 ]; then
   uv run python -m compileall -q "${files[@]}" ${stubs[@]+"${stubs[@]}"}
+fi
+if [ "${#scripts[@]}" -gt 0 ]; then
+  uv run python -m py_compile "${scripts[@]}"
+fi
+if [ "${#files[@]}" -gt 0 ]; then
   uv run python -m mypy --strict "${files[@]}"
 fi
+for script in ${scripts[@]+"${scripts[@]}"}; do
+  uv run python -m mypy --strict "$script"
+done
 if [ "${#stubs[@]}" -gt 0 ]; then
   uv run python -m mypy --strict "${stubs[@]}"
 fi

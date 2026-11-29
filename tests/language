@@ -585,7 +585,7 @@ EOF
       expect_fail leaf "$app" "$lang" build
       grep -q "does not match pyproject.toml" "${LAST_LOG}" || die "$lang ran on a lockfile its manifest has moved past"
       mv "$WORK/pyproject.keep" "$app/pyproject.toml"
-      PYTEST_ADDOPTS=--no-cov expect_fail leaf "$app" "$lang" test --all
+      expect_fail leaf "$app" "$lang" test --all --no-cov
       grep -q "pytest wrote no coverage report" "${LAST_LOG}" || die "$lang passed a run that measured nothing"
       cp "$app/pyproject.toml" "$WORK/pyproject.keep"
       perl -0pi -e 's/(\[tool\.pytest\.ini_options\]\n)/$1addopts = "--no-cov"\n/' "$app/pyproject.toml"
@@ -770,7 +770,7 @@ EOF
         >"$app/app/models/warned.rb"
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class WarnedTest < ActiveSupport::TestCase' \
         "  test 'returns two' do" '    assert_equal 2, Warned.call' '  end' 'end' >"$app/test/models/warned_test.rb"
-      expect_fail leaf "$app" "$lang" test
+      RUBYOPT=-W0 expect_fail leaf "$app" "$lang" test
       grep -q "Ruby warning (no-warnings gate)" "${LAST_LOG}" || die "$lang test let a Ruby warning through"
       rm "$app/app/models/warned.rb" "$app/test/models/warned_test.rb"
       cp "$app/Gemfile" "$WORK/gemfile.keep"
@@ -841,7 +841,7 @@ EOF
       cp "$spec" "$WORK/spec.keep"
       printf '%s\n' '' 'test("warns", () => {' \
         '  Reflect.get(globalThis, "process").emitWarning("old", "DeprecationWarning");' '});' >>"$spec"
-      expect_fail leaf "$app" "$lang" ci --force
+      NODE_OPTIONS=--no-deprecation expect_fail leaf "$app" "$lang" ci --force
       grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang passed a step that printed a warning"
       mv "$WORK/spec.keep" "$spec"
       cp "$app/package.json" "$WORK/package.warn"
@@ -859,6 +859,8 @@ EOF
   changed_scope "$app" "$lang"
   coverage_gap "$app" "$lang"
   module_tree "$app" "$lang"
+  env_overrides "$app" "$lang"
+  shebang_scripts "$app" "$lang"
 
   if [ "$lang" = "ios" ]; then
     printf '{ "version": 1, "indentation": { "spaces": 8 } }\n' >"$repo/.swift-format"
@@ -985,6 +987,7 @@ section_audit() {
     return 0
   fi
   committed_app
+  audit_on_skip "$app" "$lang"
   (cd "$app" && npm pkg set dependencies.lodash=4.17.20)
   rm "$app/package-lock.json"
   expect_fail leaf "$app" "$lang" ci --force

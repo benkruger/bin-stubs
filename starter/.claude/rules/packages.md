@@ -30,9 +30,10 @@ match it or its lockfile.
   packages are missing or do not match the manifest or lockfile;
   `bin/ci --clean` and `bin/changed --files` run no tool and skip it, and
   a `bin/ci` whose sentinel holds the tree's hash runs at most
-  `toolchain_check` and skips it. `tests/guards` fails a `ci`,
+  `toolchain_check` and the checks its `<language>-standards.md` runs on
+  such a run, and skips it. `tests/guards` fails a `ci`,
   `changed`, `format`, `lint`, `build`, `test`, `open` or `qa` script
   directly under that `bin/_<language>/` folder that never names
   `packages_check`. Trigger: any change to how a gate script gets its
   packages.
-<!-- audited: 8db570818a43 -->
+<!-- audited: 891493d99940 -->

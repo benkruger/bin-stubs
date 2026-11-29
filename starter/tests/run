@@ -77,5 +77,7 @@ for finding in "big.txt: 65537 bytes, over the 65536-byte cap" ".claude/rules/lo
       ;;
   esac
 done
+rm -rf "$probe"
+trap - EXIT
 
 exec "$HERE/guards"

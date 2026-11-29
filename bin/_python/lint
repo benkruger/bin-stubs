@@ -24,6 +24,8 @@ done
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 if [ "$all" -eq 1 ]; then
   listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
 elif [ "${#paths[@]}" -gt 0 ]; then
@@ -51,7 +53,7 @@ while IFS= read -r path; do
       continue
       ;;
     *.py | *.pyi | *.ipynb) ;;
-    *) continue ;;
+    *) python_script "$path" || continue ;;
   esac
   top="${path%%/*}"
   if [ "$top" != "$path" ] && has_own_lint "$top"; then

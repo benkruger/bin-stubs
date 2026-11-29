@@ -11,6 +11,8 @@ packages_check "$PWD" || exit 1
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -53,7 +55,7 @@ while IFS= read -r path; do
       continue
       ;;
     *.py | *.pyi | *.ipynb) ;;
-    *) continue ;;
+    *) python_script "$path" || continue ;;
   esac
   top="${path%%/*}"
   if [ "$top" != "$path" ] && has_own_format "$top"; then

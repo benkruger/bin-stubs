@@ -646,6 +646,21 @@ deleted_change() {
     rm "$app/add.py"
   fi
   mv "$WORK/source.keep" "$app/$src"
+  if [ "$lang" = python ]; then
+    printf '%s\n' 'def other() -> int:' '    return 2' >"$app/src/other.py"
+    printf '%s\n' 'from other import other' '' '' 'def test_other() -> None:' '    assert other() == 2' \
+      >"$app/tests/other_test.py"
+    expect_ok leaf "$app" "$lang" test --all
+    git -C "$app" add -- src/other.py tests/other_test.py
+    git -C "$app" commit -q -m "a source with a _test.py twin"
+    rm "$app/src/other.py"
+    expect_fail leaf "$app" "$lang" changed
+    grep -qF "bin/changed: no source for test tests/other_test.py" "${LAST_LOG}" ||
+      die "$lang changed passed a deleted source whose _test.py twin stays"
+    rm "$app/tests/other_test.py"
+    git -C "$app" add -A -- src tests
+    git -C "$app" commit -q -m "the pair deleted"
+  fi
   case "$lang" in
     typescript | javascript)
       cp "$app/$src" "$WORK/source.orig"

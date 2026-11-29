@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+unset RUBYOPT RUBOCOP_OPTS
+
 toolchain_check() {
   local root="$1" pinned active
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0

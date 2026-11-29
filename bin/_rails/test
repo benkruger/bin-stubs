@@ -38,7 +38,7 @@ end
 Warning.extend(WarningFilter)
 RUBY
 export RUBYLIB="${QUIET_DIR}${RUBYLIB:+:$RUBYLIB}"
-export RUBYOPT="-w -rwarning_filter${RUBYOPT:+ $RUBYOPT}"
+export RUBYOPT="-w -rwarning_filter"
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"

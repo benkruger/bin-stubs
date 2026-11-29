@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 export UV_PYTHON_DOWNLOADS=never
+unset PYTEST_ADDOPTS
 
 toolchain_check() {
   local root="$1" pinned python active version

@@ -49,7 +49,22 @@ fi
 
 pre_hash="$(tree_hash)"
 
+audit_red() {
+  cat "$1" >&2
+  if grep -qi 'vulnerabilit' "$1"; then
+    echo "bin/ci: gate RED ($branch) — npm audit found a moderate or worse advisory (above)." >&2
+  else
+    echo "bin/ci: gate RED ($branch) — npm audit could not run (above)." >&2
+  fi
+}
+
 if [[ "$force" -eq 0 && -f "$sentinel" && "$(cat "$sentinel")" == "$pre_hash" ]]; then
+  audit_log="$(mktemp "${TMPDIR:-/tmp}/bin-audit.XXXXXX")"
+  trap 'rm -f "$audit_log"' EXIT
+  if ! npm audit --audit-level=moderate >"$audit_log" 2>&1; then
+    audit_red "$audit_log"
+    exit 1
+  fi
   exit 0
 fi
 
@@ -81,8 +96,7 @@ start_step test "$here/test" --all
 red=0
 finish_steps || red=1
 if ! wait "$audit_pid"; then
-  cat "$audit_log" >&2
-  echo "bin/ci: gate RED ($branch) — npm audit found a moderate or worse advisory (above)." >&2
+  audit_red "$audit_log"
   red=1
 fi
 [ "$red" -eq 0 ] || exit 1

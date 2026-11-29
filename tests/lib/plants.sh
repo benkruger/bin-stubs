@@ -37,6 +37,78 @@ biome_migrations() {
   mv "$WORK/biome.keep" "$app/biome.json"
 }
 
+audit_on_skip() {
+  local app="$1" lang="$2" stubs="$WORK/audit-stub" real
+  real="$(command -v npm)"
+  expect_ok leaf "$app" "$lang" ci
+  mkdir -p "$stubs"
+  cat >"$stubs/npm" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = audit ] && [ -e "$stubs/offline" ]; then
+  echo "npm error audit endpoint returned an error"
+  exit 1
+fi
+if [ "\$1" = audit ]; then
+  echo "lodash  <=4.17.20  Prototype Pollution"
+  echo "1 moderate severity vulnerability"
+  exit 1
+fi
+exec "$real" "\$@"
+EOF
+  chmod +x "$stubs/npm"
+  PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" ci
+  grep -q "npm audit found a moderate or worse advisory" "${LAST_LOG}" ||
+    die "$lang ci kept an unchanged tree's pass past a new advisory"
+  : >"$stubs/offline"
+  PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" ci
+  grep -q "npm audit could not run" "${LAST_LOG}" || die "$lang ci called a failed npm audit an advisory"
+  rm "$stubs/offline"
+}
+
+env_overrides() {
+  local app="$1" lang="$2"
+  case "$lang" in
+    python)
+      PYTEST_ADDOPTS=--no-cov expect_ok leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "$lang test let PYTEST_ADDOPTS reach pytest"
+      ;;
+    rails)
+      printf 'loose = 1\n' >"$app/app/models/loose.rb"
+      RUBOCOP_OPTS="--only Lint/Syntax" expect_fail leaf "$app" "$lang" lint app/models/loose.rb
+      grep -q "app/models/loose.rb" "${LAST_LOG}" || die "$lang lint let RUBOCOP_OPTS narrow RuboCop"
+      rm "$app/app/models/loose.rb"
+      ;;
+    rust)
+      RUSTFLAGS="-A warnings" expect_fail leaf "$app" "$lang" lint
+      grep -qxF "bin/lint: RUSTFLAGS turns lints off with -A, --allow or --cap-lints; unset it" "${LAST_LOG}" ||
+        die "$lang lint ran with RUSTFLAGS that turn lints off"
+      ;;
+  esac
+}
+
+shebang_scripts() {
+  local app="$1" lang="$2" step
+  [ "$lang" = python ] || return 0
+  mkdir -p "$app/scripts" "$app/tools"
+  printf '%s\n' '#!/usr/bin/env python3' 'def go() -> int:' '    return 1' >"$app/scripts/migrate"
+  printf '%s\n' '#!/usr/bin/env python3' 'def go() -> int:' '    return 2' >"$app/tools/seed"
+  printf '#!/usr/bin/env python3\n\000PK\n' >"$app/tools/tool.pyz"
+  expect_ok leaf "$app" "$lang" build
+  rm -r "$app/tools"
+  printf '%s\n' '#!/usr/bin/env python3' 'import os' 'def run(a):' '    return a' >"$app/scripts/deploy"
+  for step in "format --check --all" "lint --all" build; do
+    read -r -a words <<<"$step"
+    expect_fail leaf "$app" "$lang" "${words[@]}"
+    grep -q "scripts/deploy" "${LAST_LOG}" || die "$lang $step skipped a script known by its shebang"
+  done
+  grep -q "scripts/deploy:3: error: Function is missing a type annotation" "${LAST_LOG}" ||
+    die "$lang build left a script known by its shebang to no type check"
+  printf '%s\n' '#!/usr/bin/env python3' 'def run(' >"$app/scripts/deploy"
+  expect_fail leaf "$app" "$lang" build
+  grep -q "scripts/deploy" "${LAST_LOG}" || die "$lang build compiled no script known by its shebang"
+  rm -r "$app/scripts"
+}
+
 module_tree() {
   local app="$1" lang="$2"
   case "$lang" in

@@ -9,6 +9,15 @@ is_source() {
   [ ! -d src ] || [ "${1#src/}" != "$1" ]
 }
 
+python_script() {
+  local first=""
+  case "$1" in
+    *.py | *.pyi | *.ipynb) return 1 ;;
+  esac
+  IFS= read -r first <"$1" || true
+  [[ "$first" == '#!'*python* ]] && LC_ALL=C grep -Iq . "$1"
+}
+
 needs_twin() {
   [ "$(basename "$1")" != "__init__.py" ]
 }
@@ -38,12 +47,13 @@ test_for_source() {
   if [[ "$rel" == src/* ]]; then
     rel="${rel#src/}"
   fi
-  dir="$(dirname "$rel")"
+  dir="tests/$(dirname "$rel")"
+  dir="${dir%/.}"
   base="$(basename "$rel" .py)"
-  if [ "$dir" = "." ]; then
-    echo "tests/test_${base}.py"
+  if [ ! -f "$dir/test_${base}.py" ] && [ -f "$dir/${base}_test.py" ]; then
+    echo "$dir/${base}_test.py"
   else
-    echo "tests/${dir}/test_${base}.py"
+    echo "$dir/test_${base}.py"
   fi
 }
 

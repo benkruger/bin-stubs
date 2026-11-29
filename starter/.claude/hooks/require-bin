@@ -19,9 +19,21 @@ if ! blocked="$(perl -e '
 
   my %TOOLS = map { $_ => 1 } qw(bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop
     brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2);
-  my %RUNNERS = map { $_ => 1 } qw(npx pnpm yarn npm bundle uv uvx xcrun);
+  my %RUNNERS = map { $_ => 1 } qw(npx pnpm yarn npm bundle uv uvx xcrun corepack);
+  my %RUNNER_DENY = (
+    npm => { map { $_ => 1 } qw(test t tst it cit install-test install-ci-test sit clean-install-test run run-script
+      rum urn start restart stop install i in ins add update up upgrade uninstall remove rm un unlink rebuild rb
+      dedupe ddp prune link ln ci clean-install ic install-clean publish) },
+    uv => { map { $_ => 1 } qw(sync add remove lock) },
+    bundle => { map { $_ => 1 } qw(install update add lock remove clean cache package binstubs) },
+  );
+  my %RUNNER_ALLOW = (
+    pnpm => { map { $_ => 1 } qw(ls list ll la outdated why view info audit config exec dlx root bin help licenses) },
+    yarn => { map { $_ => 1 } qw(why info list outdated config exec dlx bin help node licenses audit) },
+  );
   my %RUNNER_VALUE = map { $_ => 1 } qw(-p --package --with --from --python --project --directory --sdk -sdk
-    --toolchain);
+    --toolchain --prefix -C --cache --userconfig --globalconfig --tag -w --workspace --dir -F --filter --store-dir
+    --cwd --cache-dir --config-file --registry);
   my %SHELLS = map { $_ => 1 } qw(sh bash zsh dash ksh mksh);
   my %FOREIGN_SHELLS = map { $_ => 1 } qw(csh tcsh fish);
   my %WRAPPERS = map { $_ => 1 } qw(env time command exec nohup nice builtin timeout stdbuf xargs arch
@@ -519,6 +531,11 @@ if ! blocked="$(perl -e '
     block("commit") if $sub eq "symbolic-ref" && (grep { !/\A-/ } @texts) >= 2;
     block("commit") if $sub eq "hash-object" && grep { /\A-[a-zA-Z]*w/ } @texts;
     block("commit") if $sub eq "stash" && @texts && $texts[0] =~ /\A(?:create|store)\z/;
+    block("discard") if $sub =~ /\A(?:checkout|restore|clean|stash)\z/;
+    block("discard") if $sub eq "switch" && grep { /\A-[a-zA-Z]*f|\A--(?:force|discard-changes)\z/ } @texts;
+    block("discard") if $sub eq "checkout-index" && grep { /\A-[a-zA-Z]*[fa]|\A--(?:force|all)\z/ } @texts;
+    block("discard") if $sub eq "read-tree" && grep { /\A-[a-zA-Z]*u|\A--reset\z/ } @texts;
+    block("discard") if $sub eq "worktree" && @texts && $texts[0] eq "remove" && grep { /\A-[a-zA-Z]*f|\A--force\z/ } @texts;
     block("commit") if ($sub eq "push" || $sub eq "fetch") && (grep { !/\A-/ } @texts)[0] && (grep { !/\A-/ } @texts)[0] eq ".";
     if ($sub eq "config") {
       return if grep { /\A(?:--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|get|list)\z/ } @texts;
@@ -708,6 +725,10 @@ if ! blocked="$(perl -e '
           return unless $module;
           block("expansion") unless $module->{lit};
           block($module->{t}) if $TOOLS{ $module->{t} };
+          if ($module->{t} =~ /\A(?:pip3?|uv)\z/) {
+            check_argv([{ %$module, name => $module->{t} }, @$args[($cluster ne "" ? $i + 1 : $i + 2) .. $#$args]],
+              undef);
+          }
           return;
         }
         if ($letter eq "W" || $letter eq "X") {
@@ -716,6 +737,29 @@ if ! blocked="$(perl -e '
         }
       }
       $i++;
+    }
+  }
+
+  sub runner_verb {
+    my ($runner, $words) = @_;
+    my ($verb, @rest) = @$words;
+    my @named = grep { !/\A-/ } @rest;
+    if ($runner eq "npm") {
+      my $self_update = $verb =~ /\A(?:install|i|in)\z/ && (grep { /\A(?:-g|--global)\z/ } @rest)
+        && @named && !(grep { !/\Anpm(?:@|\z)/ } @named);
+      block("package-manager") if $RUNNER_DENY{npm}{$verb} && !$self_update;
+      block("package-manager") if $verb eq "version" && @named;
+      block("package-manager") if $verb eq "audit" && grep { $_ eq "fix" } @rest;
+    } elsif ($runner eq "uv") {
+      my $checking = grep { /\A(?:--check|--dry-run)\z/ } @rest;
+      block("package-manager") if $RUNNER_DENY{uv}{$verb} && !$checking;
+      block("package-manager") if $verb eq "pip" && @named && $named[0] =~ /\A(?:install|uninstall|sync|compile)\z/;
+      block("package-manager") if $verb eq "tool" && @named && $named[0] =~ /\A(?:install|upgrade)\z/;
+    } elsif ($runner eq "bundle") {
+      block("package-manager") if $RUNNER_DENY{bundle}{$verb};
+    } elsif ($RUNNER_ALLOW{$runner}) {
+      block("package-manager") unless $RUNNER_ALLOW{$runner}{$verb} || $verb =~ /\A-/;
+      block("package-manager") if $verb eq "audit" && grep { /\A(?:fix|--fix)\z/ } @rest;
     }
   }
 
@@ -925,6 +969,7 @@ if ! blocked="$(perl -e '
     }
     check_builtin($args, $i, $word);
     if ($word eq "node") {
+      block("package-manager") if grep { $_->{t} =~ /\A--run(?:=|\z)/ } @$args[$i + 1 .. $#$args];
       $i = skip_options($args, $i + 1, \%NODE_VALUE);
       return if $i >= @$args;
       block("expansion") unless defined $args->[$i]{name};
@@ -945,8 +990,18 @@ if ! blocked="$(perl -e '
       }
     }
     if ($RUNNERS{$word}) {
+      my ($runner, $start) = ($word, $i);
       $i = check_runner($args, $i + 1);
       return if $i < 0;
+      block("package-manager") if $i == $start + 1 && $i >= @$args && ($runner eq "bundle" || $runner eq "yarn");
+      if ($runner eq "yarn" && $i < @$args && $args->[$i]{lit} && $args->[$i]{t} eq "workspace") {
+        $i = check_runner($args, $i + 2);
+        return if $i < 0;
+      }
+      if ($i < @$args && ($RUNNER_DENY{$runner} || $RUNNER_ALLOW{$runner})) {
+        block("expansion") unless $args->[$i]{lit};
+        runner_verb($runner, [map { $_->{t} } @$args[$i .. $#$args]]);
+      }
       if ($i < @$args && $args->[$i]{lit} && $args->[$i]{t} =~ /\A(?:exec|run|x|dlx)\z/) {
         $i = check_runner($args, $i + 1);
         return if $i < 0;
@@ -958,6 +1013,13 @@ if ! blocked="$(perl -e '
         return;
       }
       ($word = $args->[$i]{name}) =~ s/\@.*//s;
+      if ($RUNNERS{$word}) {
+        check_argv([@$args[$i .. $#$args]], undef);
+        return;
+      }
+    }
+    if ($word =~ /\A(?:pip3?|gem)\z/ && $i + 1 < @$args && $args->[$i + 1]{t} =~ /\A(?:install|uninstall|update)\z/) {
+      block("package-manager");
     }
     if ($PYTHONS{ $word =~ s/[0-9.].*\z//sr }) {
       check_python($args, $i);
@@ -1157,6 +1219,12 @@ case "$blocked" in
     ;;
   commit)
     echo "Blocked: commit with bin/commit <branch> <msgfile>, which runs bin/ci first, not git commit directly." >&2
+    ;;
+  discard)
+    echo "Blocked: git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." >&2
+    ;;
+  package-manager)
+    echo "Blocked: npm, pnpm, yarn, uv and bundle run tests, scripts and installs only through bin/ (bin/test, bin/ci, bin/dependencies); read-only subcommands such as view, ls and outdated stay open." >&2
     ;;
   *)
     echo "Blocked: call the bin/ script that wraps $blocked (bin/changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
