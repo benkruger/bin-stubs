@@ -24,6 +24,15 @@ is_test() {
   esac
 }
 
+is_stray_test() {
+  is_source "$1" && return 1
+  is_test "$1" && return 1
+  case "${1##*/}" in
+    test_*.py | *_test.py) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 test_for_source() {
   local rel="$1" dir base
   if [[ "$rel" == src/* ]]; then

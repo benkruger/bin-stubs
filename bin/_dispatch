@@ -132,13 +132,32 @@ repo_path() {
   printf '%s\n' "${a:-.}"
 }
 
+arg_langs=""
+[ "$has_root_app" -eq 0 ] || arg_langs="$(app_language "$REPO_ROOT")"
+for t in "${targets[@]+"${targets[@]}"}"; do
+  arg_langs+=" $(app_language "$REPO_ROOT/$t")"
+done
+
+VALUE_MARK=$'\x1f'
 picks=()
 leaf_args=()
+value=0
+OPENS_DASH=0
 for arg in "${rest[@]+"${rest[@]}"}"; do
+  if [ "$value" -eq 1 ]; then
+    value=0
+    if is_value "$arg"; then
+      leaf_args+=("$VALUE_MARK$arg")
+      continue
+    fi
+  fi
   if is_selector "$arg"; then
     picks+=("${arg#--}")
   elif [[ "$arg" == -* ]]; then
     leaf_args+=("$arg")
+    if opens_value "$arg" "$arg_langs"; then
+      value=1
+    fi
   else
     leaf_args+=("$(repo_path "$arg")")
   fi
@@ -175,9 +194,9 @@ named_paths() {
   local a
   for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
     case "$a" in
-      -*) ;;
+      -* | "$VALUE_MARK"*) ;;
       *)
-        { [ "$a" = . ] || owner_of "$a" >/dev/null || [ -e "$REPO_ROOT/$a" ] ||
+        { [ "$a" = . ] || owner_of "$a" >/dev/null || [ -e "$REPO_ROOT/$(selected_path "$a")" ] ||
           [ -n "$(git -C "$REPO_ROOT" ls-files -- ":(literal)$a")" ] ||
           git -C "$REPO_ROOT" cat-file -e "HEAD:$a" 2>/dev/null; } && return 0
         ;;
@@ -285,7 +304,7 @@ elif [ "$PHASE" != changed ] && named_paths; then
   from_paths=1
   for a in "${leaf_args[@]}"; do
     case "$a" in
-      -*) continue ;;
+      -* | "$VALUE_MARK"*) continue ;;
       .)
         select_all=1
         continue
@@ -302,7 +321,7 @@ elif [ "$PHASE" != changed ] && named_paths; then
     elif [ "$has_root_app" -eq 1 ]; then
       run_root_app=1
       ! suite_formats "$a" . || run_suite=1
-    elif [ -e "$REPO_ROOT/$a" ]; then
+    elif [ -e "$REPO_ROOT/$(selected_path "$a")" ]; then
       echo "bin/$PHASE: no app owns $a" >&2
       exit 1
     else
@@ -437,6 +456,9 @@ consider_paths() {
       -*)
         FILTERED+=("$a")
         ;;
+      "$VALUE_MARK"*)
+        FILTERED+=("${a#"$VALUE_MARK"}")
+        ;;
       . | "$name")
         case "$PHASE" in
           format | lint | build | test) FILTERED+=(--all) ;;
@@ -462,7 +484,7 @@ consider_paths() {
         if [ "$known" -eq 0 ]; then
           paths=$((paths + 1))
           if { [ "$name" = __root__ ] && ! suite_only_path "$a"; } ||
-            { [ "$name" != __root__ ] && [ ! -e "$REPO_ROOT/$a" ]; }; then
+            { [ "$name" != __root__ ] && [ ! -e "$REPO_ROOT/$(selected_path "$a")" ]; }; then
             [ "$PHASE" = ci ] || FILTERED+=("$a")
             mine=$((mine + 1))
           fi

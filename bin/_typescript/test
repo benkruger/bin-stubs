@@ -29,57 +29,48 @@ trap 'rm -rf "$covdir"' EXIT
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
 
-expanded=()
-for arg in "$@"; do
-  case "$arg" in
-    -*) expanded+=("$arg") ;;
-    *)
-      if [ -d "$arg" ]; then
-        found=0
-        while IFS= read -r path; do
-          if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
-            expanded+=("$path")
-            found=1
-          fi
-        done < <(named_files "$arg")
-        if [ "$found" -eq 0 ]; then
-          echo "bin/test: $arg holds no source or test" >&2
-          exit 1
-        fi
-      else
-        expanded+=("$arg")
+split_arguments typescript "$@"
+options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+paths=()
+for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
+  if [ -d "$arg" ]; then
+    found=0
+    while IFS= read -r path; do
+      if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
+        paths+=("$path")
+        found=1
       fi
-      ;;
-  esac
+    done < <(named_files "$arg")
+    if [ "$found" -eq 0 ]; then
+      echo "bin/test: $arg holds no source or test" >&2
+      exit 1
+    fi
+  elif [ -e "$(selected_path "$arg")" ]; then
+    paths+=("$arg")
+  else
+    options+=("$arg")
+  fi
 done
-set -- ${expanded[@]+"${expanded[@]}"}
+set -- ${paths[@]+"${paths[@]}"}
 
 filtered=0
 targets=()
 for arg in "$@"; do
-  case "$arg" in
-    -*) targets+=("$arg") ;;
-    *)
-      if [ ! -e "${arg#./}" ]; then
-        targets+=("$arg")
-        continue
-      fi
-      if ! is_source "${arg#./}" && ! is_test "${arg#./}" && ! is_stray_test "${arg#./}"; then
-        echo "bin/test: ${arg#./} is neither a source nor a test" >&2
-        exit 1
-      fi
-      filtered=1
-      if is_source "${arg#./}"; then
-        twin="$(test_for_source "${arg#./}")"
-        if [ ! -f "$twin" ]; then
-          echo "bin/test: no mirrored test for ${arg#./} → $twin" >&2
-          exit 1
-        fi
-        arg="$twin"
-      fi
-      targets+=("$arg")
-      ;;
-  esac
+  path="$(selected_path "$arg")"
+  if ! is_source "$path" && ! is_test "$path" && ! is_stray_test "$path"; then
+    echo "bin/test: $path is neither a source nor a test" >&2
+    exit 1
+  fi
+  filtered=1
+  if is_source "$path"; then
+    twin="$(test_for_source "$path")"
+    if [ ! -f "$twin" ]; then
+      echo "bin/test: no mirrored test for $path → $twin" >&2
+      exit 1
+    fi
+    arg="$twin"
+  fi
+  targets+=("$arg")
 done
 
 run=("$root/node_modules/.bin/vitest" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
@@ -101,10 +92,7 @@ if [ "$filtered" -eq 1 ]; then
   run+=(--coverage.thresholds.lines=0 --coverage.thresholds.branches=0
     --coverage.thresholds.functions=0 --coverage.thresholds.statements=0 --coverage.thresholds.100=false)
   for arg in "$@"; do
-    arg="${arg#./}"
-    case "$arg" in
-      -*) continue ;;
-    esac
+    arg="$(selected_path "$arg")"
     if is_test "$arg"; then
       arg="$(source_for_test "$arg")"
     fi
@@ -114,7 +102,7 @@ if [ "$filtered" -eq 1 ]; then
   done
 fi
 rc=0
-"${run[@]}" ${targets[@]+"${targets[@]}"} || rc=$?
+"${run[@]}" ${options[@]+"${options[@]}"} ${targets[@]+"${targets[@]}"} || rc=$?
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
@@ -160,10 +148,7 @@ strays=()
 
 if [ "$filtered" -eq 1 ]; then
   for arg in "$@"; do
-    case "$arg" in
-      -*) continue ;;
-    esac
-    arg="${arg#./}"
+    arg="$(selected_path "$arg")"
     if is_source "$arg"; then
       already "$arg" || required+=("$arg")
     elif is_test "$arg"; then

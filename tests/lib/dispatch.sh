@@ -851,6 +851,18 @@ test_root_paths() {
   grep -qxF "LEAF test args=[tests/x.sh]" "${LAST_LOG}" || die "bin/test handed the root app a check meant for the suite"
   expect_ok "$repo/bin/format" CLAUDE.md tests/x.sh
   grep -qxF "LEAF format args=[tests/x.sh]" "${LAST_LOG}" || die "bin/format handed the root app a file meant for the suite"
+  mkdir -p "$repo/web"
+  printf '{}\n' >"$repo/web/package.json"
+  printf '{}\n' >"$repo/web/tsconfig.json"
+  printf '%s\n' '#!/usr/bin/env bash' "echo \"WEB test args=[\$*]\"" >"$repo/bin/_typescript/test"
+  for path in tests/x.sh::case tests/x.sh:2; do
+    expect_ok "$repo/bin/test" "$path"
+    grep -qxF "LEAF test args=[$path]" "${LAST_LOG}" || die "bin/test did not hand the root app its test $path"
+    assert_eq "$(row_of web "$(summary)")" "SKIP" "a nested app given the root app's test $path"
+  done
+  expect_ok "$repo/bin/test" -k web
+  grep -qxF "LEAF test args=[-k web]" "${LAST_LOG}" || die "bin/test read an option's value as the app it names"
+  grep -qxF "WEB test args=[-k web]" "${LAST_LOG}" || die "bin/test dropped an option's value from a nested app"
 }
 
 test_root_js() {
@@ -964,7 +976,10 @@ test_app_language() {
   . "$HERE/../bin/lib/apps.sh"
   for spec in "rails Gemfile" "rust Cargo.toml" "ios Package.swift" "ios App.xcodeproj" "python pyproject.toml" \
     "typescript package.json tsconfig.json" "javascript package.json" "shell test/run" \
-    "ios App.xcodeproj Gemfile" "ios Package.swift Gemfile" "ios App.xcworkspace Gemfile"; do
+    "ios App.xcodeproj Gemfile" "ios Package.swift Gemfile" "ios App.xcworkspace Gemfile" \
+    "typescript package.json tsconfig.json Gemfile" "javascript package.json Gemfile" \
+    "rails package.json Gemfile config/application.rb" "python pyproject.toml Gemfile" "rust Cargo.toml Gemfile" \
+    "rails package.json Gemfile test/dummy/config/application.rb"; do
     read -r -a parts <<<"$spec"
     files=("${parts[@]:1}")
     dir="$(mktemp -d "$WORK/app.XXXXXX")"
@@ -975,6 +990,10 @@ test_app_language() {
           mkdir -p "$dir/test"
           printf '#!/usr/bin/env bash\n' >"$dir/test/run"
           chmod +x "$dir/test/run"
+          ;;
+        */*)
+          mkdir -p "$dir/${file%/*}"
+          : >"$dir/$file"
           ;;
         *) : >"$dir/$file" ;;
       esac

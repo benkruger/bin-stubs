@@ -14,26 +14,32 @@ packages_check "$PWD" || exit 1
 covdir="$(mktemp -d "${TMPDIR:-/tmp}/bin-javascript-test.XXXXXX")"
 trap 'rm -rf "$covdir"' EXIT
 
-rc=0
-all=0
-options=()
-paths=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    -*) options+=("$arg") ;;
-    *)
-      if [ -e "${arg#./}" ]; then
-        paths+=("$arg")
-      else
-        options+=("$arg")
-      fi
-      ;;
-  esac
-done
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
+
+rc=0
+all=0
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    --all) all=1 ;;
+    *) args+=("$arg") ;;
+  esac
+done
+split_arguments javascript ${args[@]+"${args[@]}"}
+options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+paths=()
+for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
+  if [ -e "${arg#./}" ]; then
+    paths+=("$arg")
+  else
+    options+=("$arg")
+  fi
+done
+
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -53,9 +59,6 @@ owned_change() {
   fi
   return 0
 }
-
-# shellcheck source=lib/sources.sh
-. "$here/lib/sources.sh"
 
 named=(${paths[@]+"${paths[@]}"})
 paths=()

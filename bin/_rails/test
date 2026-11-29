@@ -44,8 +44,11 @@ export RUBYOPT="-w -rwarning_filter${RUBYOPT:+ $RUBYOPT}"
 . "$here/lib/sources.sh"
 
 tests_to_check() {
+  local arg
   if [ "$named" -eq 1 ]; then
-    printf '%s\n' "$@"
+    for arg in "$@"; do
+      selected_path "$arg"
+    done
   elif [ "$all" -eq 1 ]; then
     git ls-files -z --cached --others --exclude-standard -- test | tr '\0' '\n'
   else
@@ -61,28 +64,78 @@ listed() {
   return 1
 }
 
+kept() {
+  local folder="${1#./}" path="$2"
+  if is_source "$path" || is_test "$path" || is_stray_test "$path"; then
+    return 0
+  fi
+  case "${folder%/}/" in
+    test/system/* | test/dummy/* | test/fixtures/*) [[ "$path" == test/*_test.rb ]] ;;
+    *) return 1 ;;
+  esac
+}
+
 all=0
-targets=()
-named=0
+args=()
 for arg in "$@"; do
   case "$arg" in
-    --all)
-      all=1
-      continue
-      ;;
-    -*) ;;
+    --all) all=1 ;;
+    *) args+=("$arg") ;;
+  esac
+done
+split_arguments rails ${args[@]+"${args[@]}"}
+options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+paths=()
+for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
+  if [ -d "$arg" ]; then
+    found=0
+    while IFS= read -r path; do
+      if [ -n "$path" ] && kept "$arg" "$path"; then
+        paths+=("$path")
+        found=1
+      fi
+    done < <(named_files "$arg")
+    if [ "$found" -eq 0 ]; then
+      echo "bin/test: $arg holds no source or test" >&2
+      exit 1
+    fi
+  elif [ -e "$(selected_path "$arg")" ]; then
+    paths+=("$arg")
+  else
+    options+=("$arg")
+  fi
+done
+
+targets=()
+named=0
+stray() {
+  echo "bin/test: $1 is a Minitest file outside test/, which bin/test never runs" >&2
+}
+
+for arg in ${paths[@]+"${paths[@]}"}; do
+  path="$(selected_path "$arg")"
+  if is_stray_test "$path"; then
+    stray "$path"
+    exit 1
+  fi
+  case "$path" in
+    test/*_test.rb) ;;
     *)
-      named=1
-      if is_source "${arg#./}"; then
-        twin="$(test_for_source "${arg#./}")"
-        if [ ! -f "$twin" ]; then
-          echo "bin/test: no mirrored test for ${arg#./} → $twin" >&2
-          exit 1
-        fi
-        arg="$twin"
+      if ! is_source "$path"; then
+        echo "bin/test: $path is neither a source nor a test" >&2
+        exit 1
       fi
       ;;
   esac
+  named=1
+  if is_source "$path"; then
+    twin="$(test_for_source "$path")"
+    if [ ! -f "$twin" ]; then
+      echo "bin/test: no mirrored test for $path → $twin" >&2
+      exit 1
+    fi
+    arg="$twin"
+  fi
   targets+=("$arg")
 done
 set -- ${targets[@]+"${targets[@]}"}
@@ -94,7 +147,7 @@ resultset=coverage/.resultset.json
 rm -f "$resultset"
 echo "  → rails test"
 rc=0
-bundle exec rails test "$@" | tee "$QUIET_DIR/rails-test.log" || rc=$?
+bundle exec rails test ${options[@]+"${options[@]}"} "$@" | tee "$QUIET_DIR/rails-test.log" || rc=$?
 if [ "$rc" -ne 0 ] && { [ "$all" -eq 1 ] || [ "$rc" -ne 2 ] ||
   ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$QUIET_DIR/rails-test.log"; }; then
   exit "$rc"
@@ -105,16 +158,24 @@ if [ ! -f "$resultset" ]; then
 fi
 sources=()
 changed_tests=()
+strays=()
 if [ "$named" -eq 1 ]; then
-  for t in "$@"; do
-    src="$(source_for_test "${t#./}")"
-    [ ! -f "$src" ] || sources+=("$src")
-  done
+  while IFS= read -r t; do
+    [ -e "$t" ] || continue
+    src="$(source_for_test "$t")"
+    [ ! -f "$src" ] || listed "$src" || sources+=("$src")
+  done < <(tests_to_check "$@")
 elif [ "$all" -eq 1 ]; then
   git ls-files -z --cached --others --exclude-standard -- 'app/*.rb' 'lib/*.rb' >"$QUIET_DIR/sources"
   while IFS= read -r -d '' src; do
     [ -f "$src" ] && sources+=("$src")
   done <"$QUIET_DIR/sources"
+  git ls-files -z --cached --others --exclude-standard -- '*_test.rb' >"$QUIET_DIR/tests"
+  while IFS= read -r -d '' path; do
+    if [ -f "$path" ] && is_stray_test "$path"; then
+      strays+=("$path")
+    fi
+  done <"$QUIET_DIR/tests"
 else
   listing="$("$here/changed" --files)"
   while IFS= read -r path; do
@@ -125,6 +186,8 @@ else
       changed_tests+=("$path")
       src="$(source_for_test "$path")"
       [ ! -f "$src" ] || listed "$src" || sources+=("$src")
+    elif is_stray_test "$path"; then
+      strays+=("$path")
     fi
   done <<<"$listing"
 fi
@@ -172,11 +235,15 @@ fi
 measured="${#sources[@]}"
 
 orphan=0
+for t in ${strays[@]+"${strays[@]}"}; do
+  stray "$t"
+  orphan=1
+done
 while IFS= read -r t; do
   t="${t#./}"
   [ -f "$t" ] || continue
   case "$t" in
-    test/integration/* | test/system/* | test/support/* | test/fixtures/*) continue ;;
+    test/integration/* | test/system/* | test/support/* | test/dummy/* | test/fixtures/*) continue ;;
     test/*_test.rb) ;;
     *) continue ;;
   esac

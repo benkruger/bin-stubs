@@ -729,10 +729,12 @@ EOF
       expect_fail leaf "$app" "$lang" format app/models/add.rb
       grep -q "missing.yml" "${LAST_LOG}" || die "$lang format passed a RuboCop that could not run"
       mv "$WORK/rubocop.keep" "$app/.rubocop.yml"
-      mkdir -p "$app/test/system"
+      mkdir -p "$app/test/system" "$app/test/fixtures/files" "$app/test/dummy"
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
         "  test 'runs only under bin/qa' do" "    flunk 'bin/changed ran a system test'" '  end' 'end' \
         >"$app/test/system/home_test.rb"
+      cp "$app/test/system/home_test.rb" "$app/test/fixtures/files/sample_test.rb"
+      cp "$app/test/system/home_test.rb" "$app/test/dummy/smoke_test.rb"
       expect_ok leaf "$app" "$lang" changed
       mkdir -p "$app/test/integration"
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
@@ -747,7 +749,7 @@ EOF
       expect_ok leaf "$app" "$lang" test --all
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
         die "$lang test --all failed an integration, system, support or fixture test that has no source"
-      rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures"
+      rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures" "$app/test/dummy"
       cp "$app/test/test_helper.rb" "$WORK/helper.keep"
       perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  skip '\/app\/'\n/" "$app/test/test_helper.rb"
       expect_fail leaf "$app" "$lang" test --all

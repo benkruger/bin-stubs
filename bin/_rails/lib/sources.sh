@@ -42,8 +42,16 @@ is_source() {
 
 is_test() {
   case "$1" in
-    test/system/*) return 1 ;;
+    test/system/* | test/dummy/* | test/fixtures/*) return 1 ;;
     test/*_test.rb) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_stray_test() {
+  case "$1" in
+    test/* | vendor/* | tmp/* | log/* | coverage/* | .flow-states/*) return 1 ;;
+    *_test.rb) ! in_nested_app "$1" ;;
     *) return 1 ;;
   esac
 }

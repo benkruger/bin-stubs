@@ -493,26 +493,27 @@ orphan_file() {
 }
 
 twinless() {
-  local app="$1" lang="$2" src twin body flag
+  local app="$1" lang="$2" src twin body flag named words selector="" tests=tests cases=()
   case "$lang" in
     typescript)
       src=src/extra.ts twin=tests/extra.test.ts
-      flag=--reporter=dot
+      flag=--reporter=dot selector=tests/add.test.ts:4 cases=("-t add" "-t tests" "-ut tests" "-u -t tests")
       body=$'export function extra(): number {\n  return 1;\n}'
       ;;
     javascript)
       src=src/extra.js twin=tests/extra.test.js
-      flag=--test-reporter=dot
+      flag=--test-reporter=dot cases=("--test-name-pattern add" "--test-name-pattern tests" "--test-rerun-failures rerun.json")
       body=$'export function extra() {\n  return 1;\n}'
       ;;
     python)
       src=src/extra.py twin=tests/test_extra.py
-      flag=-q
+      flag=-q selector=tests/test_add.py::test_add cases=("-k add" "-k tests" "-vk tests" "--debug -k tests")
       body=$'def extra() -> int:\n    return 1'
       ;;
     rails)
-      src=app/models/extra.rb twin=test/models/extra_test.rb
-      flag=-v
+      src=app/models/extra.rb twin=test/models/extra_test.rb tests=test
+      flag=-v selector=test/models/add_test.rb:6
+      cases=("-n test_adds_two_numbers" "-e test" "-ve test" "--profile -e test" "--environment test" "--exc test")
       body=$'# frozen_string_literal: true\n\nmodule Extra\n  def self.call\n    1\n  end\nend'
       ;;
     *) return 0 ;;
@@ -525,7 +526,37 @@ twinless() {
   expect_fail leaf "$app" "$lang" test "$flag"
   grep -qF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" ||
     die "$lang test given only an option held no changed source to the bar"
+  printf '[]\n' >"$app/rerun.json"
+  for named in "${cases[@]}"; do
+    read -r -a words <<<"$named"
+    expect_fail leaf "$app" "$lang" test "${words[@]}"
+    grep -qF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" ||
+      die "$lang test given $named held no changed source to the bar"
+  done
+  rm -f "$app/rerun.json"
+  expect_fail leaf "$app" "$lang" test "${src%%/*}"
+  grep -qF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" ||
+    die "$lang test given ${src%%/*}/ let a source in it with no test through"
   rm "$app/$src"
+  expect_ok leaf "$app" "$lang" test "$tests"
+  grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+    die "$lang test given $tests/ held none of its tests' sources"
+  printf 'notes\n' >"$app/notes.txt"
+  expect_fail leaf "$app" "$lang" test notes.txt
+  grep -qxF "bin/test: notes.txt is neither a source nor a test" "${LAST_LOG}" ||
+    die "$lang test passed a named file that is neither a source nor a test"
+  rm "$app/notes.txt"
+  [ -n "$selector" ] || return 0
+  expect_ok leaf "$app" "$lang" test "$selector"
+  grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+    die "$lang test given $selector held none of its test's source"
+  [ "$lang" = rails ] || return 0
+  mkdir -p "$app/test/system"
+  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
+    "  test 'home' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/system/home_test.rb"
+  expect_ok leaf "$app" "$lang" test test/system
+  grep -qE "^1 runs," "${LAST_LOG}" || die "$lang test given test/system ran none of its tests"
+  rm -r "$app/test/system"
 }
 
 listing_counter() {
@@ -1134,6 +1165,9 @@ source_rules() {
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: integration/test_api.py is a pytest file outside tests/, which bin/test never runs" \
         "${LAST_LOG}" || die "$lang passed a test file that never runs"
+      expect_fail leaf "$app" "$lang" changed
+      grep -qxF "bin/test: integration/test_api.py is a pytest file outside tests/, which bin/test never runs" \
+        "${LAST_LOG}" || die "$lang changed passed a test file that never runs"
       rm -r "$app/integration"
       mkdir -p "$app/tests/test_support"
       : >"$app/tests/test_support/__init__.py"
@@ -1145,6 +1179,20 @@ source_rules() {
       grep -q 'import os' "$app/src/seven.py" && die "$lang format did not apply Ruff's fixes"
       expect_ok leaf "$app" "$lang" format --check src/seven.py
       rm "$app/src/seven.py"
+      ;;
+    rails)
+      mkdir -p "$app/script" "$app/vendor/gem"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class SmokeTest < ActiveSupport::TestCase' \
+        "  test 'smokes' do" "    flunk 'a test outside test/ ran'" '  end' 'end' >"$app/script/smoke_test.rb"
+      cp "$app/script/smoke_test.rb" "$app/vendor/gem/smoke_test.rb"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
+        "${LAST_LOG}" || die "$lang passed a test file that never runs"
+      grep -qF "vendor/gem" "${LAST_LOG}" && die "$lang failed a test file under vendor/"
+      expect_fail leaf "$app" "$lang" changed
+      grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
+        "${LAST_LOG}" || die "$lang changed passed a test file that never runs"
+      rm -r "$app/script" "$app/vendor"
       ;;
   esac
 }

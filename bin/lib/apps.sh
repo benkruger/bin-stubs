@@ -78,7 +78,7 @@ app_language() {
       return 0
     fi
   done
-  if [ -f "$d/Gemfile" ]; then
+  if [ -f "$d/Gemfile" ] && { [ -f "$d/config/application.rb" ] || [ -f "$d/test/dummy/config/application.rb" ]; }; then
     echo rails
   elif [ -f "$d/Cargo.toml" ]; then
     echo rust
@@ -88,11 +88,206 @@ app_language() {
     echo typescript
   elif [ -f "$d/package.json" ]; then
     echo javascript
+  elif [ -f "$d/Gemfile" ]; then
+    echo rails
   elif [ -x "$d/test/run" ]; then
     echo shell
   else
     return 1
   fi
+}
+
+selected_path() {
+  local path="${1#./}" base="${1#./}"
+  base="${base%%::*}"
+  while [[ "$base" =~ ^(.+):[0-9]+(-[0-9]+)?$ ]]; do
+    base="${BASH_REMATCH[1]}"
+  done
+  if [ ! -e "$path" ] && [ -e "$base" ]; then
+    path="$base"
+  fi
+  printf '%s\n' "$path"
+}
+
+takes_value_python() {
+  case "$1" in
+    -p | -o | -W | -c | -k | -m | -r | --override-ini | --pythonwarnings | --config-file | --report-chars) return 0 ;;
+    --capture | --pdbcls | --doctest-report | --doctest-glob | --lfnf | --last-failed-no-failures) return 0 ;;
+    --log-disable | --maxfail | --max-warnings | --junitxml | --junit-xml | --junitprefix | --junit-prefix) return 0 ;;
+    --ignore | --ignore-glob | --deselect | --confcutdir | --import-mode | --rootdir | --basetemp) return 0 ;;
+    --pastebin | --durations | --durations-min | --verbosity | --tb | --show-capture | --color) return 0 ;;
+    --code-highlight | --assert | --cache-show | --debug | --runpytest) return 0 ;;
+    --log-level | --log-format | --log-date-format | --log-cli-level | --log-cli-format) return 0 ;;
+    --log-cli-date-format | --log-file | --log-file-mode | --log-file-level | --log-file-format) return 0 ;;
+    --log-file-date-format | --log-auto-indent) return 0 ;;
+    --cov | --cov-report | --cov-config | --cov-fail-under | --cov-precision | --cov-context) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+RAILS_LONG="name= seed= include= exclude= skip= server= profile= rake= rerun= environment= backtrace defer-output
+fail-fast color no-color help version verbose quiet show-skips bisect pride"
+
+rails_long() {
+  local word="${1#--}" name hit=""
+  word="${word//_/-}"
+  for name in $RAILS_LONG; do
+    if [ "${name%=}" = "$word" ]; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  for name in $RAILS_LONG; do
+    case "${name%=}" in
+      "$word"*)
+        [ -z "$hit" ] || return 1
+        hit="$name"
+        ;;
+    esac
+  done
+  [ -n "$hit" ] || return 1
+  printf '%s\n' "$hit"
+}
+
+takes_value_rails() {
+  local name
+  case "$1" in
+    -n | -s | -i | -e | -S | -r) return 0 ;;
+    --?*)
+      name="$(rails_long "$1")" || return 1
+      [[ "$name" == *= ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+takes_value_typescript() {
+  case "$1" in
+    -c | -r | -t | -u | -p | --config | --root | --testNamePattern | --update | --project | --dir) return 0 ;;
+    --api | --api.host | --api.port | --attachmentsDir | --bail | --browser | --browser.connectTimeout) return 0 ;;
+    --browser.detailsPanelPosition | --browser.locators | --browser.name | --browser.trace) return 0 ;;
+    --browser.traceView.mode | --changed | --configLoader | --coverage.changed) return 0 ;;
+    --coverage.customProviderModule | --coverage.exclude | --coverage.htmlDir) return 0 ;;
+    --coverage.ignoreClassMethods | --coverage.include | --coverage.processingConcurrency) return 0 ;;
+    --coverage.provider | --coverage.reporter | --coverage.reportsDirectory) return 0 ;;
+    --coverage.thresholds.autoUpdate | --coverage.thresholds.branches) return 0 ;;
+    --coverage.thresholds.functions | --coverage.thresholds.lines | --coverage.thresholds.perFile) return 0 ;;
+    --coverage.thresholds.statements | --coverage.watermarks.branches) return 0 ;;
+    --coverage.watermarks.functions | --coverage.watermarks.lines | --coverage.watermarks.statements) return 0 ;;
+    --diff | --diff.aAnnotation | --diff.aIndicator | --diff.bAnnotation | --diff.bIndicator) return 0 ;;
+    --diff.commonIndicator | --diff.contextLines | --diff.emptyFirstOrLastLinePlaceholder) return 0 ;;
+    --diff.maxDepth | --diff.truncateAnnotation | --diff.truncateThreshold | --environment) return 0 ;;
+    --exclude | --execArgv | --expect.poll.interval | --expect.poll.timeout | --experimental) return 0 ;;
+    --experimental.importDurations.limit | --experimental.importDurations.print) return 0 ;;
+    --experimental.importDurations.thresholds.danger) return 0 ;;
+    --experimental.importDurations.thresholds.warn | --experimental.vcsProvider) return 0 ;;
+    --fsModuleCachePath | --inspect | --inspectBrk | --listTags | --maxConcurrency) return 0 ;;
+    --maxWorkers | --mergeReports | --mode | --outputFile | --pool | --repeats | --reporter) return 0 ;;
+    --reporters | --retry | --retry.condition | --retry.count | --retry.delay | --sequence) return 0 ;;
+    --sequence.hooks | --sequence.seed | --sequence.setupFiles | --shard | --silent) return 0 ;;
+    --slowTestThreshold | --tagsFilter | --typecheck.checker) return 0 ;;
+    --typecheck.spawnTimeout | --typecheck.tsconfig | --vmMemoryLimit) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+takes_value_javascript() {
+  case "$1" in
+    -r | -C | --require | --import | --loader | --experimental-loader | --env-file | --env-file-if-exists) return 0 ;;
+    --conditions | --input-type | --watch-path | --experimental-config-file | --disable-warning) return 0 ;;
+    --unhandled-rejections | --title | --localstorage-file | --redirect-warnings | --diagnostic-dir) return 0 ;;
+    --test-reporter | --test-reporter-destination | --test-name-pattern | --test-skip-pattern) return 0 ;;
+    --test-concurrency | --test-shard | --test-isolation | --test-global-setup | --test-rerun-failures) return 0 ;;
+    --test-random-seed | --experimental-test-tag-filter | --test-coverage-include) return 0 ;;
+    --test-coverage-exclude | --test-coverage-branches | --test-coverage-functions | --test-coverage-lines) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+value_follows() {
+  local word="$1" lang="$2" rest letter
+  declare -F "takes_value_$lang" >/dev/null || return 1
+  case "$word" in
+    --*=* | - | --) return 1 ;;
+    --* | -?)
+      "takes_value_$lang" "$word"
+      return
+      ;;
+  esac
+  rest="${word#-}"
+  case "$lang" in
+    typescript)
+      "takes_value_$lang" "-${rest: -1}"
+      return
+      ;;
+    javascript) return 1 ;;
+  esac
+  while [ -n "$rest" ]; do
+    letter="${rest:0:1}"
+    rest="${rest:1}"
+    if "takes_value_$lang" "-$letter"; then
+      [ -z "$rest" ]
+      return
+    fi
+  done
+  return 1
+}
+
+value_takes_dash() {
+  local name
+  [ "$2" = rails ] || return 1
+  case "$1" in
+    --?*)
+      name="$(rails_long "$1")" || return 1
+      case "$name" in
+        profile= | rake= | rerun=) return 1 ;;
+      esac
+      ;;
+    -*r) return 1 ;;
+  esac
+  return 0
+}
+
+opens_value() {
+  local word="$1" lang found=1
+  OPENS_DASH=0
+  for lang in $2; do
+    if value_follows "$word" "$lang"; then
+      found=0
+      ! value_takes_dash "$word" "$lang" || OPENS_DASH=1
+    fi
+  done
+  return "$found"
+}
+
+is_value() {
+  [ "$OPENS_DASH" -eq 1 ] || [[ "$1" != -?* ]]
+}
+
+split_arguments() {
+  local langs="$1" arg value=0
+  shift
+  SPLIT_OPTIONS=()
+  SPLIT_WORDS=()
+  OPENS_DASH=0
+  for arg in "$@"; do
+    if [ "$value" -eq 1 ]; then
+      value=0
+      if is_value "$arg"; then
+        SPLIT_OPTIONS+=("$arg")
+        continue
+      fi
+    fi
+    case "$arg" in
+      -?*)
+        SPLIT_OPTIONS+=("$arg")
+        if opens_value "$arg" "$langs"; then
+          value=1
+        fi
+        ;;
+      *) SPLIT_WORDS+=("$arg") ;;
+    esac
+  done
 }
 
 named_files() {

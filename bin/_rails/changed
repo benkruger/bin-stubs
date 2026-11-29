@@ -76,7 +76,7 @@ for path in "${files[@]+"${files[@]}"}"; do
     elif ! already "$mirror"; then
       tests+=("$mirror")
     fi
-  elif is_test "$path"; then
+  elif is_test "$path" || is_stray_test "$path"; then
     if ! already "$path"; then
       tests+=("$path")
     fi

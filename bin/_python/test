@@ -46,36 +46,61 @@ fi
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
+# shellcheck source=../lib/apps.sh
+. "$here/../lib/apps.sh"
+
+split_arguments python "$@"
+options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+paths=()
+for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
+  if [ -d "$arg" ]; then
+    found=0
+    while IFS= read -r path; do
+      if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
+        paths+=("$path")
+        found=1
+      fi
+    done < <(named_files "$arg")
+    if [ "$found" -eq 0 ]; then
+      echo "bin/test: $arg holds no source or test" >&2
+      exit 1
+    fi
+  elif [ -e "$(selected_path "$arg")" ]; then
+    paths+=("$arg")
+  else
+    options+=("$arg")
+  fi
+done
+set -- ${paths[@]+"${paths[@]}"}
 
 targets=()
-options=()
 named=0
 whole=0
 for arg in "$@"; do
-  case "$arg" in
-    -*) options+=("$arg") ;;
-    *)
-      named=1
-      if is_source "${arg#./}" && ! needs_twin "${arg#./}"; then
-        whole=1
-        continue
-      fi
-      if is_source "${arg#./}"; then
-        twin="$(test_for_source "${arg#./}")"
-        if [ ! -f "$twin" ]; then
-          echo "bin/test: no mirrored test for ${arg#./} → $twin" >&2
-          exit 1
-        fi
-        arg="$twin"
-      fi
-      ;;
-  esac
+  path="$(selected_path "$arg")"
+  if ! is_source "$path" && ! is_test "$path" && ! is_stray_test "$path"; then
+    echo "bin/test: $path is neither a source nor a test" >&2
+    exit 1
+  fi
+  named=1
+  if is_source "$path" && ! needs_twin "$path"; then
+    whole=1
+    continue
+  fi
+  if is_source "$path"; then
+    twin="$(test_for_source "$path")"
+    if [ ! -f "$twin" ]; then
+      echo "bin/test: no mirrored test for $path → $twin" >&2
+      exit 1
+    fi
+    arg="$twin"
+  fi
   targets+=("$arg")
 done
 
 rc=0
 if [ "$named" -eq 1 ] && [ "$whole" -eq 0 ]; then
-  uv run python -m pytest "${pytest_args[@]}" ${targets[@]+"${targets[@]}"} || rc=$?
+  uv run python -m pytest "${pytest_args[@]}" ${options[@]+"${options[@]}"} ${targets[@]+"${targets[@]}"} || rc=$?
 elif [ -d tests ]; then
   uv run python -m pytest tests "${pytest_args[@]}" ${options[@]+"${options[@]}"} || rc=$?
 else
@@ -83,8 +108,6 @@ else
   rc=1
 fi
 
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -120,10 +143,7 @@ strays=()
 
 if [ "$named" -eq 1 ]; then
   for arg in "$@"; do
-    case "$arg" in
-      -*) continue ;;
-    esac
-    arg="${arg#./}"
+    arg="$(selected_path "$arg")"
     if is_source "$arg"; then
       already "$arg" || required+=("$arg")
     elif is_test "$arg"; then
@@ -133,6 +153,8 @@ if [ "$named" -eq 1 ]; then
       else
         orphans+=("$arg → $src")
       fi
+    else
+      strays+=("$arg")
     fi
   done
 else
@@ -162,10 +184,8 @@ else
       else
         orphans+=("$path → $src")
       fi
-    else
-      case "${path##*/}" in
-        test_*.py | *_test.py) strays+=("$path") ;;
-      esac
+    elif is_stray_test "$path"; then
+      strays+=("$path")
     fi
   done <<<"$listing"
 fi
