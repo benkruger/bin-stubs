@@ -11,7 +11,7 @@ check that fails when the standard breaks, and `bin/ci` runs it.
   This repo's `.claude/hooks/` and `rule-authoring.md` are symlinks to
   the starter's; `tests/run` fails either one that is not. Its
   `.claude/settings.json` is the starter's less the
-  denies on editing the gate that `test_settings` in `tests/core` lists;
+  denies on editing the gate that `settings_findings` in `tests/core` lists;
   `tests/run` fails a starter settings file missing one of those
   denies, and this repo's settings file when it is not the starter's
   less them. Trigger: any change to either settings file, to
@@ -26,4 +26,4 @@ check that fails when the standard breaks, and `bin/ci` runs it.
   the planted violation that proves it. Trigger: any change that adds a
   script, helper or check under `starter/` or `bin/`.
 - A check never contains a token it bans; it builds the token at run time.
-<!-- audited: 039c0e609c70 -->
+<!-- audited: 9b014d78675a -->

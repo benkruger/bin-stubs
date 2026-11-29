@@ -23,6 +23,11 @@ plant_bad_rules() {
   printf '# Present\n\nIt takes the port from \x60PORT\x60, which is %s pick it.\n' "used to" >"$rules/present.md"
   printf -- '---\nname: front\n---\n\n# Front\n' >"$rules/front.md"
   printf '# Story\n\n## %s\n\nText.\n' Why >"$rules/story.md"
+  local heading n=0
+  for heading in Rationale Background History Cross-references "How to apply" Cross-reference; do
+    n=$((n + 1))
+    printf '# Story\n\n## %s\n\nText.\n' "$heading" >"$rules/story$n.md"
+  done
   printf '# Cite\n\nSee \x60%s\x60, \x60%s\x60 and \x60%s\x60.\n' nowhere.md starter/.claude/rules/gone.md \
     .claude/rules/cite.md >"$rules/cite.md"
   mkdir -p "$rules/web"
@@ -54,6 +59,8 @@ check_bad_rules() {
   for msg in "wide.md: 8109 characters (cap 8000)" "wide.md:3: 8100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
     "late.md: does not lead with an H1" "twice.md: 2 H1 headings (want 1)" \
     "old.md: backward-facing wording" "moved.md: backward-facing wording" "front.md: frontmatter" "story.md: narrative heading" \
+    "story1.md: narrative heading" "story2.md: narrative heading" "story3.md: narrative heading" \
+    "story4.md: narrative heading" "story5.md: narrative heading" "story6.md: narrative heading" \
     "cite.md: cites missing nowhere.md" "cite.md: cites missing starter/.claude/rules/gone.md" \
     "linked.md: links to a file outside every .claude/rules folder, which bin/commit never reviews or stamps"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
@@ -645,7 +652,9 @@ test_backward_wording() {
     grep -qF "guards: CLAUDE.md: backward-facing wording" "${LAST_LOG}" &&
       die "forward-facing wording failed as backward-facing: $line"
   done
-  for line in "- In the past this ran by hand." "- The hook no longer blocks it."; do
+  for line in "- In the past this ran by hand." "- The hook no longer blocks it." "- Then we hit a bug." \
+    "- It changed during PR #12." "- It passes after the fix." "- It ran previously by hand." "- It was formerly manual." \
+    "- It was removed in PR 9." "- It was ported of flow."; do
     repo="$(bare_guards)"
     printf '%s\n' '# Project' '' "$line" >"$repo/CLAUDE.md"
     run_log "$repo/tests/guards"

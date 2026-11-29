@@ -559,6 +559,34 @@ twinless() {
   rm -r "$app/test/system"
 }
 
+changed_readers() {
+  local app="$1" lang="$2" bin script calls log="$WORK/changed-calls" readers
+  case "$lang" in
+    typescript | python | rails) readers=" format lint test " ;;
+    javascript) readers=" format lint build test " ;;
+    ios | shell) readers=" format lint " ;;
+    *) readers=" " ;;
+  esac
+  bin="$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang"
+  mv "$bin/changed" "$bin/changed.real"
+  cat >"$bin/changed" <<EOF
+#!/usr/bin/env bash
+printf 'call:%s\n' "\$*" >>"$log"
+exec "\$(dirname "\$0")/changed.real" "\$@"
+EOF
+  chmod +x "$bin/changed"
+  for script in format lint build test; do
+    : >"$log"
+    run_log leaf "$app" "$lang" "$script"
+    calls="$(cat "$log")"
+    case "$readers" in
+      *" $script "*) assert_eq "$calls" "call:--files" "the times $lang $script given no path read bin/changed" ;;
+      *) assert_eq "$calls" "" "the times $lang $script given no path read bin/changed" ;;
+    esac
+  done
+  mv "$bin/changed.real" "$bin/changed"
+}
+
 listing_counter() {
   local dir="$WORK/listing-counter" real
   if [ ! -x "$dir/git" ]; then
@@ -913,6 +941,7 @@ changed_checks() {
 whole_app() {
   local app="$1" lang="$2" lint_plant lint_body lint_find lint_twin lint_twin_body source_plant source_body
   lint_plant_of "$lang"
+  mkdir -p "$app/$(dirname "$lint_plant")"
   printf '%s\n' "$lint_body" >"$app/$lint_plant"
   [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
   git -C "$app" add -- "$lint_plant"
@@ -1346,6 +1375,37 @@ mode_file_of() {
 
 decoy_coverage() {
   local app="$1" ext="$2"
+  case "$ext" in
+    py)
+      mkdir -p "$app/pkg" "$app/lib/pkg" "$app/tests/lib/pkg"
+      printf '%s\n' 'def orphan() -> int:' '    return 1' >"$app/pkg/orphan.py"
+      cp "$app/pkg/orphan.py" "$app/lib/pkg/orphan.py"
+      printf '%s\n' 'from lib.pkg.orphan import orphan' '' '' 'def test_orphan() -> None:' '    assert orphan() == 1' \
+        >"$app/tests/lib/pkg/test_orphan.py"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: pkg/orphan.py has no coverage row (need 100/100)" "${LAST_LOG}" ||
+        die "$lang matched a source to another file's coverage row"
+      rm -r "${app:?}/lib" "$app/tests/lib" "$app/pkg"
+      return 0
+      ;;
+    rb)
+      mkdir -p "$app/lib/app/models" "$app/test/lib/app/models"
+      printf '%s\n' '# frozen_string_literal: true' '' 'module Orphan' '  def self.call' '    1' '  end' 'end' \
+        >"$app/app/models/orphan.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' 'module LibOrphan' '  def self.call' '    1' '  end' 'end' \
+        >"$app/lib/app/models/orphan.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class OrphanTest < ActiveSupport::TestCase' \
+        "  test 'passes' do" '    assert true' '  end' 'end' >"$app/test/models/orphan_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" \
+        "require_relative '../../../../lib/app/models/orphan'" '' 'class LibOrphanTest < ActiveSupport::TestCase' \
+        "  test 'calls' do" '    assert_equal 1, LibOrphan.call' '  end' 'end' >"$app/test/lib/app/models/orphan_test.rb"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: app/models/orphan.rb has no coverage row (need 100/100)" "${LAST_LOG}" ||
+        die "$lang matched a source to another file's coverage row"
+      rm -r "${app:?}/lib/app" "$app/test/lib" "$app/app/models/orphan.rb" "$app/test/models/orphan_test.rb"
+      return 0
+      ;;
+  esac
   mkdir -p "$app/lib/src" "$app/tests/lib/src"
   if [ "$ext" = ts ]; then
     printf '%s\n' 'export function orphan(): number {' '  return 1;' '}' >"$app/src/orphan.ts"
@@ -1366,59 +1426,4 @@ decoy_coverage() {
   expect_fail leaf "$app" "$lang" ci --force
   grep -q "src/orphan.$ext has no coverage row" "${LAST_LOG}" || die "$lang matched a source to another file's coverage row"
   rm -r "${app:?}/lib" "$app/tests/lib" "$app/src/orphan.$ext" "$app/tests/orphan.test.$ext"
-}
-
-pin_names() {
-  local app="$1"
-  if [ -f "$app/package.json" ]; then
-    jq -r '((.dependencies // {}) + (.devDependencies // {}) | to_entries[] | select(.value != "latest") | .key),
-      ((.overrides // {}) | keys[])' "$app/package.json"
-  fi
-  if [ -f "$app/pyproject.toml" ]; then
-    grep -oE '"[A-Za-z0-9_.-]+(\[[^]]*\])?[^";]*(==|<|~=|!=|@)[^"]*"' "$app/pyproject.toml" |
-      sed -E 's/^"([A-Za-z0-9_.-]+).*/\1/' || true
-  fi
-  if [ -f "$app/Gemfile" ]; then
-    sed -nE "s/^[[:space:]]*gem ['\"]([^'\"]+)['\"], *['\"].*/\1/p" "$app/Gemfile"
-  fi
-}
-
-pin_findings() {
-  local checks="$1" app name
-  shift
-  for app in "$@"; do
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      grep -qxF -- "pins=$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
-    done < <(pin_names "$app" | sort -u)
-  done
-}
-
-test_pins() {
-  say "every pin a test app makes has a dated check"
-  local lang found found_name want=""
-  export PICOMATCH_DIR="$WORK/picomatch"
-  mkdir -p "$PICOMATCH_DIR"
-  for lang in typescript javascript python rails; do
-    "seed_$lang" "$WORK/pins/$lang"
-  done
-  found="$(pin_findings "$REPO/checks" "$WORK/pins"/*)"
-  [ -z "$found" ] || die "$found"
-  copy_dir "$REPO/checks" "$WORK/pin-checks"
-  rm "$WORK/pin-checks/typescript-6.0"
-  assert_eq "$(pin_findings "$WORK/pin-checks" "$WORK/pins/typescript")" \
-    "typescript pins typescript with no check in checks/ naming it" "a pin whose own check is gone"
-  jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0" | .dependencies["is-odd"] = "1.0.0"' \
-    "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
-  mv "$WORK/pins.json" "$WORK/pins/javascript/package.json"
-  perl -pi -e 's/"ruff>=0.8"/"ruff==0.8"/; s/"mypy>=2.4"/"mypy~=2.4"/; s/"pytest>=8"/"pytest>=8,<9"/;
-    s/"pytest-cov>=6"/"pytest-cov!=6.0", "pkg \@ https:\/\/example.com\/pkg.whl", "black[d]==24.0"/;
-    s/(dev = \[)/$1"tomli>=1.1; python_version < \x273.11\x27", /' "$WORK/pins/python/pyproject.toml"
-  printf '%s\n' "gem 'rack', '< 3'" 'gem "json", "2.0.0"' "  gem 'thor', '1.0.0'" >>"$WORK/pins/rails/Gemfile"
-  found="$(pin_findings "$REPO/checks" "$WORK/pins"/*)"
-  for found_name in "javascript @biomejs/biome" "javascript is-odd" "javascript left-pad" "python black" "python mypy" \
-    "python pkg" "python pytest" "python pytest-cov" "python ruff" "rails json" "rails rack" "rails thor"; do
-    want+="${found_name% *} pins ${found_name#* } with no check in checks/ naming it"$'\n'
-  done
-  assert_eq "$found" "${want%$'\n'}" "pins with no check"
 }

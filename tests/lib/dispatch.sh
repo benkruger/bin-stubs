@@ -62,8 +62,11 @@ test_dispatch() {
   expect_ok "$repo/bin/ci" --clean
   [ ! -f "$repo/python/.flow-states/main/ci-sentinel" ] || die "bin/ci --clean beside a dirty app left python's saved pass"
   expect_ok "$repo/bin/ci"
+  mkdir -p "$repo/.flow-states/main/tests"
+  printf 'pass\n' >"$repo/.flow-states/main/tests/core"
   expect_ok "$repo/bin/ci" --clean
   [ ! -f "$repo/.flow-states/main/root-suite-sentinel" ] || die "bin/ci --clean left the suite's saved pass"
+  [ ! -e "$repo/.flow-states/main/tests" ] || die "bin/ci --clean left the suite's saved part passes"
   [ ! -f "$repo/python/.flow-states/main/ci-sentinel" ] || die "bin/ci --clean left python's saved pass"
 }
 
@@ -670,6 +673,9 @@ test_ci_time() {
   assert_rc 1 "a slower run alone, beside a time recorded under more load"
   run_log "$HERE/../bin/_ci-timeout" --limit "$limits"
   assert_eq "$(cat "${LAST_LOG}")" "30" "the bound bin/commit takes from a machine's lines"
+  printf '%s 3 100\n%s 1 30\n' "$host" "$host" >"$WORK/limits-first"
+  run_log "$HERE/../bin/_ci-timeout" --limit "$WORK/limits-first"
+  assert_eq "$(cat "${LAST_LOG}")" "100" "the bound bin/commit takes when the largest line comes first"
   printf '%s 40\n' "$host" >"$limits"
   expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 50 1
   assert_eq "$(cat "$limits")" "$host 1 50" "a line with no apps-at-once count after a pass"
@@ -685,6 +691,10 @@ test_ci_time() {
     grep -qxF "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '$took'" "${LAST_LOG}" ||
       die "a run time that is not a whole number was not named: $took"
   done
+  run_log "$HERE/../bin/_ci-timeout" app "$limits" 5 1.5
+  assert_rc 2 "a load that is not a whole number"
+  grep -qxF "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '1.5'" "${LAST_LOG}" ||
+    die "a load that is not a whole number was not named"
   mkdir -p "$WORK/no-host"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$WORK/no-host/hostname"
   chmod +x "$WORK/no-host/hostname"

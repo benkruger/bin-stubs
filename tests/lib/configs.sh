@@ -265,3 +265,63 @@ check_guard_branches() {
   done
   [ -z "$missed" ] || die "a guard branch passed its planted violation:$missed"
 }
+
+pin_names() {
+  local app="$1"
+  if [ -f "$app/package.json" ]; then
+    jq -r '((.dependencies // {}), (.devDependencies // {}) | to_entries[] | select(.value != "latest") | .key),
+      ((.overrides // {}) | keys[])' "$app/package.json"
+  fi
+  if [ -f "$app/pyproject.toml" ]; then
+    grep -oE '"[A-Za-z0-9_.-]+(\[[^]]*\])?[^";]*(==|<|~=|!=|@)[^"]*"' "$app/pyproject.toml" |
+      sed -E 's/^"([A-Za-z0-9_.-]+).*/\1/' || true
+  fi
+  if [ -f "$app/Gemfile" ]; then
+    sed -nE "s/^[[:space:]]*gem ['\"]([^'\"]+)['\"], *['\"].*/\1/p" "$app/Gemfile"
+  fi
+}
+
+pin_findings() {
+  local checks="$1" app name
+  shift
+  for app in "$@"; do
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      grep -qxF -- "pins=$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
+    done < <(pin_names "$app" | sort -u)
+  done
+}
+
+test_pins() {
+  say "every pin a test app makes has a dated check"
+  local lang found found_name want="" root
+  root="$(cd "$HERE/.." && pwd)"
+  export PICOMATCH_DIR="$WORK/picomatch"
+  mkdir -p "$PICOMATCH_DIR"
+  for lang in typescript javascript python rails; do
+    "seed_$lang" "$WORK/pins/$lang"
+  done
+  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
+  [ -z "$found" ] || die "$found"
+  copy_dir "$root/checks" "$WORK/pin-checks"
+  rm "$WORK/pin-checks/typescript-6.0"
+  assert_eq "$(pin_findings "$WORK/pin-checks" "$WORK/pins/typescript")" \
+    "typescript pins typescript with no check in checks/ naming it" "a pin whose own check is gone"
+  jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0" | .dependencies["is-odd"] = "1.0.0"
+    | .dependencies.shadow = "1.0.0" | .devDependencies.shadow = "latest"
+    | .dependencies.mirror = "latest" | .devDependencies.mirror = "1.0.0"' \
+    "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
+  mv "$WORK/pins.json" "$WORK/pins/javascript/package.json"
+  perl -pi -e 's/"ruff>=0.8"/"ruff==0.8"/; s/"mypy>=2.4"/"mypy~=2.4"/; s/"pytest>=8"/"pytest>=8,<9"/;
+    s/"pytest-cov>=6"/"pytest-cov!=6.0", "pkg \@ https:\/\/example.com\/pkg.whl", "black[d]==24.0"/;
+    s/(dev = \[)/$1"tomli>=1.1; python_version < \x273.11\x27", /' "$WORK/pins/python/pyproject.toml"
+  printf '%s\n' "gem 'rack', '< 3'" 'gem "json", "2.0.0"' "  gem 'thor', '1.0.0'" >>"$WORK/pins/rails/Gemfile"
+  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
+  for found_name in "javascript @biomejs/biome" "javascript is-odd" "javascript left-pad" "javascript mirror" \
+    "javascript shadow" \
+    "python black" "python mypy" \
+    "python pkg" "python pytest" "python pytest-cov" "python ruff" "rails json" "rails rack" "rails thor"; do
+    want+="${found_name% *} pins ${found_name#* } with no check in checks/ naming it"$'\n'
+  done
+  assert_eq "$found" "${want%$'\n'}" "pins with no check"
+}

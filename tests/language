@@ -54,9 +54,9 @@ section_installed() {
     typescript | javascript) run_all "$WORK/logs" run_section changed whole plants audit root ;;
     python) run_all "$WORK/logs" run_section changed whole plants root ;;
     rails) run_all "$WORK/logs" run_section changed whole plants audit root spaced ;;
-    ios) run_all "$WORK/logs" run_section changed plants xcode root ;;
+    ios) run_all "$WORK/logs" run_section changed whole plants xcode root ;;
     shell) run_all "$WORK/logs" run_section changed whole plants ;;
-    *) run_all "$WORK/logs" run_section changed plants root ;;
+    *) run_all "$WORK/logs" run_section changed whole plants root ;;
   esac
 }
 
@@ -199,6 +199,7 @@ section_changed() {
   unformat "$app" "$lang"
   PATH="$(listing_counter):$PATH" LISTING_LOG="$WORK/listings" expect_ok leaf "$app" "$lang" changed
   assert_eq "$(sort "$WORK/listings" | tr '\n' ' ')" "diff others " "the times $lang changed listed the changed files"
+  changed_readers "$app" "$lang"
   changed_checks "$app" "$lang"
   twinless "$app" "$lang"
   unformat "$app" "$lang"
@@ -646,6 +647,7 @@ EOF
       printf 'def add(a: int, b: int) -> int:\n    return b + a\n' >"$app/add.py"
       expect_ok leaf "$app" "$lang" changed
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "$lang changed missed a source outside src/"
+      decoy_coverage "$app" py
       mkdir -p "$app/src"
       mv "$WORK/add.keep" "$app/src/add.py"
       rm "$app/add.py"
@@ -750,6 +752,7 @@ EOF
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
         die "$lang test --all failed an integration, system, support or fixture test that has no source"
       rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures" "$app/test/dummy"
+      decoy_coverage "$app" rb
       cp "$app/test/test_helper.rb" "$WORK/helper.keep"
       perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  skip '\/app\/'\n/" "$app/test/test_helper.rb"
       expect_fail leaf "$app" "$lang" test --all

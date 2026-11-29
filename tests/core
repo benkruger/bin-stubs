@@ -939,10 +939,39 @@ test_parts() {
   mkdir -p "$repo/tests/lib" "$repo/starter/tests" "$repo/bin" "$repo/python" "$run"
   cp "$REPO/tests/run" "$REPO/tests/lib.sh" "$repo/tests/"
   printf '%s\n' '#!/usr/bin/env bash' "echo guards >>\"$log\"" >"$repo/starter/tests/run"
-  printf '%s\n' '#!/usr/bin/env bash' "echo core >>\"$log\"" >"$repo/tests/core"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "echo \"\$1\" >>\"$log\"" "touch \"$run/\$1\"" \
-    "[ ! -e \"$run.slow\" ] || sleep 1" "ls \"$run\" | wc -l >>\"$run.counts\"" "rm \"$run/\$1\"" \
-    "[ ! -e \"$run.fail-\$1\" ]" >"$repo/tests/language"
+  cat >"$repo/tests/core" <<EOF
+#!/usr/bin/env bash
+HERE="\$(cd "\$(dirname "\$0")" && pwd)"
+. "\$HERE/lib/corelib.sh"
+echo core >>"$log"
+EOF
+  cat >"$repo/tests/language" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="\$(cd "\$(dirname "\$0")" && pwd)"
+. "\$HERE/lib/langlib.sh"
+  source "\${HERE}/lib/spelled.sh" # spelled out
+echo "\$1" >>"$log"
+touch "$run/\$1"
+[ ! -e "$run.slow" ] || sleep 1
+ls "$run" | wc -l >>"$run.counts"
+rm "$run/\$1"
+[ ! -e "$run.fail-\$1" ]
+EOF
+  for left in corelib langlib other nested spelled; do
+    printf 'one=1\n' >"$repo/tests/lib/$left.sh"
+  done
+  cat >>"$repo/tests/lib/langlib.sh" <<'EOF'
+. "$HERE"/lib/nested.sh
+EOF
+  printf 'one\n' >"$repo/tests/picomatch-ghsa-fc5q-39xc-vjpf.patch"
+  mkdir -p "$repo/checks"
+  cat >"$repo/checks/picomatch-fix" <<'EOF'
+#!/usr/bin/env bash
+echo "delete tests/picomatch-ghsa-fc5q-39xc-vjpf.patch and its entry in tests/run" >&2
+exit 1
+EOF
+  chmod +x "$repo/checks/picomatch-fix"
   chmod +x "$repo/starter/tests/run" "$repo/tests/core" "$repo/tests/language"
   echo "one" >"$repo/bin/tool"
   echo "one" >"$repo/python/notes.md"
@@ -956,6 +985,22 @@ test_parts() {
   : >"$log"
   expect_ok "$repo/tests/run"
   assert_eq "$(sort "$log" | tr '\n' ' ')" "guards " "unchanged run"
+  for left in "other.sh guards " "langlib.sh guards ios javascript python rails rust shell typescript " \
+    "nested.sh guards ios javascript python rails rust shell typescript " \
+    "spelled.sh guards ios javascript python rails rust shell typescript " \
+    "corelib.sh core guards " "../picomatch-ghsa-fc5q-39xc-vjpf.patch guards typescript "; do
+    : >"$log"
+    printf 'two=2\n' >>"$repo/tests/lib/${left%% *}"
+    expect_ok "$repo/tests/run"
+    assert_eq "$(sort "$log" | tr '\n' ' ')" "${left#* }" "an edit to tests/lib/${left%% *}"
+  done
+  for left in "python/fix.md uses picomatch" "python/picomatch-notes.md notes"; do
+    printf '%s\n' "${left#* }" >"$repo/${left%% *}"
+    expect_fail "$repo/tests/run"
+    grep -qF "checks/picomatch-fix names no step for ${left%% *}, which holds the fix" "${LAST_LOG}" ||
+      die "tests/run passed ${left%% *}, which holds the picomatch fix its revisit steps never name"
+    rm "$repo/${left%% *}"
+  done
   : >"$log"
   echo "two" >>"$repo/README.md"
   expect_ok "$repo/tests/run"
@@ -968,6 +1013,22 @@ test_parts() {
   echo "two" >"$repo/starter/notes.md"
   expect_ok "$repo/tests/run"
   assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards " "a starter edit"
+  printf 'one\n' >"$repo/starter/target.md"
+  ln -s target.md "$repo/starter/link.md"
+  expect_ok "$repo/tests/run"
+  : >"$log"
+  rm "$repo/starter/link.md"
+  cp "$repo/starter/target.md" "$repo/starter/link.md"
+  expect_ok "$repo/tests/run"
+  assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards " "a link swapped for a copy of its target"
+  rm "$repo/starter/link.md"
+  ln -s target.md "$repo/starter/link.md"
+  cp "$repo/starter/target.md" "$repo/starter/other.md"
+  expect_ok "$repo/tests/run"
+  : >"$log"
+  ln -sfn other.md "$repo/starter/link.md"
+  expect_ok "$repo/tests/run"
+  assert_eq "$(sort "$log" | tr '\n' ' ')" "core guards " "a link pointed at another file with the same content"
   : >"$log"
   rm "$repo/checks/pin"
   expect_ok "$repo/tests/run"
@@ -1019,7 +1080,7 @@ EOF
   grep -q "tests/run: git could not list the files core reads" "${LAST_LOG}" ||
     die "tests/run passed a part whose inputs git could not list"
   mkdir -p "$WORK/tool-stub/bin"
-  for tool in shfmt rg bin/cargo-llvm-cov llvm-cov; do
+  for tool in shfmt rg bin/cargo-llvm-cov llvm-cov markdownlint-cli2; do
     printf '%s\n' '#!/usr/bin/env bash' "cat \"$run.${tool#bin/}\"" >"$WORK/tool-stub/$tool"
     chmod +x "$WORK/tool-stub/$tool"
     echo "$tool 1" >"$run.${tool#bin/}"
@@ -1034,7 +1095,7 @@ EOF
   : >"$log"
   expect_ok env PATH="$WORK/tool-stub:$PATH" CARGO_HOME="$WORK/tool-stub" "$repo/tests/run"
   assert_eq "$(sort "$log" | tr '\n' ' ')" "guards " "an unchanged toolchain"
-  for tool in shfmt rg cargo-llvm-cov llvm-cov git perl; do
+  for tool in shfmt rg cargo-llvm-cov llvm-cov git perl markdownlint-cli2; do
     echo "$tool 2" >"$run.$tool"
     : >"$log"
     expect_ok env PATH="$WORK/tool-stub:$PATH" CARGO_HOME="$WORK/tool-stub" "$repo/tests/run"

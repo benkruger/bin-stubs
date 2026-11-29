@@ -143,6 +143,13 @@ test_commit() {
   assert_rc 1 "bin/commit with no arguments"
   assert_eq "$(commit_json .step)" "usage" "bin/commit with no arguments"
   assert_eq "$(commit_json .detail)" "usage: bin/commit [--no-push] <branch> <msgfile>" "the usage refusal's detail"
+  local args words
+  for args in "main" "main $msg extra" "main --x" "--x main $msg"; do
+    read -r -a words <<<"$args"
+    commit -- "${words[@]}"
+    assert_rc 1 "bin/commit given $args"
+    assert_eq "$(commit_json .step)" "usage" "bin/commit given $args"
+  done
   commit -- a/b "$msg"
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
@@ -579,6 +586,12 @@ EOF
   chmod +x "$repo/checks/slow"
   commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with no .ci-timeout"
+  commit_case
+  mkdir -p "$repo/checks"
+  printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
+  chmod +x "$repo/checks/slow"
+  commit FLOW_CI_TIMEOUT_MS=0 PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with FLOW_CI_TIMEOUT_MS=0"
   commit_case
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"

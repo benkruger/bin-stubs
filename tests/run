@@ -18,7 +18,7 @@ for arg in "$@"; do
 done
 
 LANGUAGES=(typescript javascript python rails rust ios shell)
-SHARED=(bin tests/lib.sh tests/run tests/picomatch-ghsa-fc5q-39xc-vjpf.patch)
+SHARED=(bin tests/lib.sh tests/run)
 PASSES="$REPO/.flow-states/$(git -C "$REPO" rev-parse --abbrev-ref HEAD)/tests"
 
 llvm_cov_version() {
@@ -37,20 +37,26 @@ tool_versions() {
     printf '%s: %s\n' "$probe" "$("${cmd[@]}" 2>&1 || echo missing)"
   done
   printf 'llvm-cov: %s\n' "$(llvm_cov_version)"
-  printf 'markdownlint-cli2: %s\n' "$(readlink -f "$(command -v markdownlint-cli2)" 2>/dev/null || echo missing)"
+  if command -v markdownlint-cli2 >/dev/null 2>&1; then
+    printf 'markdownlint-cli2: %s\n' "$(markdownlint-cli2 --help 2>&1 | head -n 1 || true)"
+  else
+    printf 'markdownlint-cli2: missing\n'
+  fi
 }
 
 inputs_hash() {
   local path sum list
-  local files=() digest=(shasum -a 256)
+  local files=() links=() digest=(shasum -a 256)
   ! command -v sha256sum >/dev/null 2>&1 || digest=(sha256sum)
   list="$(mktemp "$WORK/inputs.XXXXXX")"
   git -C "$REPO" ls-files -z --cached --others --exclude-standard -- "$@" >"$list" || return 1
   while IFS= read -r -d '' path; do
+    [ ! -L "$REPO/$path" ] || links+=("$path -> $(readlink "$REPO/$path")")
     [ -f "$REPO/$path" ] && files+=("$path")
   done <"$list"
   rm -f "$list"
   sum="$({
+    [ "${#links[@]}" -eq 0 ] || printf 'link %s\n' "${links[@]}"
     printf '%s\n' "${files[@]}"
     git -C "$REPO" hash-object -- "${files[@]}"
     printf '%s\n' "$TOOLS"
@@ -97,14 +103,52 @@ while IFS= read -r -d '' path; do
 done <"$WORK/files"
 stop_spin "✓"
 
+if [ -f "$REPO/checks/picomatch-fix" ]; then
+  say "the picomatch fix's revisit steps name every file that holds it"
+  mkdir -p "$WORK/late"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo 2999-01-01' >"$WORK/late/date"
+  chmod +x "$WORK/late/date"
+  steps="$(PATH="$WORK/late:$PATH" "$REPO/checks/picomatch-fix" 2>&1)" || true
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      checks/*) continue ;;
+    esac
+    [ -f "$REPO/$path" ] || continue
+    if [[ "$path" == *[pP][iI][cC][oO][mM][aA][tT][cC][hH]* ]] || grep -qIi picomatch "$REPO/$path"; then
+      [[ "$steps" == *"$path"* ]] || die "checks/picomatch-fix names no step for $path, which holds the fix"
+    fi
+  done <"$WORK/files"
+  stop_spin "✓"
+fi
+
+sourced() {
+  local file lib seen=" " queue=("$HERE/$1")
+  while [ "${#queue[@]}" -gt 0 ]; do
+    file="${queue[0]}"
+    queue=("${queue[@]:1}")
+    while IFS= read -r lib; do
+      case "$seen" in
+        *" tests/$lib "*) continue ;;
+      esac
+      seen+="tests/$lib "
+      queue+=("$HERE/$lib")
+    done < <(sed -nE 's/^[[:space:]]*(\.|source)[[:space:]]+"?[$][{]?HERE[}]?"?\/(lib\/[^"[:space:]]+)"?([[:space:]].*)?$/\2/p' "$file")
+  done
+  printf '%s' "${seen# }"
+}
+
 run_part() {
+  local patch=""
   case "$1" in
     guards)
       say "repo guards (starter suite on this repo)"
       expect_ok "$REPO/starter/tests/run"
       ;;
-    core) part core "starter tests/lib tests/core .claude checks ${LANGUAGES[*]}" "$HERE/core" ;;
-    *) part "$1" "tests/lib/seeds.sh tests/lib/xcode.sh tests/lib/root.sh tests/language" "$HERE/language" "$1" ;;
+    core) part core "starter $(sourced core)tests/core .claude checks ${LANGUAGES[*]}" "$HERE/core" ;;
+    *)
+      [ "$1" != typescript ] || patch=tests/picomatch-ghsa-fc5q-39xc-vjpf.patch
+      part "$1" "$(sourced language)tests/language $patch" "$HERE/language" "$1"
+      ;;
   esac
 }
 

@@ -8,6 +8,10 @@ if [[ "$(date +%F)" < "$revisit" ]]; then
 fi
 echo "checks/picomatch-fix: revisit date $revisit reached. Pin ($pins): $pin." >&2
 echo "  If a picomatch release fixes GHSA-fc5q-39xc-vjpf, delete" >&2
-echo "  tests/picomatch-ghsa-fc5q-39xc-vjpf.patch, fixed_picomatch and its" >&2
-echo "  override in tests/lib/seeds.sh, and this check. Otherwise set a new date." >&2
+echo "  tests/picomatch-ghsa-fc5q-39xc-vjpf.patch and its entry in tests/run," >&2
+echo "  fixed_picomatch and its override in tests/lib/seeds.sh, test_pins' PICOMATCH_DIR in" >&2
+echo "  tests/lib/configs.sh," >&2
+echo "  PICOMATCH_DIR and the fixed_picomatch call in tests/language, the picomatch" >&2
+echo "  link in tests/lib/root.sh, the patch case in test_parts in tests/core, and this" >&2
+echo "  check. Otherwise set a new date." >&2
 exit 1
