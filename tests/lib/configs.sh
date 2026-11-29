@@ -2,8 +2,11 @@
 
 plant_ok_configs() {
   local cfg="$1"
-  mkdir -p "$cfg/.cargo" "$cfg/table"
-  printf '[package]\nname = "app"\n\n[lints.clippy.pedantic]\nlevel = "deny"\npriority = -1\n' >"$cfg/table/Cargo.toml"
+  mkdir -p "$cfg/.cargo" "$cfg/table" "$cfg/cfgs"
+  printf '[package]\nname = "app"\n\n[lints.clippy.pedantic]\nlevel = "deny"\npriority = -1\n\n[lints.rust.unexpected_cfgs]\nlevel = "warn"\ncheck-cfg = [%s]\n' \
+    "'cfg(coverage_nightly)'" >"$cfg/table/Cargo.toml"
+  printf '[package]\nname = "app"\n\n[lints.rust.unexpected_cfgs]\nlevel = "deny"\npriority = -1\ncheck-cfg = ["cfg(tokio_unstable)"]\n' \
+    >"$cfg/cfgs/Cargo.toml"
   printf '{ "%sschema": "x", "files": { "maxSize": 2000000 }, "formatter": { "indentStyle": "space" }, "assist": { "actions": { "source": { "organizeImports": "on" } } }, "linter": { "enabled": true, "rules": { "preset": "all", "style": "error" } } }\n' "\$" >"$cfg/biome.json"
   printf '%s\n' 'import base from "@eslint/js";' '' 'export default [{ files: ["**/*.ts"], extends: [base], rules: {' \
     '  "no-console": "error", eqeqeq: "error", "@typescript-eslint/no-explicit-any": 2,' '} }];' \
@@ -104,7 +107,11 @@ plant_bad_configs() {
   printf '[build]\nrustflags = ["--cap-lints", "%s"]\n' allow >"$cfg/.cargo/config.toml"
   printf '%s\n' '#[cfg_attr(' '    all(),' '    allow(dead_code)' ')]' 'fn a() {}' '' '# [allow(dead_code)]' 'fn b() {}' '' \
     '#[rustfmt::skip]' 'fn c() {}' '' '#[cfg_attr(test, ignore)]' 'fn d() {}' '' '#[cfg(not(coverage))]' 'fn e() {}' '' \
-    'fn f() -> bool {' '    cfg!(coverage)' '}' >"$cfg/quiet.rs"
+    'fn f() -> bool {' '    cfg!(coverage)' '}' '' '#[cfg(not(coverage_nightly))]' 'fn g() {}' 'fn h() -> bool {' \
+    '    cfg!(coverage_nightly)' '}' '#![cfg_attr(coverage_nightly, feature(coverage_attribute))]' \
+    '#![cfg_attr(all(), allow(dead_code), feature(coverage_attribute))]' \
+    '#![cfg_attr(coverage_nightly, coverage(off), feature(coverage_attribute))]' \
+    '#[arg(long, value_parser = coverage_threshold)]' >"$cfg/quiet.rs"
   printf '[project]\nname = "app"\n\n[tool.mypy]\nignore_missing_imports = true\n' >"$cfg/mypy/pyproject.toml"
   printf '[mypy]\nstrict = False\n' >"$cfg/mypy.ini"
   printf '[mypy]\nignore_errors = True\n' >"$cfg/setup.cfg"
@@ -165,6 +172,10 @@ check_bad_configs() {
     "quiet.rs:13: a Rust attribute or cfg! that" \
     "quiet.rs:16: a Rust attribute or cfg! that" \
     "quiet.rs:20: a Rust attribute or cfg! that" \
+    "quiet.rs:23: a Rust attribute or cfg! that" \
+    "quiet.rs:26: a Rust attribute or cfg! that" \
+    "quiet.rs:29: a Rust attribute or cfg! that" \
+    "quiet.rs:30: a Rust attribute or cfg! that" \
     "mypy/pyproject.toml: mypy settings outside its list" \
     "mypy.ini: mypy takes its settings from [tool.mypy]" \
     "setup.cfg: mypy takes its settings from [tool.mypy]" \
@@ -180,6 +191,8 @@ check_bad_configs() {
     ".simplecov: SimpleCov starts in test/test_helper.rb"; do
     grep -qF "cfg/bad/$msg" "${LAST_LOG}" || die "lint configuration not checked: $msg"
   done
+  grep -qF "cfg/bad/quiet.rs:28:" "${LAST_LOG}" && die "the coverage attribute's feature gate was flagged"
+  grep -qF "cfg/bad/quiet.rs:31:" "${LAST_LOG}" && die "an attribute value named coverage_ was flagged"
   for msg in "configured.md:3" "unchecked.py:1" "hush.rb:1" "hush.rb:2" "hush.rb:3" "hush.rb:4"; do
     grep -qF "$msg: suppression comment" "${LAST_LOG}" || die "a suppression was not caught: $msg"
   done

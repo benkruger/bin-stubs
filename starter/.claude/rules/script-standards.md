@@ -19,11 +19,14 @@ because the gate runs it unattended.
   scripts, with the same contents and the same files they source by a
   literal path or a `# shellcheck source=` line, passed it before under the
   same shellcheck version and the same rc files at the same paths: each
-  `.shellcheckrc` and `shellcheckrc` in the repo and its parent folders,
-  `~/.shellcheckrc` and `shellcheckrc` in `XDG_CONFIG_HOME` or
-  `~/.config`. It marks a pass under `flow-guards/shellcheck` in
-  `XDG_CACHE_HOME` or `~/.cache`. Trigger: any new or edited bash script.
+  `.shellcheckrc` and `shellcheckrc` in the repo, an ignored one only at
+  the root or in a folder above a bash script, and in the repo's
+  parent folders, `~/.shellcheckrc` and `shellcheckrc` in
+  `XDG_CONFIG_HOME` or `~/.config`, and fails each such ignored rc with a
+  directive `no-lint-exceptions.md` does not allow. It marks a pass under
+  `flow-guards/shellcheck` in `XDG_CACHE_HOME` or `~/.cache`. Trigger: any
+  new or edited bash script.
 - A sourced helper (`lib/*.sh`, `_run_quiet`, `tests/lib.sh`) is not an
   entry point, so `tests/guards` skips its executable and
   `set -euo pipefail` checks. Trigger: any new or edited sourced helper.
-<!-- audited: 3b800b58025a -->
+<!-- audited: 994e950fd0fb -->

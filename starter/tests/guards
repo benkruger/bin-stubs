@@ -17,7 +17,7 @@ GENERATED_NAMES=(
 )
 EXEMPT_PATHS=()
 
-BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)'
+BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)|(filterwarning[s]|simplefilte[r]|catch_warning[s])[[:space:]]*\(([^)]*[,[:space:]])?action[[:space:]]*=[[:space:]]*["'"'"'](ignore|always|default|once|module)|#[[:space:]]*(ruff|flake8)[:][[:space:]]*no[q]a|#[[:space:]]*fmt[:][[:space:]]*(off|on|skip)|#[[:space:]]*yapf[:][[:space:]]*(disable|enable)|#[[:space:]]*(ruff[:][[:space:]]*)?isort[:][[:space:]]*(skip_file|skip|off)'
 BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b(?! than\b)|\b(previously|formerly)\b|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )\bin the past\b|removed in PR|\bported (of|from)\b'
 NARRATIVE_HEADING='^##[[:space:]]+(why|rationale|background|history|cross-references?|how to apply)\b'
 
@@ -84,355 +84,46 @@ if [ "${#measured[@]}" -gt 0 ]; then
       2>>"$scan_errors" || scan_ended "file size")
 fi
 
+suppressed=$'\n'
 if [ "${#files[@]}" -gt 0 ]; then
   while IFS= read -r line; do
+    suppressed+="$line"$'\n'
     fail "$line: suppression comment"
   done < <(printf '%s\0' "${files[@]}" | xargs -0 bash -c "$SCAN_EACH" suppression -nIHE "$BANNED_SUPPRESSIONS" -- |
     cut -d: -f1,2)
 fi
 
+python_silencers() { perl "$HERE/lib/python-silencers.pl" "$@"; }
+
+python_files=()
+for path in "${text_files[@]+"${text_files[@]}"}"; do
+  case "${path##*/}" in
+    *.py | *.pyi | *.ipynb) python_files+=("$path") ;;
+    *.[cm][jt]s | *.[jt]s | *.[jt]sx | *.json | *.jsonc | *.rs | *.swift | *.css | *.rb | *.toml | *.yml | *.yaml | *.sh | *.bash | *.md) ;;
+    *)
+      first=""
+      IFS= read -r first <"$path" || true
+      case "$first" in
+        '#!'*python*) python_files+=("$path") ;;
+      esac
+      ;;
+  esac
+done
+if [ "${#python_files[@]}" -gt 0 ]; then
+  silenced="$(python_silencers "${python_files[@]}")" || fail "the Python warnings scan did not finish"
+  while IFS= read -r line; do
+    case "$suppressed" in
+      *$'\n'"$line"$'\n'*) continue ;;
+    esac
+    [ -n "$line" ] || continue
+    fail "$line: suppression comment"
+  done <<<"$silenced"
+fi
+
 RUBY_FILES='(?:\.(?:rb|arb|axlsx|builder|gemfile|gemspec|jb|jbuilder|mspec|opal|pluginspec|podspec|rabl|rake|rbw|ru|ruby|schema|spec|thor)|(?:\A|/)(?:\.irbrc|\.pryrc|\.simplecov|buildfile|Appraisals|Berksfile|Brewfile|Buildfile|Capfile|Dangerfile|Deliverfile|[^/]*Fastfile|Gemfile|Guardfile|Jarfile|Mavenfile|Podfile|Puppetfile|Rakefile|rakefile|Schemafile|Snapfile|Steepfile|Thorfile|Vagrantfile))\z'
 
 comment_lines() {
-  RUBY_FILES="$RUBY_FILES" perl - "$@" <<'PERL'
-use strict;
-use warnings;
-
-my $magic = qr/\A#\s*(?:frozen_string_literal:\s*(?:true|false)|(?:en)?coding:\s*[\w.-]+|warn_indent:\s*(?:true|false)|shareable_constant_value:\s*(?:none|literal|experimental_everything|experimental_copy))\s*\z/;
-my $preceders = '(,=:[!&|?{};+-*%<>~^';
-my $keywords = qr/(?:^|[^\w\$])(?:return|typeof|case|do|else|in|of|void|yield|await)\z/;
-
-sub kind_of {
-  my ($path, $first) = @_;
-  return 'slash' if $path =~ /\.(?:[cm]?[jt]sx?|jsonc?|rs|swift)\z/;
-  return 'css' if $path =~ /\.css\z/;
-  return 'ruby' if $path =~ /$ENV{RUBY_FILES}/;
-  return 'python' if $path =~ /\.pyi?\z/;
-  return 'toml' if $path =~ /\.toml\z/;
-  return 'yaml' if $path =~ /\.ya?ml\z/;
-  return 'line' if $path =~ /(?:\A|\/)(?:\.gitignore|\.gitattributes|\.?shellcheckrc)\z/;
-  return 'shell' if $path =~ /\.(?:sh|bash)\z/;
-  return 'ruby' if $first =~ /\A#!.*\bruby\b/;
-  return 'python' if $first =~ /\A#!.*\bpython/;
-  return 'shell' if $first =~ /\A#!.*\b(?:ba|z)?sh\b/;
-  return '';
-}
-
-sub line_at {
-  my ($text, $index) = @_;
-  return (substr($text, 0, $index) =~ tr/\n//) + 1;
-}
-
-sub skip_quoted {
-  my ($text, $start, $quote) = @_;
-  my $i = $start + 1;
-  while ($i < length $text) {
-    my $c = substr($text, $i, 1);
-    last if $c eq $quote || $c eq "\n";
-    $i += $c eq '\\' ? 2 : 1;
-  }
-  return $i + 1;
-}
-
-sub skip_regex {
-  my ($text, $start) = @_;
-  my ($i, $class) = ($start + 1, 0);
-  while ($i < length $text) {
-    my $c = substr($text, $i, 1);
-    last if $c eq "\n";
-    if ($c eq '\\') {
-      $i += 2;
-      next;
-    }
-    return $i + 1 if $c eq '/' && !$class;
-    $class = 1 if $c eq '[';
-    $class = 0 if $c eq ']';
-    $i++;
-  }
-  return $i;
-}
-
-sub allows_regex {
-  my ($text, $i) = @_;
-  my $from = $i > 64 ? $i - 64 : 0;
-  my $before = substr($text, $from, $i - $from);
-  $before =~ s/\s+\z//;
-  return 1 if $before eq '';
-  return 1 if index($preceders, substr($before, -1)) >= 0;
-  return $before =~ $keywords;
-}
-
-sub slash_lines {
-  my ($text, $block_only, $path) = @_;
-  my @found;
-  my @stack = ('code');
-  my $i = 0;
-  my $n = length $text;
-  my $rust = $path =~ /\.rs\z/;
-  my $swift = $path =~ /\.swift\z/;
-  my $jsx = $path =~ /\.[jt]sx\z/;
-  my $manifest = $path =~ /(?:\A|\/)Package\.swift\z/;
-  if ($text =~ /\A#!/ || ($manifest && $text =~ /\A\/\/ swift-tools-version:/)) {
-    $i = index($text, "\n");
-    $i = $n if $i < 0;
-  }
-  while ($i < $n) {
-    my $c = substr($text, $i, 1);
-    my $d = substr($text, $i + 1, 1);
-    if ($stack[-1] eq 'template') {
-      if ($c eq '\\') {
-        $i += 2;
-      } elsif ($c eq '`') {
-        pop @stack;
-        $i++;
-      } elsif ($c eq '$' && $d eq '{') {
-        push @stack, 'code';
-        $i += 2;
-      } else {
-        $i++;
-      }
-      next;
-    }
-    if ($stack[-1] eq 'swiftstr') {
-      if ($c eq '\\' && $d eq '(') {
-        push @stack, 'interp';
-        $i += 2;
-      } elsif ($c eq '\\') {
-        $i += 2;
-      } else {
-        pop @stack if $c eq '"' || $c eq "\n";
-        $i++;
-      }
-      next;
-    }
-    if ($stack[-1] eq 'interp' && ($c eq '(' || $c eq ')')) {
-      if ($c eq '(') {
-        push @stack, 'interp';
-      } else {
-        pop @stack;
-      }
-      $i++;
-      next;
-    }
-    if ($stack[-1] eq 'jsxtext') {
-      if ($c eq '{') {
-        push @stack, 'code';
-        $i++;
-      } elsif ($c eq '<' && $d eq '/') {
-        push @stack, 'jsxclose';
-        $i += 2;
-      } elsif ($c eq '<') {
-        push @stack, 'jsxopen';
-        $i++;
-      } else {
-        $i++;
-      }
-      next;
-    }
-    if ($stack[-1] eq 'jsxclose') {
-      splice @stack, -2 if $c eq '>';
-      $i++;
-      next;
-    }
-    if ($stack[-1] eq 'jsxopen') {
-      if ($c eq '"' || $c eq "'") {
-        $i = skip_quoted($text, $i, $c);
-      } elsif ($c eq '{') {
-        push @stack, 'code';
-        $i++;
-      } elsif ($c eq '/' && $d eq '>') {
-        pop @stack;
-        $i += 2;
-      } elsif ($c eq '>') {
-        $stack[-1] = 'jsxtext';
-        $i++;
-      } else {
-        $i++;
-      }
-      next;
-    }
-    if ($jsx && $c eq '<' && allows_regex($text, $i)
-      && substr($text, $i, 64) =~ /\A<(?:>|[A-Za-z][\w.:-]*(?:\/?>|\s+(?!extends\b)))/) {
-      push @stack, 'jsxopen';
-      $i++;
-    } elsif ($c eq '/' && $d eq '*') {
-      push @found, line_at($text, $i);
-      my $end = index($text, '*/', $i + 2);
-      $i = $end < 0 ? $n : $end + 2;
-    } elsif (!$block_only && $c eq '/' && $d eq '/') {
-      push @found, line_at($text, $i);
-      my $end = index($text, "\n", $i);
-      $i = $end < 0 ? $n : $end;
-    } elsif (!$block_only && $c eq '/' && allows_regex($text, $i)) {
-      $i = skip_regex($text, $i);
-    } elsif ($rust && $c =~ /[bcr]/ && ($i == 0 || substr($text, $i - 1, 1) !~ /\w/)
-      && substr($text, $i, 260) =~ /\A[bc]?r(#*)"/) {
-      my $close = '"' . $1;
-      my $end = index($text, $close, $i + length $&);
-      $i = $end < 0 ? $n : $end + length $close;
-    } elsif ($swift && $c eq '#' && substr($text, $i, 260) =~ /\A(#+)("(?:"")?)/) {
-      my $close = $2 . $1;
-      my $end = index($text, $close, $i + length $&);
-      $i = $end < 0 ? $n : $end + length $close;
-    } elsif ($rust && $c eq "'") {
-      my $rest = substr($text, $i, 16);
-      $i += $rest =~ /\A'(?:\\(?:u\{[0-9a-fA-F]{1,6}\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/ ? length $& : 1;
-    } elsif ($swift && substr($text, $i, 3) eq '"""') {
-      my $end = index($text, '"""', $i + 3);
-      $i = $end < 0 ? $n : $end + 3;
-    } elsif ($rust && $c eq '"') {
-      my $j = $i + 1;
-      while ($j < $n && substr($text, $j, 1) ne '"') {
-        $j += substr($text, $j, 1) eq '\\' ? 2 : 1;
-      }
-      $i = $j + 1;
-    } elsif ($swift && $c eq '"') {
-      push @stack, 'swiftstr';
-      $i++;
-    } elsif ($c eq "'" || $c eq '"') {
-      $i = skip_quoted($text, $i, $c);
-    } elsif (!$block_only && $c eq '`') {
-      push @stack, 'template';
-      $i++;
-    } elsif (!$block_only && $c eq '{') {
-      push @stack, 'code';
-      $i++;
-    } elsif (!$block_only && $c eq '}' && @stack > 1) {
-      pop @stack;
-      $i++;
-    } else {
-      $i++;
-    }
-  }
-  return @found;
-}
-
-sub hash_comment_at {
-  my ($kind, $line, $i) = @_;
-  return 1 if $i == 0;
-  my $prev = substr($line, $i - 1, 1);
-  return $prev =~ /[\s;|&(]/ if $kind eq 'shell';
-  return $prev =~ /\s/ if $kind eq 'yaml';
-  return 1;
-}
-
-sub hash_lines {
-  my ($text, $kind) = @_;
-  my @found;
-  my ($quote, $heredoc, $block, $leading, $scalar) = ('', '', 0, 1, -1);
-  my (@outer, @depth, @closer);
-  my @lines = split /\n/, $text, -1;
-  for my $k (0 .. $#lines) {
-    my ($line, $no) = ($lines[$k], $k + 1);
-    if ($kind eq 'line') {
-      push @found, $no if $line =~ /\A\s*#/;
-      next;
-    }
-    if ($heredoc ne '') {
-      $heredoc = '' if $line =~ /\A\s*\Q$heredoc\E\s*\z/;
-      next;
-    }
-    if ($scalar >= 0) {
-      my ($indent) = $line =~ /\A( *)/;
-      next if $line =~ /\A\s*\z/ || length($indent) > $scalar;
-      $scalar = -1;
-    }
-    if ($kind eq 'ruby' && ($block || $line =~ /\A=begin/)) {
-      push @found, $no;
-      $block = $line !~ /\A=end/;
-      next;
-    }
-    next if $no == 1 && $line =~ /\A#!/;
-    $leading = 0 if $line !~ /\A\s*(?:#|\z)/;
-    next if $kind eq 'ruby' && $leading && $quote eq '' && $line =~ $magic;
-    next if $kind eq 'shell' && $quote eq '' && $line =~ /\A\s*# shellcheck source=\S+\s*\z/;
-    my ($i, $hit, $opens) = (0, 0, '');
-    while ($i < length $line) {
-      my $c = substr($line, $i, 1);
-      if ($quote ne '') {
-        if ($c eq '\\' && $quote ne "'") {
-          $i += 2;
-          next;
-        }
-        my $opener = substr($line, $i, 2);
-        if (($kind eq 'shell' && $quote eq '"' && $opener eq '$(')
-          || ($kind eq 'ruby' && ($quote eq '"' || $quote eq '`') && $opener eq '#{')) {
-          push @outer, $quote;
-          push @depth, 0;
-          push @closer, $opener eq '$(' ? ')' : '}';
-          $quote = '';
-          $i += 2;
-          next;
-        }
-        $quote = '' if $c eq substr($quote, -1);
-      } elsif ($c eq '\\') {
-        $i += 2;
-        next;
-      } elsif ((($c eq "'" || $c eq '"') && ($kind ne 'yaml' || substr($line, 0, $i) =~ /(?:\A|[:,\[{-])\s*\z/))
-        || ($c eq '`' && ($kind eq 'shell' || $kind eq 'ruby'))) {
-        $quote = $kind eq 'shell' && $c eq "'" && $i > 0 && substr($line, $i - 1, 1) eq '$' ? "\$'" : $c;
-      } elsif (@outer && $c eq ($closer[-1] eq ')' ? '(' : '{')) {
-        $depth[-1]++;
-      } elsif (@outer && $c eq $closer[-1]) {
-        if ($depth[-1]) {
-          $depth[-1]--;
-        } else {
-          pop @depth;
-          pop @closer;
-          $quote = pop @outer;
-        }
-      } elsif ($kind eq 'ruby' && $c eq '/'
-        && substr($line, 0, $i) =~ /(?:\A|[=~(,|&!;{\[]|\b(?:if|unless|when|and|or|not|return))\s*\z/) {
-        my ($j, $class) = ($i + 1, 0);
-        while ($j < length $line) {
-          my $e = substr($line, $j, 1);
-          last if $e eq '/' && !$class;
-          $class = 1 if $e eq '[';
-          $class = 0 if $e eq ']';
-          $j += $e eq '\\' ? 2 : 1;
-        }
-        $i = $j + 1;
-        next;
-      } elsif ($kind eq 'ruby' && $c eq '%' && substr($line, $i) =~ /\A%[rqQwWiIsx]?([^\w\s=])/) {
-        my %pair = ('(' => ')', '[' => ']', '{' => '}', '<' => '>');
-        $quote = $pair{$1} // $1;
-        $i += $+[1];
-        next;
-      } elsif ($c eq '#' && hash_comment_at($kind, $line, $i)) {
-        $hit = 1;
-        last;
-      } elsif ($kind eq 'shell' && ($i == 0 || substr($line, $i - 1, 1) ne '<')
-        && substr($line, $i) =~ /\A<<(?!<)-?\s*\\?(?:(['"])(.+?)\1|([^\s;&|<>()'"\\]+))/) {
-        $opens = defined $2 ? $2 : $3;
-      } elsif ($kind eq 'ruby' && ($i == 0 || substr($line, $i - 1, 1) ne '<')
-        && substr($line, $i) =~ /\A<<(?!<)[-~]?(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/) {
-        $opens = $2;
-      }
-      $i++;
-    }
-    push @found, $no if $hit;
-    $heredoc = $opens if $opens ne '';
-    if ($kind eq 'yaml' && $quote eq '' && $line =~ /(?::|\A\s*-)\s+[|>][-+]?[0-9]?[-+]?\s*(?:#.*)?\z/) {
-      $scalar = length(($line =~ /\A( *)/)[0]);
-    }
-  }
-  return @found;
-}
-
-for my $path (@ARGV) {
-  open my $fh, '<', $path or next;
-  my $text = do { local $/; <$fh> };
-  close $fh;
-  my ($first) = split /\n/, $text, 2;
-  $first = '' unless defined $first;
-  my $kind = kind_of($path, $first);
-  next if $kind eq '';
-  my @lines = $kind eq 'slash' ? slash_lines($text, 0, $path)
-    : $kind eq 'css' ? slash_lines($text, 1, $path)
-    : hash_lines($text, $kind);
-  print "$path:$_\n" for @lines;
-}
-PERL
+  RUBY_FILES="$RUBY_FILES" perl "$HERE/lib/comment-lines.pl" "$@"
 }
 
 code=()
@@ -448,7 +139,10 @@ if [ "${#code[@]}" -gt 0 ]; then
   hits="$(comment_lines "${code[@]}")" || fail "the comment scan did not finish"
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
-    fail "$hit: a comment; only a shebang, a Ruby magic comment, a shellcheck source= line or Swift's tools-version line may stay"
+    case "$hit" in
+      *": could not be read as "*) fail "$hit, so its comments cannot be checked" ;;
+      *) fail "$hit: a comment; only a shebang, a Ruby magic comment, a shellcheck source= line or Swift's tools-version line may stay" ;;
+    esac
   done <<<"$hits"
 fi
 
@@ -562,6 +256,7 @@ cargo_ok() {
       if (full !~ /^(workspace\.)?lints(\.|$)/) next
       if (full ~ /^lints\.workspace$/ && value ~ /true/) next
       if (full ~ /\.priority$/ && value ~ /^[[:space:]]*-?[0-9]+[[:space:]]*$/) next
+      if (full ~ /^(workspace\.)?lints\.[^.]+\.[^.]+\.check-cfg$/) next
       found = 0
       while (match(value, /"[a-z]+"/)) {
         found = 1
@@ -661,7 +356,7 @@ exit 0;
 PERL
 }
 
-RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\bcoverag[e]\b'
+RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
 
 rust_quiet_attrs() {
   ATTRS="$RUST_QUIET_ATTRS" perl - "$@" <<'PERL'
@@ -693,12 +388,26 @@ for my $path (@ARGV) {
       $depth-- if $c eq ']';
       $body .= $c;
     }
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $body =~ $quiet;
+    my $gate = 0;
+    if ($body =~ /\A\s*cfg_attr\s*\(/) {
+      my ($inner, $level, @parts) = (substr($body, $+[0]), 0, '');
+      for my $c (split //, $inner) {
+        $level++ if $c eq '(';
+        last if $c eq ')' && $level-- == 0;
+        if ($c eq ',' && $level == 0) {
+          push @parts, '';
+        } else {
+          $parts[-1] .= $c;
+        }
+      }
+      $gate = @parts == 2 && $parts[1] =~ /\A\s*feature\s*\(\s*[\w\s,]*\)\s*\z/;
+    }
+    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $body =~ $quiet && !$gate;
     pos($text) = $at;
   }
   while ($text =~ /\bcfg!\s*\(([^)]*)/g) {
     my ($start, $args) = ($-[0], $1);
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\b/;
+    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\w*/;
   }
 }
 PERL
@@ -819,19 +528,6 @@ for path in "${files[@]}" ${links[@]+"${links[@]}"}; do
   esac
 done
 
-ignored_rcs=()
-if listing="$(git ls-files -z --others --ignored --exclude-standard -- ':(glob)**/.shellcheckrc' \
-  ':(glob)**/shellcheckrc' 2>>"$scan_errors" | tr '\0' '\n')"; then
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    ignored_rcs+=("$path")
-    shellcheckrc_ok "$path" ||
-      fail "$path: holds a directive other than source-path, external-sources or enable"
-  done <<<"$listing"
-else
-  scan_ended "ignored shellcheckrc"
-fi
-
 if [ "${#rust_files[@]}" -gt 0 ]; then
   hits="$(rust_quiet_attrs "${rust_files[@]}")" || fail "the Rust attribute scan did not finish"
   while IFS= read -r hit; do
@@ -841,105 +537,54 @@ if [ "${#rust_files[@]}" -gt 0 ]; then
 fi
 
 SKIP_JS="\\b(test|it|describe|suite)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)\\b|\\b(t|c|ctx|context)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)[[:space:]]*\\(|\\b(test|describe)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(fixme|fail)\\b|\\b(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\\("
-SKIP_PY='\bmark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail|importorskip)[[:space:]]*\(|@unittest\.(skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest[[:space:]]*\(|\bcollect_ignore(_glob)?\b|\bSkipTest\b|^[[:space:]]*@(skip|skipIf|skipUnless|expectedFailure)\b|\bpytest_ignore_collect\b'
+SKIP_PY='\bmark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail|importorskip)[[:space:]]*\(|@unittest\.(skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest[[:space:]]*\(|\bcollect_ignore(_glob)?\b|\bSkipTest\b|^[[:space:]]*@(skip|skipIf|skipUnless|expectedFailure)\b'
+PYTEST_DESELECT='\bpytest_[a-z_]*collect[a-z_]*\b|\bpytest_(deselected|runtest_protocol|runtest_call|runtestloop|pyfunc_call)\b|\b(config\.option\.[a-z_]+|outcome|exitstatus|testsfailed|__test__)[[:space:]]*=([^=]|$)|\bforce_(result|exception)\b'
 SKIP_RUBY='^[[:space:]]*(skip|skip_until|pending|xit|xdescribe|xcontext|xspecify|xexample|fit|fdescribe|fcontext|fspecify|fexample|focus)([[:space:]]*\(|[[:space:]]+[^-=+*/%&|<>![:space:]]|[[:space:]]*$)|^[[:space:]]*(it|specify|example|scenario|describe|context|feature)\b.*(\b(skip|focus|pending)[[:space:]]*:[[:space:]]*(true\b|["'"'"'])|,[[:space:]]*:(skip|focus|pending)\b)'
 SKIP_RUST='#\[[[:space:]]*ignore[[:space:]]*[]=(]'
-SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|@(Test|Suite)\b.*\.(disabled|enabled)[[:space:]]*\(|\bXCTExpectFailure\b|\bwithKnownIssue\b'
+SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|@(Test|Suite)\b.*\.(disabled|enabled)\b|\bXCTExpectFailure\b|\bwithKnownIssue\b|\bConditionTrait\b|\boverride[[:space:]]+(class[[:space:]]+)?(func[[:space:]]+(invokeTest|perform|record)|var[[:space:]]+defaultTestSuite)\b'
 
 skip_pattern_of() {
   skip_pattern=""
   case "/$1" in
     *.rs) skip_pattern="$SKIP_RUST" ;;
-    */tests/*.py | */test/*.py | */test_*.py | *_test.py | */conftest.py) skip_pattern="$SKIP_PY" ;;
+    *.py) skip_pattern="$SKIP_PY" ;;
     *_test.rb | *_spec.rb) skip_pattern="$SKIP_RUBY" ;;
-    */Tests/*.swift | *Tests.swift) skip_pattern="$SKIP_SWIFT" ;;
+    *Tests/*.swift | *Tests.swift) skip_pattern="$SKIP_SWIFT" ;;
     *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx | *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx) skip_pattern="$SKIP_JS" ;;
     */test-*.[cm]js | */test-*.js | */test-*.jsx) skip_pattern="$SKIP_JS" ;;
     */tests/*.[cm][jt]s | */tests/*.[jt]s | */tests/*.[jt]sx | */__tests__/*.[jt]s | */__tests__/*.[jt]sx) skip_pattern="$SKIP_JS" ;;
   esac
 }
 
-js_test_calls() {
-  perl - "$@" <<'PERL'
-use strict;
-use warnings;
+js_test_calls() { perl "$HERE/lib/js-test-calls.pl" "$@"; }
 
-sub split_args {
-  my ($text, $at) = @_;
-  my ($depth, $quoted, $start, @args) = (1, '', $at);
-  while ($depth > 0 && $at < length $text) {
-    my $c = substr($text, $at++, 1);
-    if ($quoted ne '') {
-      if ($c eq '\\') {
-        $at++;
-      } elsif ($c eq $quoted) {
-        $quoted = '';
+swift_traits() {
+  perl -0777 -ne '
+    while (/@(?:Test|Suite)\s*\(/g) {
+      my ($open, $depth) = (pos, 1);
+      my $i = $open;
+      while ($depth && $i < length) {
+        my $c = substr($_, $i++, 1);
+        $depth++ if $c eq "(";
+        $depth-- if $c eq ")";
       }
-    } elsif ($c eq '"' || $c eq "'" || $c eq '`') {
-      $quoted = $c;
-    } elsif ($c =~ /[\[{(]/) {
-      $depth++;
-    } elsif ($c =~ /[\]})]/) {
-      $depth--;
-    } elsif ($c eq ',' && $depth == 1) {
-      push @args, [$start, $at - 1 - $start];
-      $start = $at;
-    }
-  }
-  push @args, [$start, $at - 1 - $start] if $depth == 0;
-  return @args;
-}
-
-my $call = qr/(?<![\w\$.])(?:(?:t|c|ctx|context)\s*\.\s*)?(?:test|it|describe|suite)(?:\s*\.\s*\w+)*\s*\(/;
-my $flag = qr/["\x27]?(?:skip|only|todo|fails)["\x27]?/;
-my $function = qr/\A\s*(?:async\b|function\b|\([^)]*\)\s*=>|[\w\$]+\s*=>)/;
-for my $path (@ARGV) {
-  open my $fh, '<', $path or die "$path: $!\n";
-  my $text = do { local $/; <$fh> };
-  close $fh;
-  my $line_at = sub { (substr($text, 0, $_[0]) =~ tr/\n//) + 1 };
-  (my $blank = $text) =~ s{(["\x27`])((?:(?!\1)[^\\]|\\.)*)\1}{$1 . ($2 =~ tr/\n/ /cr) . $1}gse;
-  while ($blank =~ /$call/g) {
-    my $resume = pos $blank;
-    my @args = split_args($text, $resume);
-    my @bodies = map { substr($text, $_->[0], $_->[1]) } @args;
-    for my $i (0 .. $#args) {
-      next unless $bodies[$i] =~ /\A\s*\{/;
-      for my $entry (split_args($text, $args[$i][0] + $+[0])) {
-        my ($at, $size) = @$entry;
-        my $body = substr($text, $at, $size);
-        if ($body =~ /\A(\s*)["\x27]?timeout["\x27]?\s*:\s*(.*?)\s*\z/s) {
-          print "limit $path:", $line_at->($at + length $1), "\n" unless $2 =~ /\A[0-9][0-9_]*\z/;
-          next;
-        }
-        next unless $body =~ /\A(\s*)$flag\s*(?::\s*(.*?))?\s*\z/s;
-        next if defined $2 && $2 eq 'false';
-        print "skip $path:", $line_at->($at + length $1), "\n";
+      my $span = substr($_, $open, $i - $open);
+      while ($span =~ /\.(?:disabled|enabled)\b/g) {
+        print "$ARGV:", (substr($_, 0, $open + $-[0]) =~ tr/\n//) + 1, "\n";
       }
-    }
-    if (@args >= 3 && $bodies[2] =~ $function && $bodies[1] =~ /\A(\s*)[\w\$.]+\s*\z/ && $bodies[1] !~ $function) {
-      print "limit $path:", $line_at->($args[1][0] + length $1), "\n";
-    }
-    if (@args >= 3 && $bodies[2] =~ /\A(\s*)\S/) {
-      my $lead = length $1;
-      my $limit = $bodies[2];
-      my $bare = $limit =~ /\A\s*[\w\$.]+\s*\z/ && $bodies[1] !~ $function;
-      unless ($limit =~ $function || $limit =~ /\A\s*\{/ || $bare || $limit =~ /\A\s*[0-9][0-9_]*\s*\z/) {
-        print "limit $path:", $line_at->($args[2][0] + $lead), "\n";
-      }
-    }
-    pos($blank) = $resume;
-  }
-}
-PERL
+    }' "$@"
 }
 
 test_files=()
-js_tests=()
+js_files=()
+swift_tests=()
 for path in "${files[@]}"; do
   skip_pattern_of "$path"
   [ -z "$skip_pattern" ] || test_files+=("$path")
-  [ "$skip_pattern" != "$SKIP_JS" ] || js_tests+=("$path")
+  [ "$skip_pattern" != "$SKIP_SWIFT" ] || swift_tests+=("$path")
+  case "$path" in
+    *.[cm][jt]s | *.[jt]s | *.[jt]sx) js_files+=("$path") ;;
+  esac
 done
 skip_candidates=$'\n'
 if [ "${#test_files[@]}" -gt 0 ]; then
@@ -947,6 +592,8 @@ if [ "${#test_files[@]}" -gt 0 ]; then
     xargs -0 bash -c "$SCAN_EACH" "skip candidate" -lE "($SKIP_JS)|($SKIP_PY)|($SKIP_RUBY)|($SKIP_RUST)|($SKIP_SWIFT)" --)"$'\n'
 fi
 
+skip_hits=$'\n'
+limit_hits=$'\n'
 for path in "${test_files[@]+"${test_files[@]}"}"; do
   case "$skip_candidates" in
     *$'\n'"$path"$'\n'*) ;;
@@ -954,26 +601,49 @@ for path in "${test_files[@]+"${test_files[@]}"}"; do
   esac
   skip_pattern_of "$path"
   while IFS= read -r line; do
+    skip_hits+="$path:$line"$'\n'
     fail "$path:$line: a test that does not run (skipped, focused, todo or expected to fail)"
   done < <(grep_scan skip -nE "$skip_pattern" "$path" | cut -d: -f1)
 done
-if [ "${#js_tests[@]}" -gt 0 ]; then
-  hits="$(js_test_calls "${js_tests[@]}")" || fail "the JS test call scan did not finish"
+if [ "${#js_files[@]}" -gt 0 ]; then
+  hits="$(js_test_calls "${js_files[@]}")" || fail "the JS test call scan did not finish"
   while IFS=' ' read -r kind hit; do
     case "$kind" in
-      skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
-      limit) fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed" ;;
+      skip)
+        case "$skip_hits" in
+          *$'\n'"$hit"$'\n'*) ;;
+          *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
+        esac
+        ;;
+      limit)
+        limit_hits+="$hit"$'\n'
+        fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
+        ;;
+    esac
+  done <<<"$hits"
+fi
+if [ "${#python_files[@]}" -gt 0 ]; then
+  while IFS= read -r line; do
+    fail "$line: a test that does not run (skipped, focused, todo or expected to fail)"
+  done < <(printf '%s\0' "${python_files[@]}" | xargs -0 bash -c "$SCAN_EACH" "pytest hook" -nHE "$PYTEST_DESELECT" -- |
+    cut -d: -f1,2)
+fi
+if [ "${#swift_tests[@]}" -gt 0 ]; then
+  hits="$(swift_traits "${swift_tests[@]}")" || fail "the Swift trait scan did not finish"
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    case "$skip_hits" in
+      *$'\n'"$hit"$'\n'*) ;;
+      *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
     esac
   done <<<"$hits"
 fi
 
 TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout|--timeout)\b|(-o|--override-ini)[[:space:]=]*["'"'"']?timeout[[:space:]]*=|\bPYTEST_TIMEOUT\b|-(default|maximum)-test-execution-time-allowance\b|-test-timeouts-enabled\b'
 TIMEOUT_JS_CONFIG='\b(testTimeout|hookTimeout|teardownTimeout)\b'
-TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|setDefaultTimeout|test(\.describe)?\.slow)[[:space:]]*\('
+TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|test(\.describe)?\.slow)[[:space:]]*\(|(^|[^.[:alnum:]_$])setDefaultTimeout\b'
 TIMEOUT_PW_SET='\b(test|testInfo)\.setTimeout[[:space:]]*\([^)]*'
 TIMEOUT_PW_CONFIG='(^|[^[:alnum:]_])["'"'"']?(timeout|globalTimeout)["'"'"']?[[:space:]]*:'
-TIMEOUT_JS_LIMIT='\btimeout[[:space:]]*:[^,})]*'
-TIMEOUT_PY_LIMIT='@pytest\.mark\.timeout[[:space:]]*\([^)]*'
 TIMEOUT_SWIFT_CODE='\bexecutionTimeAllowance[[:space:]]*='
 TIMEOUT_XCTESTPLAN='"(defaultTestExecutionTimeAllowance|maximumTestExecutionTimeAllowance|testTimeoutsEnabled)"'
 
@@ -1047,22 +717,41 @@ timeout_lines() {
       ;;
     *.xctestplan) matching_lines "$TIMEOUT_XCTESTPLAN" "$1" ;;
   esac
-  skip_pattern_of "$1"
-  case "$skip_pattern" in
-    "$SKIP_JS")
-      matching_lines "$TIMEOUT_JS_CODE" "$1"
+  case "$1" in
+    *.[cm][jt]s | *.[jt]s | *.[jt]sx)
+      matching_lines "$TIMEOUT_JS_CODE|$TIMEOUT_JS_CONFIG" "$1"
       non_number_limits "$TIMEOUT_PW_SET" "$1"
       ;;
-    "$SKIP_PY") non_number_limits "$TIMEOUT_PY_LIMIT" "$1" ;;
+  esac
+  skip_pattern_of "$1"
+  case "$skip_pattern" in
     "$SKIP_SWIFT") matching_lines "$TIMEOUT_SWIFT_CODE" "$1" ;;
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_JS_LIMIT|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_PY_LIMIT|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+
+py_sources=()
+for path in "${python_files[@]+"${python_files[@]}"}"; do
+  case "$path" in
+    *.py) py_sources+=("$path") ;;
+  esac
+done
+if [ "${#py_sources[@]}" -gt 0 ]; then
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    limit_hits+="$hit"$'\n'
+    fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
+  done < <(perl "$HERE/lib/pytest-timeouts.pl" "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "pytest time limit")
+fi
 
 while IFS= read -r path; do
   while IFS= read -r line; do
     [ -n "$line" ] || continue
+    case "$limit_hits" in
+      *$'\n'"$path:$line"$'\n'*) continue ;;
+    esac
+    limit_hits+="$path:$line"$'\n'
     fail "$path:$line: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
   done < <(timeout_lines "$path")
 done < <(printf '%s\0' "${files[@]}" | xargs -0 bash -c "$SCAN_EACH" "time limit" -lE "$TIMEOUT_ANY" --)
@@ -1079,6 +768,10 @@ for path in "${files[@]}"; do
     [ -n "$line" ] || continue
     fail "$path:$line: leaves test files out of pytest's collection"
   done < <(section_key_lines "$path" "$want" "$PYTEST_COLLECTION")
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    fail "$path:$line: sets which warnings pytest raises; bin/test runs it with -W error"
+  done < <(section_key_lines "$path" "$want" "filterwarnings")
 done
 
 TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b|"(skippedTests|selectedTests|skippedTags|selectedTags)"[[:space:]]*:|"enabled"[[:space:]]*:[[:space:]]*false\b'
@@ -1175,7 +868,7 @@ for path in "${files[@]}"; do
 done
 
 INSTALL_OPTIONS='([[:space:]]+-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+'
-INSTALL_COMMANDS="\\b(npm|pnpm|yarn|bun)$INSTALL_OPTIONS(install|i|ci|add|update|upgrade)\\b|\\buv$INSTALL_OPTIONS(sync|add|lock|pip)\\b|\\bbundle$INSTALL_OPTIONS(install|update|add|lock)\\b|\\bcargo$INSTALL_OPTIONS(fetch|update|add|generate-lockfile)\\b|\\bswift$INSTALL_OPTIONS""package$INSTALL_OPTIONS(update|resolve)\\b|\\bxcodebuild\\b.*[[:space:]]-resolvePackageDependencies\\b|(^|[;&|(])[[:space:]]*(exec[[:space:]]+|env([[:space:]]+[^[:space:]]+)*[[:space:]]+)?(bundle|yarn)([[:space:]]+-[^[:space:];&|)]*([[:space:]]+[^-[:space:];&|)][^[:space:];&|)]*)?)*[[:space:]]*(\$|[;&|)])"
+INSTALL_COMMANDS="\\b(npm|pnpm|yarn|bun)$INSTALL_OPTIONS(install|i|ci|add|update|upgrade)\\b|\\buv$INSTALL_OPTIONS(sync|add|lock|pip)\\b|\\bbundle$INSTALL_OPTIONS(install|update|add|lock)\\b|\\bcargo$INSTALL_OPTIONS(fetch|update|add|generate-lockfile)\\b|\\bswift$INSTALL_OPTIONS""package$INSTALL_OPTIONS(update|resolve)\\b|\\bxcodebuild\\b.*[[:space:]]-resolvePackageDependencies\\b|(^|[;&|({!)]|(^|[^[:alnum:]_\$])(then|else|elif|do|if|while|until)[[:space:]])[[:space:]]*((exec|command|nohup|nice|time|timeout|env)([[:space:]]+(-[^[:space:]]*|[0-9][^[:space:]]*|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*))*[[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(bundle|yarn)([[:space:]]+-[^[:space:];&|)<>]*([[:space:]]+[^-[:space:];&|)<>][^[:space:];&|)<>]*)?)*([[:space:]]*[0-9]*[<>]+&?[[:space:]]*[^[:space:];&|)<>]*)*[[:space:]]*(\$|[;&|)])"
 UV_RUN="\\buv$INSTALL_OPTIONS""run\\b"
 
 leaf_scripts=()
@@ -1327,6 +1020,32 @@ while IFS= read -r path; do
 done < <(printf '%s\n' "${files[@]}" |
   perl -nle 'if (/\.(?:sh|bash)\z/) { print; next } open(my $f, "<", $_) or next; my $l = <$f>; print if defined $l && $l =~ /^#!.*\bbash\b/' \
     2>>"$scan_errors" || scan_ended "bash script")
+
+ignored_rcs=()
+if listing="$(git ls-files -z --others --ignored --exclude-standard -- ':(glob)**/.shellcheckrc' \
+  ':(glob)**/shellcheckrc' 2>>"$scan_errors" | tr '\0' '\n')"; then
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    dir="${path%/*}"
+    if [ "$dir" != "$path" ]; then
+      governs=0
+      for file in "${scripts[@]+"${scripts[@]}"}"; do
+        case "$file" in
+          "$dir"/*)
+            governs=1
+            break
+            ;;
+        esac
+      done
+      [ "$governs" -eq 1 ] || continue
+    fi
+    ignored_rcs+=("$path")
+    shellcheckrc_ok "$path" ||
+      fail "$path: holds a directive other than source-path, external-sources or enable"
+  done <<<"$listing"
+else
+  scan_ended "ignored shellcheckrc"
+fi
 
 SHELLCHECK_PASSES="${XDG_CACHE_HOME:-$HOME/.cache}/flow-guards/shellcheck"
 
@@ -1536,12 +1255,27 @@ for path in "${files[@]}" ${links[@]+"${links[@]}"}; do
     */.claude/rules/*.md) rules+=("$path") ;;
   esac
 done
+for path in ${links[@]+"${links[@]}"}; do
+  [ -d "$path" ] || continue
+  while IFS= read -r -d '' rule; do
+    rules+=("$rule")
+  done < <({ find -L "$path" -path '*/.claude/rules/*' -name '*.md' -type f -print0 2>>"$scan_errors" ||
+    scan_ended "rule list"; } | sort -z)
+done
+rule_homes=()
+for path in "${files[@]}"; do
+  case "$path" in
+    .claude/rules/*.md | */.claude/rules/*.md) rule_homes+=("$path") ;;
+  esac
+done
 
 if [ "${#rules[@]}" -gt 0 ]; then
-  outside="$(perl -MCwd=abs_path -e '
+  outside="$(printf '%s\0' ${rule_homes[@]+"${rule_homes[@]}"} | perl -MCwd=abs_path -e '
+    my %home;
+    { local $/ = "\0"; while (my $path = <STDIN>) { chomp $path; my $real = abs_path($path); $home{$real} = 1 if defined $real; } }
     for my $path (@ARGV) {
       my $real = abs_path($path);
-      print "$path\n" unless defined $real && $real =~ m{/\.claude/rules/};
+      print "$path\n" unless defined $real && $home{$real};
     }' "${rules[@]}" 2>>"$scan_errors")" || scan_ended "rule link"
   if [ -n "$outside" ]; then
     kept=()

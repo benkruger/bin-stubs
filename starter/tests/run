@@ -19,5 +19,63 @@ if ! grep -qF -- "$handoff" "$HERE/guards"; then
   echo "tests/run: tests/guards does not hold every file to MAX_AUTHORED_BYTES" >&2
   exit 1
 fi
+rule_handoff="$(
+  cat <<'EOF'
+  RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
+    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" \
+EOF
+)"
+while IFS= read -r line; do
+  if ! grep -qxF -- "$line" "$HERE/guards"; then
+    echo "tests/run: tests/guards does not hand every rule and CLAUDE.md cap to its scan" >&2
+    exit 1
+  fi
+done <<<"$rule_handoff"
+for cap in MAX_RULE_LINES=40 MAX_RULE_CHARS=8000 MAX_RULE_LINE_CHARS=80 MAX_CLAUDE_LINES=400 MAX_CLAUDE_CHARS=12000 MAX_AUTHORED_BYTES=65536; do
+  uses="$(NAME="${cap%%=*}" perl -0777 -ne 'my $n = () = /(?<![A-Za-z0-9_])\Q$ENV{NAME}\E(?![A-Za-z0-9_])/g; print $n' "$HERE/guards")"
+  if [ "$uses" != 2 ]; then
+    echo "tests/run: tests/guards does not pin $cap in its one assignment" >&2
+    exit 1
+  fi
+done
+
+probe="$(mktemp -d "${TMPDIR:-/tmp}/guards-caps.XXXXXX")"
+trap 'rm -rf "$probe"' EXIT
+mkdir -p "$probe/tests" "$probe/.claude/rules"
+cp "$HERE/guards" "$probe/tests/guards"
+cp -R "$HERE/lib" "$probe/tests/lib"
+git -C "$probe" init -q
+printf '/tests/\n' >"$probe/.gitignore"
+head -c 65537 /dev/zero | tr '\0' 'a' >"$probe/big.txt"
+{
+  printf '# Long\n\n'
+  for _ in $(seq 1 39); do printf 'a\n'; done
+} >"$probe/.claude/rules/long.md"
+{
+  printf '# Wide\n\n'
+  head -c 8000 /dev/zero | tr '\0' 'a'
+  printf '\n'
+} >"$probe/.claude/rules/wide.md"
+{
+  printf '# Line\n\n'
+  head -c 81 /dev/zero | tr '\0' 'a'
+  printf '\n'
+} >"$probe/.claude/rules/line.md"
+{
+  printf '# Project\n\n'
+  for _ in $(seq 1 399); do printf '%s\n' 'Each line here is thirty-one ch'; done
+} >"$probe/CLAUDE.md"
+found="$(cd "$probe" && ./tests/guards 2>&1)" || true
+for finding in "big.txt: 65537 bytes, over the 65536-byte cap" ".claude/rules/long.md: 41 lines (cap 40)" \
+  ".claude/rules/wide.md: 8009 characters (cap 8000)" ".claude/rules/line.md:3: 81 characters (cap 80)" \
+  "CLAUDE.md: 401 lines (cap 400)" "CLAUDE.md: 12779 characters (cap 12000)"; do
+  case "$found" in
+    *"guards: $finding"*) ;;
+    *)
+      echo "tests/run: tests/guards does not fail $finding" >&2
+      exit 1
+      ;;
+  esac
+done
 
 exec "$HERE/guards"
