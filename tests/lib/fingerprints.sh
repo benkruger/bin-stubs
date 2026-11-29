@@ -101,3 +101,37 @@ EOF
       die "an iOS app's hash missed a change to $lang, which it reads from outside its folder"
   done
 }
+
+tool_inputs_hashed() {
+  local repo="$1" stubs="$WORK/tool-stubs" before rc
+  mkdir -p "$stubs" "$repo/rs"
+  sed 's#/\.\./lib/#/lib/#' "$repo/bin/_typescript/hashprobe" >"$repo/bin/hashprobe"
+  chmod +x "$repo/bin/hashprobe"
+  printf '.shellcheckrc\n' >>"$repo/.gitignore"
+  printf 'enable=all\n' >"$repo/.shellcheckrc"
+  for rc in "$repo/.shellcheckrc" "$(dirname "$repo")/.shellcheckrc"; do
+    before="$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)"
+    printf 'disable=SC2034\n' >>"$rc"
+    [ "$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)" != "$before" ] ||
+      die "the suite's hash missed a change to $rc, which the guards' shellcheck reads"
+  done
+  rm "$(dirname "$repo")/.shellcheckrc"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "ShellCheck version: 1.0"' >"$stubs/shellcheck"
+  chmod +x "$stubs/shellcheck"
+  before="$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)"
+  mv "$stubs/shellcheck" "$stubs/shellcheck.old"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "ShellCheck version: 2.0"' >"$stubs/shellcheck"
+  chmod +x "$stubs/shellcheck"
+  [ "$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)" != "$before" ] ||
+    die "the suite's hash missed a newly installed shellcheck"
+  printf '[toolchain]\nchannel = "stable"\n' >"$repo/rs/rust-toolchain.toml"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "rustc 1.99.0 (abc 2099-01-01)"' >"$stubs/rustc"
+  chmod +x "$stubs/rustc"
+  [ "$(PATH="$stubs:$PATH" bash -c '. "$1" && toolchain_check "$2" && printf "%s\n" "${TOOLCHAIN_VERSION:-}"' _ \
+    "$repo/bin/_rust/lib/toolchain.sh" "$repo/rs")" = "rustc 1.99.0 (abc 2099-01-01)" ] ||
+    die "Rust's toolchain_check kept no version for a named channel"
+  before="$(cd "$repo/rs" && TOOLCHAIN_VERSION=one ../bin/_rust/hashprobe)"
+  [ "$(cd "$repo/rs" && TOOLCHAIN_VERSION=two ../bin/_rust/hashprobe)" != "$before" ] ||
+    die "a Rust app's hash missed the active toolchain's version"
+  rm -r "$repo/rs" "$repo/.shellcheckrc" "$repo/bin/hashprobe"
+}

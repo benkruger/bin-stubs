@@ -16,12 +16,18 @@ toolchain_check() {
   fi
   case "$channel" in
     [0-9]*) ;;
-    *) return 0 ;;
+    *)
+      if active="$(cd "$root" && rustc --version 2>/dev/null)"; then
+        export TOOLCHAIN_VERSION="$active"
+      fi
+      return 0
+      ;;
   esac
   if ! active="$(cd "$root" && rustc --version 2>/dev/null)"; then
     echo "toolchain: rustc is not installed; rust-toolchain.toml pins $channel" >&2
     return 1
   fi
+  export TOOLCHAIN_VERSION="$active"
   active="$(echo "$active" | cut -d' ' -f2)"
   case "$active" in
     "$channel" | "$channel".*) ;;

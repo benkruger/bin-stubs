@@ -12,6 +12,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/dispatch.sh"
 # shellcheck source=lib/fingerprints.sh
 . "$HERE/lib/fingerprints.sh"
+# shellcheck source=lib/root.sh
+. "$HERE/lib/root.sh"
 # shellcheck source=lib/guards.sh
 . "$HERE/lib/guards.sh"
 # shellcheck source=lib/commit.sh

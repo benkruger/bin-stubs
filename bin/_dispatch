@@ -138,39 +138,6 @@ for t in "${targets[@]+"${targets[@]}"}"; do
   arg_langs+=" $(app_language "$REPO_ROOT/$t")"
 done
 
-VALUE_MARK=$'\x1f'
-picks=()
-leaf_args=()
-value=0
-OPENS_DASH=0
-for arg in "${rest[@]+"${rest[@]}"}"; do
-  if [ "$value" -eq 1 ]; then
-    value=0
-    if is_value "$arg"; then
-      leaf_args+=("$VALUE_MARK$arg")
-      continue
-    fi
-  fi
-  if is_selector "$arg"; then
-    picks+=("${arg#--}")
-  elif [[ "$arg" == -* ]]; then
-    leaf_args+=("$arg")
-    if opens_value "$arg" "$arg_langs"; then
-      value=1
-    fi
-  else
-    leaf_args+=("$(repo_path "$arg")")
-  fi
-done
-
-picked() {
-  local want="$1" p
-  for p in "${picks[@]+"${picks[@]}"}"; do
-    [ "$p" = "$want" ] && return 0
-  done
-  return 1
-}
-
 owner_of() {
   local path="$1" t best=""
   for t in "${targets[@]+"${targets[@]}"}"; do
@@ -180,6 +147,68 @@ owner_of() {
   done
   [ -n "$best" ] || return 1
   printf '%s\n' "$best"
+}
+
+owner_refuses_value() {
+  local option="$1" path t lang
+  path="$(repo_path "$2")"
+  [[ "$path" == */* ]] || return 1
+  [ -e "$REPO_ROOT/$(selected_path "$path")" ] || return 1
+  if t="$(owner_of "$path")"; then
+    lang="$(app_language "$REPO_ROOT/$t")"
+  elif [ "$has_root_app" -eq 1 ]; then
+    lang="$(app_language "$REPO_ROOT")"
+  else
+    return 1
+  fi
+  ! value_follows "$option" "$lang"
+}
+
+VALUE_MARK=$'\x1f'
+picks=()
+leaf_args=()
+value=0
+option=""
+OPENS_DASH=0
+for arg in "${rest[@]+"${rest[@]}"}"; do
+  if [ "$value" -eq 1 ]; then
+    value=0
+    if is_value "$arg" && ! owner_refuses_value "$option" "$arg"; then
+      leaf_args+=("$VALUE_MARK$arg")
+      continue
+    fi
+  fi
+  if is_selector "$arg"; then
+    picks+=("${arg#--}")
+  elif [[ "$arg" == -* ]]; then
+    leaf_args+=("$arg")
+    option="$arg"
+    if opens_value "$arg" "$arg_langs"; then
+      value=1
+    fi
+  else
+    leaf_args+=("$(repo_path "$arg")")
+  fi
+done
+
+if [[ " format lint build " == *" $PHASE "* ]]; then
+  for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
+    case "$a" in
+      -* | "$VALUE_MARK"* | .) continue ;;
+    esac
+    if [ ! -e "$REPO_ROOT/$(selected_path "$a")" ] && [ ! -L "$REPO_ROOT/$(selected_path "$a")" ]; then
+      echo "bin/$PHASE: no such file or folder: $a" >&2
+      exit 1
+    fi
+  done
+fi
+
+picked() {
+  local want="$1" p
+  for p in "${picks[@]+"${picks[@]}"}"; do
+    [ "$p" = "$want" ] && return 0
+  done
+  return 1
 }
 
 already_selected() {
@@ -340,7 +369,8 @@ elif [ "$PHASE" != changed ] && named_paths; then
       pins_only=1
     fi
   fi
-elif [ "$force" -eq 1 ] || [ "$PHASE" = ci ]; then
+elif [ "$force" -eq 1 ] || [ "$PHASE" = ci ] ||
+  [[ " format lint build test " == *" $PHASE "* && " ${leaf_args[*]-} " == *" --all "* ]]; then
   select_all=1
 else
   changed=()

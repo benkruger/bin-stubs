@@ -119,3 +119,107 @@ root_section() {
   grep -q "web/lint" "${LAST_LOG}" && die "a root $lang app's lint checked a sibling app's file"
   return 0
 }
+
+test_root_js() {
+  say "a root JavaScript app's build leaves its sibling apps out"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$HERE/../bin" "$repo/bin"
+  node --version | sed 's/^v//' >"$repo/.nvmrc"
+  printf '{ "name": "root", "private": true, "type": "module" }\n' >"$repo/package.json"
+  (cd "$repo" && npm pkg set "packageManager=npm@$(npm --version)")
+  stub_npm_install "$repo"
+  mkdir -p "$repo/src" "$repo/web"
+  printf 'export const ok = 1;\n' >"$repo/src/ok.js"
+  printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
+  printf 'export const broken = (;\n' >"$repo/web/broken.js"
+  expect_ok "$repo/bin/_javascript/build" --all
+  printf 'export const broken = (;\n' >"$repo/src/broken.js"
+  expect_fail "$repo/bin/_javascript/build" --all
+  grep -q "src/broken.js:1" "${LAST_LOG}" || die "the root app's build skipped its own file"
+  grep -q "web/broken.js" "${LAST_LOG}" && die "the root app's build checked a sibling app's file"
+  return 0
+}
+
+test_root_changed() {
+  say "a root Rust or iOS app's changed leaves its sibling apps out"
+  local repo lang
+  for lang in rust ios; do
+    repo="$(new_repo)"
+    keep "$repo"
+    copy_dir "$HERE/../bin" "$repo/bin"
+    mkdir -p "$repo/src" "$repo/web"
+    if [ "$lang" = rust ]; then
+      printf '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n' >"$repo/Cargo.toml"
+      printf 'pub fn one() -> i32 {\n    1\n}\n' >"$repo/src/lib.rs"
+    else
+      printf '// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: "Root")\n' \
+        >"$repo/Package.swift"
+    fi
+    printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
+    printf 'export const web = 1;\n' >"$repo/web/web.js"
+    run_log "$repo/bin/_$lang/changed" --files
+    grep -q "^web/" "${LAST_LOG}" && die "a root $lang app's changed listed a sibling app's file"
+    grep -qxE "src/lib.rs|Package.swift" "${LAST_LOG}" || die "a root $lang app's changed left out its own file"
+  done
+  return 0
+}
+
+test_root_shell() {
+  say "a root shell app's scripts leave its sibling apps out"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$HERE/../bin" "$repo/bin"
+  mkdir -p "$repo/test" "$repo/web"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo ok' >"$repo/test/run"
+  chmod +x "$repo/test/run"
+  printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
+  printf '%s\n' '#!/usr/bin/env bash' "echo \$1" 'if true;then' 'echo   x' 'fi' >"$repo/web/loose.sh"
+  cp "$repo/web/loose.sh" "$WORK/root-shell-loose.sh"
+  run_log "$repo/bin/_shell/changed" --files
+  assert_rc 0 "the root shell app's changed --files"
+  grep -qx "test/run" "${LAST_LOG}" || die "the root shell app's changed left out its own file"
+  grep -q "web/" "${LAST_LOG}" && die "the root shell app's changed listed a sibling app's file"
+  expect_ok "$repo/bin/_shell/lint" --all
+  expect_ok "$repo/bin/_shell/format" --check --all
+  expect_ok "$repo/bin/_shell/format" --all
+  cmp -s "$repo/web/loose.sh" "$WORK/root-shell-loose.sh" || die "the root shell app's format rewrote a sibling app's file"
+  printf '%s\n' '#!/usr/bin/env bash' "echo \$1" >"$repo/loose.sh"
+  expect_fail "$repo/bin/_shell/lint" --all
+  grep -q "In loose.sh line 2" "${LAST_LOG}" || die "the root shell app's lint skipped its own file"
+  grep -q "web/loose.sh" "${LAST_LOG}" && die "the root shell app's lint checked a sibling app's file"
+  rm "$repo/loose.sh"
+  printf '%s\n' 'if then' >"$repo/web/broken.sh"
+  expect_ok "$repo/bin/_shell/build"
+  printf '%s\n' 'if then' >"$repo/broken.sh"
+  expect_fail "$repo/bin/_shell/build"
+  grep -q "^broken.sh: line 1" "${LAST_LOG}" || die "the root shell app's build skipped its own file"
+  grep -q "web/broken.sh" "${LAST_LOG}" && die "the root shell app's build checked a sibling app's file"
+  rm "$repo/broken.sh" "$repo/web/broken.sh"
+  mkdir -p "$repo/tools" "$repo/sh/test"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/sh/test/run"
+  chmod +x "$repo/sh/test/run"
+  printf '%s\n' 'if true;then' 'echo   x' 'fi' >"$repo/tools/x.sh"
+  cp "$repo/tools/x.sh" "$repo/sh/x.sh"
+  for path in tools sh; do
+    expect_fail "$repo/bin/format" --check "$path"
+    assert_eq "$(grep -c '^+++ ' "${LAST_LOG}")" 1 "the diffs bin/format --check $path printed"
+    assert_eq "$(row_of suite "$(summary)")" "SKIP" "the repo suite given a shell app's folder with no Markdown"
+  done
+  for path in tools sh; do
+    printf '#Heading\n' >"$repo/$path/README.md"
+    expect_fail "$repo/bin/format" --check "$path"
+    assert_eq "$(grep -c '^+++ ' "${LAST_LOG}")" 1 "the diffs bin/format --check $path printed beside Markdown"
+    assert_eq "$(row_of suite "$(summary)")" "PASS" "the repo suite given a shell app's folder with Markdown"
+  done
+  expect_ok "$repo/bin/format" sh tools
+  for path in tools sh; do
+    grep -qx "# Heading" "$repo/$path/README.md" || die "bin/format $path left its Markdown unformatted"
+    grep -qx "if true; then" "$repo/$path/x.sh" || die "bin/format $path left its script unformatted"
+  done
+  printf '%s\n' '#!/bin/bash-static' 'if true;then' 'echo   x' 'fi' >"$repo/sh/odd"
+  expect_fail "$repo/bin/format" --check sh
+  assert_eq "$(grep -c '^+++ ' "${LAST_LOG}")" 1 "the diffs bin/format --check printed for a script whose shebang names bash-static"
+}

@@ -26,7 +26,7 @@ GATE_PRINT=""
 
 ANCESTOR_NAMES=()
 case "${GATE_DRIVER##*/}" in
-  _shell) ANCESTOR_NAMES=(.shellcheckrc shellcheckrc) ;;
+  _shell | bin) ANCESTOR_NAMES=(.shellcheckrc shellcheckrc) ;;
   _ios) ANCESTOR_NAMES=(.swift-format) ;;
   _rust) ANCESTOR_NAMES=(rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml .cargo/config.toml .cargo/config) ;;
   _typescript)
@@ -50,7 +50,7 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
 MAC_CONFIG="${HOME:-}/Library/Application Support"
 HOME_CONFIGS=()
 case "${GATE_DRIVER##*/}" in
-  _shell) HOME_CONFIGS=("${HOME:-}/.shellcheckrc" "$CONFIG_HOME/shellcheckrc") ;;
+  _shell | bin) HOME_CONFIGS=("${HOME:-}/.shellcheckrc" "$CONFIG_HOME/shellcheckrc") ;;
   _rust)
     HOME_CONFIGS=("${HOME:-}/rustfmt.toml" "${HOME:-}/.rustfmt.toml" "$CONFIG_HOME/rustfmt/rustfmt.toml"
       "$CONFIG_HOME/rustfmt/.rustfmt.toml" "$MAC_CONFIG/rustfmt/rustfmt.toml" "$MAC_CONFIG/rustfmt/.rustfmt.toml"
@@ -71,6 +71,38 @@ home_configs() {
     sum="$(git hash-object --no-filters -- "$path")" || return 1
     printf 'home %s %s\n' "$path" "$sum"
   done
+}
+
+tool_inputs() {
+  local tool listing path real package
+  case "${GATE_DRIVER##*/}" in
+    _shell) set -- shellcheck shfmt ;;
+    bin) set -- shellcheck shfmt markdownlint-cli2 ;;
+    *) set -- ;;
+  esac
+  [ -z "${TOOLCHAIN_VERSION:-}" ] || printf 'toolchain %s\n' "$TOOLCHAIN_VERSION"
+  [ "$#" -gt 0 ] || return 0
+  for tool in "$@"; do
+    path="$(command -v "$tool")" || continue
+    real="$(perl -MCwd=abs_path -e 'print abs_path($ARGV[0]) // $ARGV[0]' "$path")"
+    case "$real" in
+      */markdownlint-cli2/*) package="${real%/markdownlint-cli2/*}/markdownlint-cli2/package.json" ;;
+      *) package="" ;;
+    esac
+    if [ -n "$package" ] && [ -f "$package" ]; then
+      printf 'tool %s %s\n' "$tool" "$(git hash-object --no-filters -- "$package")"
+    elif [ "$tool" = markdownlint-cli2 ]; then
+      printf 'tool %s %s\n' "$tool" "$("$path" --help 2>&1 | sed -n 1p)"
+    else
+      printf 'tool %s %s\n' "$tool" "$("$path" --version 2>&1 | tr '\n' ' ')"
+    fi
+  done
+  listing="$(git ls-files -z --others --ignored --exclude-standard --directory -- ':(glob)**/.shellcheckrc' \
+    ':(glob)**/shellcheckrc' | tr '\0' '\n')" || return 1
+  while IFS= read -r path; do
+    [ -f "$path" ] || continue
+    printf 'ignored %s %s\n' "$path" "$(git hash-object --no-filters -- "$path")" || return 1
+  done <<<"$listing"
 }
 
 nested_configs() {
@@ -156,7 +188,7 @@ content_tree() {
 }
 
 root_app_fingerprint() {
-  local d excludes=()
+  local d path excludes=()
   for d in ./*/; do
     [ -d "$d" ] || continue
     if is_app_dir "$d"; then
@@ -164,7 +196,10 @@ root_app_fingerprint() {
       excludes+=("${d#./}")
     fi
   done
-  content_tree "${excludes[@]+"${excludes[@]}"}" CLAUDE.md README.md .claude checks
+  while IFS= read -r -d '' path; do
+    excludes+=("$path")
+  done < <(git ls-files -z --cached --others --exclude-standard -- ':(glob).claude/**/*.md' ':(glob)checks/**/*.md')
+  content_tree "${excludes[@]+"${excludes[@]}"}" CLAUDE.md README.md
 }
 
 extends_chain() {
@@ -459,6 +494,7 @@ tree_fingerprint() {
   fi
   ancestor_configs || return
   home_configs || return
+  tool_inputs || return
   config_chains || return
   outside_inputs
 }
