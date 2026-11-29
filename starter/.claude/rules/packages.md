@@ -25,12 +25,14 @@ match it or its lockfile.
   `--offline`. Trigger: any change to a gate script or helper.
 - Every other gate script of a language whose
   `bin/_<language>/lib/toolchain.sh` defines `packages_check` runs it
-  before it runs a tool, and it fails with "run bin/dependencies" when the
+  before any tool but `toolchain_check`, which a script runs first only
+  when `CI` is unset, and it fails with "run bin/dependencies" when the
   packages are missing or do not match the manifest or lockfile;
-  `bin/ci --clean`, `bin/changed --files` and a `bin/ci` whose sentinel
-  holds the tree's hash run no tool and skip it. `tests/guards` fails a `ci`,
+  `bin/ci --clean` and `bin/changed --files` run no tool and skip it, and
+  a `bin/ci` whose sentinel holds the tree's hash runs at most
+  `toolchain_check` and skips it. `tests/guards` fails a `ci`,
   `changed`, `format`, `lint`, `build`, `test`, `open` or `qa` script
   directly under that `bin/_<language>/` folder that never names
   `packages_check`. Trigger: any change to how a gate script gets its
   packages.
-<!-- audited: a07e089b5736 -->
+<!-- audited: 8db570818a43 -->

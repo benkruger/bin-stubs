@@ -883,6 +883,12 @@ changed_checks() {
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang changed did not lint a changed file"
   expect_fail leaf "$app" "$lang" lint "$(dirname "$lint_plant")"
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang lint given a folder did not lint the file in it"
+  if [ "$lang" = shell ]; then
+    export SHELLCHECK_OPTS="-e SC2086"
+    expect_fail leaf "$app" "$lang" lint "$(dirname "$lint_plant")"
+    unset SHELLCHECK_OPTS
+    grep -qF "$lint_find" "${LAST_LOG}" || die "$lang lint let SHELLCHECK_OPTS silence a finding"
+  fi
   run_log leaf "$app" "$lang" lint --al
   assert_rc 2 "$lang lint given an unknown flag"
   grep -qxF "bin/lint: unknown argument: --al" "${LAST_LOG}" || die "$lang lint took an unknown flag as a path"
@@ -1197,6 +1203,38 @@ source_rules() {
   esac
 }
 
+module_tree() {
+  local app="$1" lang="$2"
+  case "$lang" in
+    rust)
+      cp "$app/src/lib.rs" "$WORK/lib.keep"
+      mkdir -p "$app/src/nest" "$app/src/bin" "$app/tests"
+      printf '%s\n' '' 'mod nest;' '#[path = "far/away.rs"]' 'mod away;' 'mod inner {' '    mod leaf;' '}' \
+        'pub const NOTE: &str = "mod fake;";' >>"$app/src/lib.rs"
+      printf 'mod deep;\n' >"$app/src/nest.rs"
+      : >"$app/src/nest/deep.rs"
+      mkdir -p "$app/src/far" "$app/src/inner"
+      printf 'mod sib;\n' >"$app/src/far/away.rs"
+      : >"$app/src/far/sib.rs"
+      : >"$app/src/inner/leaf.rs"
+      printf 'fn main() {}\n' >"$app/src/bin/tool.rs"
+      : >"$app/tests/smoke.rs"
+      : >"$app/src/orphan.rs"
+      : >"$app/src/fake.rs"
+      expect_fail leaf "$app" "$lang" build
+      for file in orphan fake; do
+        grep -qxF "bin/build: src/$file.rs is in no crate's module tree, so nothing formats, lints, builds or measures it" \
+          "${LAST_LOG}" || die "$lang build passed src/$file.rs, which no crate reaches"
+      done
+      grep -qE "bin/build: (src/(nest|far|bin|inner)|tests/)" "${LAST_LOG}" && die "$lang build failed a source a crate reaches"
+      rm "$app/src/orphan.rs" "$app/src/fake.rs"
+      expect_ok leaf "$app" "$lang" build
+      mv "$WORK/lib.keep" "$app/src/lib.rs"
+      rm -r "$app/src/nest" "$app/src/nest.rs" "$app/src/far" "$app/src/inner" "$app/src/bin" "$app/tests/smoke.rs"
+      ;;
+  esac
+}
+
 coverage_gap() {
   local app="$1" lang="$2" file body report
   case "$lang" in
@@ -1236,12 +1274,19 @@ coverage_gap() {
     shell) return 0 ;;
     *) die "$lang has no coverage gap plant" ;;
   esac
+  [ "$lang" != ios ] || printf 'raise SystemExit("a json.py in the app ran in bin/test")\n' >"$app/json.py"
   expect_ok leaf "$app" "$lang" test --all
+  rm -f "$app/json.py"
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
     die "$lang bin/test --all did not report holding its one source to the coverage bar"
   expect_ok leaf "$app" "$lang" test "$file"
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
     die "$lang bin/test on its source did not report holding it to the coverage bar"
+  if [ "$lang" = rust ]; then
+    expect_ok leaf "$app" "$lang" test -- adds
+    grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+      die "$lang bin/test given a test filter did not report holding its source to the coverage bar"
+  fi
   cp "$app/$file" "$WORK/gap.keep"
   printf '%s\n' "$body" >"$app/$file"
   expect_fail leaf "$app" "$lang" ci --force

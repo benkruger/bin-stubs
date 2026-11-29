@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=../../lib/apps.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
+
 toolchain_check() {
   local root="$1" pinned active
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
@@ -61,10 +64,18 @@ unpinned() {
 }
 
 packages_check() {
-  local root="$1" found resolved projects=()
+  local root="$1" found resolved top sub projects=()
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
+  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || top=""
+  [ -z "$top" ] || [ "$(cd "$root" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || top=""
   for found in "$root"/*.xcodeproj/project.pbxproj "$root"/*/*.xcodeproj/project.pbxproj; do
-    [ ! -f "$found" ] || projects+=("$found")
+    [ -f "$found" ] || continue
+    sub="${found#"$root"/}"
+    sub="${sub%%/*}"
+    if [ -n "$top" ] && [[ "$sub" != *.xcodeproj ]] && is_app_dir "$root/$sub"; then
+      continue
+    fi
+    projects+=("$found")
   done
   for found in "$root"/*.xcworkspace "$root"/*.xcodeproj; do
     [ -e "$found" ] || continue

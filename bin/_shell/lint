@@ -15,4 +15,4 @@ done < <(printf '%s\n' "$listing" | shell_scripts)
 if [ "${#files[@]}" -eq 0 ]; then
   exit 0
 fi
-exec shellcheck -x -P SCRIPTDIR "${files[@]}"
+exec env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR "${files[@]}"

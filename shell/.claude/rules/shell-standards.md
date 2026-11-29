@@ -10,7 +10,8 @@ executable `test/run`, is held by shfmt, shellcheck and its own tests.
   `.flow-states/` at any depth. `bin/format` writes each one as
   `shfmt -i 2 -ci` does, and with `--check` fails on a file it would change
   and rewrites nothing;
-  `bin/lint` fails on any `shellcheck -x -P SCRIPTDIR` finding.
+  `bin/lint` fails on any `shellcheck -x -P SCRIPTDIR` finding, run with
+  `SHELLCHECK_OPTS` unset.
   Trigger: a change to shell `bin/format` or `bin/lint`.
 - `bin/build` fails a script with a shebang that is not executable, bar
   the sourced helpers `script-standards.md` names, a script `bash -n`
@@ -23,4 +24,4 @@ executable `test/run`, is held by shfmt, shellcheck and its own tests.
   then runs `test/run` whenever anything in the app changed.
   `bin/dependencies` updates nothing and exits 0.
   Trigger: a change to shell `bin/changed` or `bin/dependencies`.
-<!-- audited: f25fa72ee91c -->
+<!-- audited: 1dd9269b5e96 -->

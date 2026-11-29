@@ -7,4 +7,13 @@ export CARGO_NET_OFFLINE=true
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 packages_check "$PWD" || exit 1
+# shellcheck source=lib/modules.sh
+. "$here/lib/modules.sh"
+orphans="$(orphan_sources)"
+if [ -n "$orphans" ]; then
+  while IFS= read -r file; do
+    echo "bin/build: $file is in no crate's module tree, so nothing formats, lints, builds or measures it" >&2
+  done <<<"$orphans"
+  exit 1
+fi
 cargo build --workspace

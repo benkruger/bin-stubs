@@ -21,7 +21,7 @@ whole=0
 
 coverage_ok() {
   local report="$1" required="${2:-}"
-  REQUIRED_SOURCES="$required" python3 - "$report" "$whole" "$(pwd -P)" "$PWD" <<'PY'
+  REQUIRED_SOURCES="$required" python3 -I - "$report" "$whole" "$(pwd -P)" "$PWD" <<'PY'
 import json, os, sys
 report = json.load(open(sys.argv[1]))
 whole = sys.argv[2] == "1"

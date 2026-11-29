@@ -864,6 +864,7 @@ EOF
   measured_nothing "$app" "$lang"
   changed_scope "$app" "$lang"
   coverage_gap "$app" "$lang"
+  module_tree "$app" "$lang"
 
   if [ "$lang" = "ios" ]; then
     printf '{ "version": 1, "indentation": { "spaces": 8 } }\n' >"$repo/.swift-format"

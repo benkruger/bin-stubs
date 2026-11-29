@@ -1036,6 +1036,20 @@ test_app_language() {
   done
   printf '\n[dependencies]\ndep = { path = "../../dep" }\n' >>"$dir/mem bers/m1/Cargo.toml"
   is_app_dir "$dir/dep" && die "a path dependency of a workspace member counts as its own app under a path with spaces"
+  dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
+  printf '%s\n' '[workspace]' 'members = ["app"]' '' '[workspace.dependencies]' 'dotted.path = "dotted"' \
+    'inline = { path = "inline" }' 'unused = { path = "unused" }' 'quoted = { "path" = "quoted" }' '' \
+    '[workspace.dependencies.tabled]' 'path = "tabled"' >"$dir/Cargo.toml"
+  for file in app dotted inline tabled unused quoted; do
+    mkdir -p "$dir/$file"
+    printf '[package]\nname = "%s"\n' "$file" >"$dir/$file/Cargo.toml"
+  done
+  printf '%s\n' '' '[dependencies]' 'dotted.workspace = true' 'quoted.workspace = true' '' '[target.x.dev-dependencies]' \
+    'inline = { workspace = true }' '' '[build-dependencies.tabled]' 'workspace = true' >>"$dir/app/Cargo.toml"
+  for file in dotted inline tabled quoted; do
+    is_app_dir "$dir/$file" && die "a path dependency a workspace member inherits counts as its own app: $file"
+  done
+  is_app_dir "$dir/unused" || die "a workspace dependency no member inherits is not an app"
   return 0
 }
 
@@ -1149,6 +1163,8 @@ EOF
   printf '{ "include": ["lib/**"] }\n' >"$repo/config/c8.json"
   [ "$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)" != "$before" ] ||
     die "a JavaScript app's hash missed the config its .c8rc.json extends"
+  outside_inputs_hashed "$repo"
+  home_configs_hashed "$repo"
 }
 
 test_changed_ci_timeout() {
@@ -1218,4 +1234,31 @@ EOF
     [ "$(cat "$resolved" 2>/dev/null)" = pins ] && [ "$(cat "$state" 2>/dev/null)" = state ] ||
       die "iOS bin/dependencies lost Package.resolved or workspace-state.json when the resolve $how"
   done
+}
+
+test_ios_nested_packages() {
+  say "a root iOS app's package check leaves out a nested app's project"
+  local repo swiftpm
+  repo="$(new_repo)"
+  swiftpm="$repo/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+  mkdir -p "$swiftpm" "$repo/widget/Widget.xcodeproj" "$repo/.build/xcode-packages"
+  : >"$repo/App.xcodeproj/project.pbxproj"
+  printf '{ "pins": [], "version": 2 }\n' >"$swiftpm/Package.resolved"
+  printf '{ "object": { "dependencies": [] } }\n' >"$repo/.build/xcode-packages/workspace-state.json"
+  printf 'repositoryURL = "https://example.com/widgetdep.git";\n' >"$repo/widget/Widget.xcodeproj/project.pbxproj"
+  (
+    # shellcheck source=../../bin/_ios/lib/toolchain.sh
+    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    packages_check "$repo"
+  ) || die "a root iOS app's package check read a nested app's project"
+  mkdir -p "$repo/App/Sub/Sub.xcodeproj"
+  cp "$repo/widget/Widget.xcodeproj/project.pbxproj" "$repo/App/Sub/Sub.xcodeproj/project.pbxproj"
+  mv "$repo/App.xcodeproj" "$repo/App/App.xcodeproj"
+  if (
+    # shellcheck source=../../bin/_ios/lib/toolchain.sh
+    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    packages_check "$repo/App"
+  ) 2>/dev/null; then
+    die "a nested iOS app's package check skipped a project in its own subfolder"
+  fi
 }

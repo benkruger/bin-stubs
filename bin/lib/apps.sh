@@ -39,10 +39,50 @@ workspace_member() {
         push @queue, $dir if -f "$dir/Cargo.toml";
       }
     }
+    our $key = qr/(?:\bpath|"path"|\x27path\x27)/;
+    my %shared;
+    my $owner = "";
+    for my $line (split /\n/, $text) {
+      if ($line =~ /^\s*\[\s*workspace\.dependencies\s*\]/) {
+        $owner = "*";
+      } elsif ($line =~ /^\s*\[\s*workspace\.dependencies\.([\w-]+)\s*\]/) {
+        $owner = $1;
+      } elsif ($line =~ /^\s*\[/) {
+        $owner = "";
+      } elsif ($owner eq "*" && $line =~ /^\s*([\w-]+)\s*(?:\.\s*$key\s*=|=\s*\{[^}]*$key\s*=)\s*["\x27]([^"\x27]+)/) {
+        $shared{$1} = $2;
+      } elsif ($owner ne "" && $owner ne "*" && $line =~ /^\s*$key\s*=\s*["\x27]([^"\x27]+)/) {
+        $shared{$owner} = $1;
+      }
+    }
+    sub dependencies {
+      my ($dir, $shared) = @_;
+      my ($table, @paths) = ("");
+      for my $line (split /\n/, manifest($dir)) {
+        if ($line =~ /^\s*\[\[?\s*([^\]]+?)\s*\]\]?/) {
+          $table = $1;
+          next;
+        }
+        next if $table =~ /\Aworkspace(?:\.|\z)/;
+        while ($line =~ /$key\s*=\s*["\x27]([^"\x27]+)["\x27]/g) {
+          push @paths, "$dir/$1";
+        }
+        my $kind = qr/(?:target\..+\.)?(?:dev-|build-)?dependencies/;
+        my $name;
+        if ($table =~ /\A$kind\z/) {
+          ($name) = $line =~ /^\s*([\w-]+)\s*(?:\.\s*workspace\s*=|=\s*\{[^}]*\bworkspace\s*=)\s*true\b/;
+        } elsif ($table =~ /\A$kind\.([\w-]+)\z/) {
+          my $sub = $1;
+          $name = $sub if $line =~ /^\s*workspace\s*=\s*true\b/;
+        }
+        push @paths, "$root/$shared->{$name}" if defined $name && defined $shared->{$name};
+      }
+      return @paths;
+    }
     my %seen = map { $_ => 1 } @queue;
     while (defined(my $dir = shift @queue)) {
-      for my $path (manifest("$root/$dir") =~ /\bpath[ \t]*=[ \t]*["\x27]([^"\x27]+)["\x27]/g) {
-        my $real = abs_path("$root/$dir/$path");
+      for my $path (dependencies("$root/$dir", \%shared)) {
+        my $real = abs_path($path);
         next unless defined $real && -f "$real/Cargo.toml" && index($real, "$root/") == 0;
         my $rel = substr($real, length("$root/"));
         next if $seen{$rel}++ || $excluded->($rel);

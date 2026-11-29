@@ -10,6 +10,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/configs.sh"
 # shellcheck source=lib/dispatch.sh
 . "$HERE/lib/dispatch.sh"
+# shellcheck source=lib/fingerprints.sh
+. "$HERE/lib/fingerprints.sh"
 # shellcheck source=lib/guards.sh
 . "$HERE/lib/guards.sh"
 # shellcheck source=lib/commit.sh
@@ -1207,4 +1209,4 @@ run_all "$WORK/logs" run_test test_settings test_scan test_root_format test_open
   test_dispatch test_dispatch_select test_dispatch_paths test_dispatch_path_args test_git_failures test_suite_seal test_unborn test_suite_missing test_root_check test_pins \
   test_shellcheck_cache test_rust_offline test_no_installs test_checked_once test_dependencies_once test_steps test_jobs test_interrupt test_start test_merge test_cleanup test_complete test_ci_time test_root_app test_root_paths test_root_js test_root_shell test_root_changed test_die_fixture \
   test_app_language test_fingerprint test_changed_ci_timeout test_ios_changed_link \
-  test_ios_dependencies_restore
+  test_ios_dependencies_restore test_ios_nested_packages
