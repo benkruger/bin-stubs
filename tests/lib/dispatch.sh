@@ -1096,6 +1096,40 @@ test_fingerprint() {
     expect_fail "$app/bin/ci"
     assert_eq "$(row_of sh "$(summary)")" "FAIL" "an app in $app after a .shellcheckrc above it changed"
   done
+  local lang before
+  for lang in typescript javascript; do
+    cat >"$repo/bin/_$lang/hashprobe" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+. "$(dirname "$0")/../lib/tree-sentinel.sh"
+tree_hash
+EOF
+    chmod +x "$repo/bin/_$lang/hashprobe"
+    mkdir -p "$repo/$lang"
+    printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
+  done
+  printf '{ "extends": "../config/strict" }\n' >"$repo/typescript/tsconfig.json"
+  mkdir -p "$repo/config"
+  printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": true },' '}' >"$repo/config/strict.json"
+  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
+  printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": false },' '}' >"$repo/config/strict.json"
+  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" != "$before" ] ||
+    die "a TypeScript app's hash missed a change to the tsconfig it extends"
+  printf '\357\273\277{ "extends": "../config/strict" }\n' >"$repo/typescript/tsconfig.json"
+  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
+  printf '%s\n' '{' '  "compilerOptions": { "strict": true },' '}' >"$repo/config/strict.json"
+  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" != "$before" ] ||
+    die "a TypeScript app's hash missed the tsconfig a BOM-led tsconfig extends"
+  before="$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)"
+  printf '{ "include": ["lib/**"] }\n' >"$repo/.nycrc"
+  [ "$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)" != "$before" ] ||
+    die "a JavaScript app's hash missed a c8 config above it"
+  printf '{ "extends": "../config/c8.json" }\n' >"$repo/javascript/.c8rc.json"
+  printf '{ "include": ["src/**"] }\n' >"$repo/config/c8.json"
+  before="$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)"
+  printf '{ "include": ["lib/**"] }\n' >"$repo/config/c8.json"
+  [ "$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)" != "$before" ] ||
+    die "a JavaScript app's hash missed the config its .c8rc.json extends"
 }
 
 test_changed_ci_timeout() {

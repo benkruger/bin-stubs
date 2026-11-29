@@ -191,6 +191,7 @@ EOF
   failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
   failing_scans "$repo" "$WORK/failing" perl "(?:Test|Suite)" "Swift trait"
   failing_scans "$repo" "$WORK/failing" perl "pytest-timeouts.pl" "pytest time limit"
+  failing_scans "$repo" "$WORK/failing" perl "vitest-collection.pl" "Vitest collection"
   failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
     "dependencies install" packages_check SimpleCov "uv run file"
   failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install" "pytest hook"
@@ -263,6 +264,7 @@ scan_plants() {
   mkdir -p "$repo/Tests" "$repo/tests"
   printf 'import Testing\n' >"$repo/Tests/AppTests.swift"
   printf '%s\n' 'import pytest' '' '' '@pytest.mark.timeout(5)' 'def test_a():' '    pass' >"$repo/tests/test_value.py"
+  printf 'export default { test: { globals: true } };\n' >"$repo/vitest.config.ts"
   printf '[pytest]\naddopts = -q\n' >"$repo/pytest.ini"
   printf 'max_width = 100\n' >"$repo/rustfmt.toml"
   printf 'source-path=SCRIPTDIR\n' >"$repo/.shellcheckrc"

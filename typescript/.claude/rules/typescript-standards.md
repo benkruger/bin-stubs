@@ -2,17 +2,18 @@
 
 Prettier, ESLint, `tsc` and Vitest hold the TypeScript app at full strength.
 
-- A source is a `.ts`, `.tsx`, `.mts` or `.cts` file that `is_source` accepts:
-  one in a subfolder, outside `tests/`, `e2e/`, `node_modules/`, `dist/`,
-  `public/` and `coverage/`, and not a `.test`, `.spec`, `.d.ts`, `.d.mts`
-  or `.d.cts` file. Its twin is `tests/<path>.test.<ext>`, less a leading
-  `src/`. `bin/changed` fails a changed source with no twin, `bin/ci` any,
-  and `bin/test` a named one; it runs its twin and fails a TypeScript `.test` or
-  `.spec` file outside `e2e/` and `node_modules/` that is no source's twin.
+- A source is a `.ts`, `.tsx`, `.mts` or `.cts` file `is_source` accepts: in
+  a subfolder, outside `tests/`, `e2e/`, `node_modules/`, `dist/`, `public/`
+  and `coverage/`, not a `.test`, `.spec`, `.d.ts`, `.d.mts` or `.d.cts`
+  file. Its twin is `tests/<path>.test.<ext>`, less a leading `src/`.
+  `bin/changed` fails a changed source with no twin, `bin/ci` any, `bin/test`
+  a named one; `bin/test` runs its twin, reads a named folder as its sources
+  and tests, and fails a twin two sources share, a named file or folder
+  holding no source or test, and a TypeScript `.test` or `.spec` file outside
+  `e2e/` and `node_modules/` that is no source's twin.
 - Every source is at 100% functions, lines, branches and statements under
-  Vitest's v8 coverage. `bin/ci` checks every source; `bin/changed` checks the
-  changed ones, a changed test holding its source to the same bar. `bin/test`
-  fails a source a Vitest `setupFiles` entry names: Vitest never measures it.
+  Vitest's v8 coverage, all under `bin/ci`, changed ones under `bin/changed`
+  with a changed test's source; `bin/test` fails a Vitest `setupFiles` source.
 - `bin/format` and `bin/lint` skip `node_modules/`, `.venv/`, `.flow-states/` at
   any depth and the apps inside a root app; `bin/format` formats the rest
   Prettier parses bar Markdown and symlinks. `bin/lint` leaves Markdown and bash
@@ -33,9 +34,8 @@ Prettier, ESLint, `tsc` and Vitest hold the TypeScript app at full strength.
   activates the `.nvmrc` Node via nvm and fails unless both pins are active.
 - `npm audit` finds no moderate or worse advisory, or `bin/ci` fails; a
   vulnerable transitive package lifts through `package.json` `overrides`.
-- A `bin/ci` step that exits 0, or `bin/qa`, which runs outside `bin/ci`,
-  installs Chromium and runs `playwright test`, still fails on output
-  matching `npm warn`, `DeprecationWarning` or a line starting `Warning:`
-  and a space, any case; a failed test fails `bin/qa`.
+- A `bin/ci` step or `bin/qa` (outside `bin/ci`: Chromium, `playwright test`)
+  fails even on exit 0 on `npm warn`, `DeprecationWarning` or a line opening
+  `Warning:` and a space, any case; a failed test fails `bin/qa`.
 - Trigger: any change to a TypeScript `bin/` script or `eslint.config.js`.
-<!-- audited: 15e88b2705c0 -->
+<!-- audited: 992fb9cc645e -->

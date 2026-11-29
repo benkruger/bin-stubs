@@ -22,7 +22,13 @@ for arg in "$@"; do
   case "$arg" in
     --all) all=1 ;;
     -*) options+=("$arg") ;;
-    *) paths+=("$arg") ;;
+    *)
+      if [ -e "${arg#./}" ]; then
+        paths+=("$arg")
+      else
+        options+=("$arg")
+      fi
+      ;;
   esac
 done
 
@@ -50,6 +56,26 @@ owned_change() {
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
+
+named=(${paths[@]+"${paths[@]}"})
+paths=()
+for arg in ${named[@]+"${named[@]}"}; do
+  if [ -d "$arg" ]; then
+    found=0
+    while IFS= read -r path; do
+      if [ -n "$path" ] && { is_source "$path" || is_test "$path"; }; then
+        paths+=("$path")
+        found=1
+      fi
+    done < <(named_files "$arg")
+    if [ "$found" -eq 0 ]; then
+      echo "bin/test: $arg holds no source or test" >&2
+      exit 1
+    fi
+  else
+    paths+=("$arg")
+  fi
+done
 
 already() {
   local n="$1" t
@@ -92,7 +118,8 @@ if [ "${#paths[@]}" -gt 0 ]; then
         orphans+=("$arg")
       fi
     else
-      add_target "$arg"
+      echo "bin/test: $arg is neither a source nor a test" >&2
+      exit 1
     fi
   done
 else
@@ -129,6 +156,28 @@ else
   done <<<"$listing"
 fi
 
+glob_safe() {
+  local path="$1" out="" seg
+  while [ -n "$path" ]; do
+    seg="${path%%/*}"
+    if [ "$seg" = "$path" ]; then
+      path=""
+    else
+      path="${path#*/}"
+    fi
+    case "$seg" in
+      *[][\(\)\|\*\?\{\}]*) seg="@($(printf '%s' "$seg" | sed 's/[][()|*?{}]/[&]/g'))" ;;
+    esac
+    out+="${out:+/}$seg"
+  done
+  printf '%s\n' "$out"
+}
+
+run_targets=()
+for t in "${targets[@]+"${targets[@]}"}"; do
+  run_targets+=("$(glob_safe "$t")")
+done
+
 own_check=()
 [ "$all" -eq 1 ] || own_check=(--check-coverage=false --100=false)
 if [ "${#targets[@]}" -gt 0 ]; then
@@ -137,11 +186,25 @@ if [ "${#targets[@]}" -gt 0 ]; then
     --exclude='public/**' --exclude='coverage/**' --exclude='**/*.test.{js,mjs,cjs,jsx}' \
     --exclude='**/*.spec.{js,mjs,cjs,jsx}' --exclude='**/test-*.{js,mjs,cjs,jsx}' \
     --exclude='**/*_test.{js,mjs,cjs,jsx}' --exclude='**/*-test.{js,mjs,cjs,jsx}' \
-    npm run test -- ${options[@]+"${options[@]}"} "${targets[@]}" || rc=$?
+    npm run test -- ${options[@]+"${options[@]}"} "${run_targets[@]}" || rc=$?
 fi
 covjson="$covdir/coverage-summary.json"
 
 ratchet=0
+shared_twins=""
+for src in "${required[@]+"${required[@]}"}"; do
+  twin="$(test_for_source "$src")"
+  [ -f "$twin" ] || continue
+  case $'\n'"$shared_twins"$'\n' in
+    *$'\n'"$twin"$'\n'*) continue ;;
+  esac
+  owners="$(sources_of_twin "$twin")"
+  if [ "$(printf '%s\n' "$owners" | wc -l | tr -d ' ')" -gt 1 ]; then
+    shared_twins+="$twin"$'\n'
+    echo "bin/test: $twin is the twin of $(printf '%s\n' "$owners" | paste -sd ' ' -); give each source its own test" >&2
+    ratchet=1
+  fi
+done
 for msg in "${missing_mirror[@]+"${missing_mirror[@]}"}"; do
   echo "bin/test: no mirrored test for $msg" >&2
   ratchet=1

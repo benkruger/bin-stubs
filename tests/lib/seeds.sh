@@ -940,6 +940,38 @@ source_rules() {
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
         die "$lang bin/test on one test failed on the app's own thresholds for a file it did not name"
       rm "$app/vitest.config.ts" "$app/src/util.ts" "$app/src/first.ts" "$app/tests/first.test.ts" "$app/tests/util.test.ts"
+      mkdir -p "$app/src/lib"
+      printf '%s\n' 'export function half(n: number): number {' '  return n > 0 ? n / 2 : 0;' '}' >"$app/lib/calc.ts"
+      printf '%s\n' 'export function twice(n: number): number {' '  return n * 2;' '}' >"$app/src/lib/calc.ts"
+      printf '%s\n' 'import { expect, test } from "vitest";' 'import { half } from "../../lib/calc";' \
+        'import { twice } from "../../src/lib/calc";' '' 'test("calc", () => {' '  expect(half(4) + twice(2)).toBe(6);' \
+        '});' >"$app/tests/lib/calc.test.ts"
+      expect_fail leaf "$app" "$lang" changed
+      grep -qF "bin/test: tests/lib/calc.test.ts is the twin of src/lib/calc.ts lib/calc.ts" "${LAST_LOG}" ||
+        die "$lang changed passed two sources that share one twin"
+      rm -r "$app/src/lib" "$app/lib/calc.ts" "$app/tests/lib/calc.test.ts"
+      printf '%s\n' 'export function plain(): number {' '  return 1;' '}' >"$app/src/pair.ts"
+      printf '%s\n' 'export function view(): string {' '  return "v";' '}' >"$app/src/pair.tsx"
+      printf '%s\n' 'import { expect, test } from "vitest";' 'import { plain } from "../src/pair";' '' \
+        'test("plain", () => {' '  expect(plain()).toBe(1);' '});' >"$app/tests/pair.test.ts"
+      printf '%s\n' 'import { expect, test } from "vitest";' 'import { view } from "../src/pair.tsx";' '' \
+        'test("view", () => {' '  expect(view()).toBe("v");' '});' >"$app/tests/pair.test.tsx"
+      expect_ok leaf "$app" "$lang" test src/pair.ts src/pair.tsx
+      rm "$app/src/pair.ts" "$app/src/pair.tsx" "$app/tests/pair.test.ts" "$app/tests/pair.test.tsx"
+      printf '%s\n' 'export function used(): number {' '  return 1;' '}' '' 'export function unused(): number {' \
+        '  return 2;' '}' >"$app/src/gap.ts"
+      printf '%s\n' 'import { expect, test } from "vitest";' 'import { used } from "../src/gap";' '' \
+        'test("gap", () => {' '  expect(used()).toBe(1);' '});' >"$app/tests/gap.test.ts"
+      for named in tests src; do
+        expect_fail leaf "$app" "$lang" test "$named"
+        grep -qF "bin/test: src/gap.ts at" "${LAST_LOG}" || die "$lang bin/test given $named/ held none of its sources"
+      done
+      rm "$app/src/gap.ts" "$app/tests/gap.test.ts"
+      mkdir -p "$app/dist/tests" "$app/build/tests"
+      printf 'throw new Error("stale output test collected by bin/test");\n' >"$app/dist/tests/add.test.js"
+      cp "$app/dist/tests/add.test.js" "$app/build/tests/add.test.ts"
+      expect_ok leaf "$app" "$lang" test --all
+      rm -r "$app/dist" "$app/build"
       rm "$app/tests/lib/twice.test.ts"
       printf 'export const said = "hi";\n' >"$app/src/say \"hi\".ts"
       expect_fail leaf "$app" "$lang" ci --force
@@ -997,6 +1029,68 @@ source_rules() {
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
         die "$lang bin/test held a source c8 left unmeasured because its name holds -test"
       rm "$app/src/ab-test.service.js" "$app/tests/ab-test.service.test.js"
+      printf 'export function bad( {\n' >"$app/src/bad.js"
+      expect_fail leaf "$app" "$lang" build src
+      grep -q "SyntaxError" "${LAST_LOG}" || die "$lang build given a folder checked none of its files"
+      expect_fail leaf "$app" "$lang" build --al
+      grep -qF "bin/build: unknown argument: --al" "${LAST_LOG}" || die "$lang build took a mistyped flag as a path"
+      expect_fail leaf "$app" "$lang" build src/bda.js
+      grep -qF "no such file or folder: src/bda.js" "${LAST_LOG}" || die "$lang build passed a mistyped path"
+      rm "$app/src/bad.js"
+      printf '%s\n' 'export function one() {' '  return 1;' '}' >"$app/src/both.js"
+      printf '%s\n' 'export function two() {' '  return 2;' '}' >"$app/src/both.mjs"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { one } from "../src/both.js";' 'import { two } from "../src/both.mjs";' '' 'test("both", () => {' \
+        '  assert.equal(one() + two(), 3);' '});' >"$app/tests/both.test.js"
+      expect_fail leaf "$app" "$lang" changed
+      grep -qF "bin/test: tests/both.test.js is the twin of src/both.js src/both.mjs" "${LAST_LOG}" ||
+        die "$lang changed passed two sources that share one twin"
+      rm "$app/src/both.js" "$app/src/both.mjs" "$app/tests/both.test.js"
+      printf '%s\n' 'export function used() {' '  return 1;' '}' '' 'export function unused() {' '  return 2;' '}' \
+        >"$app/src/gap.js"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { used } from "../src/gap.js";' '' 'test("gap", () => {' '  assert.equal(used(), 1);' '});' \
+        >"$app/tests/gap.test.js"
+      for named in tests src; do
+        expect_fail leaf "$app" "$lang" test "$named"
+        grep -qF "bin/test: src/gap.js at" "${LAST_LOG}" || die "$lang bin/test given $named/ held none of its sources"
+      done
+      rm "$app/src/gap.js" "$app/tests/gap.test.js"
+      printf '%s\n' 'export function slug() {' '  return "s";' '}' >"$app/src/[slug].js"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { slug } from "../src/[slug].js";' '' 'test("slug", () => {' '  assert.equal(slug(), "s");' '});' \
+        >"$app/tests/[slug].test.js"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' '' \
+        'test("u", () => {' '  assert.equal(1, 1);' '});' >"$app/tests/u.test.js"
+      expect_ok leaf "$app" "$lang" test "tests/[slug].test.js"
+      grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+        die "$lang bin/test ran another test in place of a twin whose path holds [...]"
+      rm "$app/src/[slug].js" "$app/tests/[slug].test.js" "$app/tests/u.test.js"
+      mkdir -p "$app/src/(.)[slug]" "$app/tests/(.)[slug]"
+      printf '%s\n' 'export function page() {' '  return "p";' '}' >"$app/src/(.)[slug]/page.js"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { page } from "../../src/(.)[slug]/page.js";' '' 'test("page", () => {' '  assert.equal(page(), "p");' '});' \
+        >"$app/tests/(.)[slug]/page.test.js"
+      expect_ok leaf "$app" "$lang" test "src/(.)[slug]/page.js"
+      grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+        die "$lang bin/test missed a twin whose path holds ( ) and [ ]"
+      rm -r "$app/src/(.)[slug]" "$app/tests/(.)[slug]"
+      mkdir -p "$app/tests/helpers"
+      printf 'export const setup = 1;\n' >"$app/tests/helpers/setup.js"
+      expect_fail leaf "$app" "$lang" test tests/helpers/setup.js
+      grep -qF "bin/test: tests/helpers/setup.js is neither a source nor a test" "${LAST_LOG}" ||
+        die "$lang bin/test passed a named file that holds no test"
+      rm -r "$app/tests/helpers"
+      printf '%s\n' 'export function one() {' '  return 1;' '}' >"$app/src/same.js"
+      printf '%s\n' 'export function two() {' '  return 2;' '}' >"$app/src/same.mjs"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { one } from "../src/same.js";' '' 'test("one", () => {' '  assert.equal(one(), 1);' '});' \
+        >"$app/tests/same.test.js"
+      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
+        'import { two } from "../src/same.mjs";' '' 'test("two", () => {' '  assert.equal(two(), 2);' '});' \
+        >"$app/tests/same.test.mjs"
+      expect_ok leaf "$app" "$lang" test src/same.js src/same.mjs
+      rm "$app/src/same.js" "$app/src/same.mjs" "$app/tests/same.test.js" "$app/tests/same.test.mjs"
       printf '%s\n' 'module.exports = {' '  one() {' '    return 1;' '  },' '  two() {' '    return 2;' '  },' '};' \
         >"$app/src/legacy.cjs"
       printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \

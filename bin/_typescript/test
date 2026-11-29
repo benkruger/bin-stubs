@@ -26,6 +26,33 @@ trap 'rm -rf "$covdir"' EXIT
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
+# shellcheck source=../lib/apps.sh
+. "$here/../lib/apps.sh"
+
+expanded=()
+for arg in "$@"; do
+  case "$arg" in
+    -*) expanded+=("$arg") ;;
+    *)
+      if [ -d "$arg" ]; then
+        found=0
+        while IFS= read -r path; do
+          if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
+            expanded+=("$path")
+            found=1
+          fi
+        done < <(named_files "$arg")
+        if [ "$found" -eq 0 ]; then
+          echo "bin/test: $arg holds no source or test" >&2
+          exit 1
+        fi
+      else
+        expanded+=("$arg")
+      fi
+      ;;
+  esac
+done
+set -- ${expanded[@]+"${expanded[@]}"}
 
 filtered=0
 targets=()
@@ -33,6 +60,14 @@ for arg in "$@"; do
   case "$arg" in
     -*) targets+=("$arg") ;;
     *)
+      if [ ! -e "${arg#./}" ]; then
+        targets+=("$arg")
+        continue
+      fi
+      if ! is_source "${arg#./}" && ! is_test "${arg#./}" && ! is_stray_test "${arg#./}"; then
+        echo "bin/test: ${arg#./} is neither a source nor a test" >&2
+        exit 1
+      fi
       filtered=1
       if is_source "${arg#./}"; then
         twin="$(test_for_source "${arg#./}")"
@@ -47,10 +82,10 @@ for arg in "$@"; do
   esac
 done
 
-run=("$root/node_modules/.bin/vitest" run --exclude 'e2e/**' --coverage --coverage.provider=v8
+run=("$root/node_modules/.bin/vitest" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
+  --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
+  --exclude '**/.flow-states/**' --coverage --coverage.provider=v8
   --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir")
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -176,6 +211,20 @@ else
 fi
 
 ratchet=0
+shared_twins=""
+for src in "${required[@]+"${required[@]}"}"; do
+  twin="$(test_for_source "$src")"
+  [ -f "$twin" ] || continue
+  case $'\n'"$shared_twins"$'\n' in
+    *$'\n'"$twin"$'\n'*) continue ;;
+  esac
+  owners="$(sources_of_twin "$twin")"
+  if [ "$(printf '%s\n' "$owners" | wc -l | tr -d ' ')" -gt 1 ]; then
+    shared_twins+="$twin"$'\n'
+    echo "bin/test: $twin is the twin of $(printf '%s\n' "$owners" | paste -sd ' ' -); give each source its own test" >&2
+    ratchet=1
+  fi
+done
 for msg in "${missing_mirror[@]+"${missing_mirror[@]}"}"; do
   echo "bin/test: no mirrored test for $msg" >&2
   ratchet=1

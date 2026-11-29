@@ -36,7 +36,9 @@ case "${GATE_DRIVER##*/}" in
       .prettierrc.cts .prettierrc.toml prettier.config.js prettier.config.mjs prettier.config.cjs prettier.config.ts
       prettier.config.mts prettier.config.cts)
     ;;
-  _javascript) ANCESTOR_NAMES=(biome.json biome.jsonc .editorconfig) ;;
+  _javascript)
+    ANCESTOR_NAMES=(biome.json biome.jsonc .biome.json .biome.jsonc .editorconfig .c8rc .c8rc.json .nycrc .nycrc.json)
+    ;;
   _python)
     ANCESTOR_NAMES=(pyproject.toml ruff.toml .ruff.toml uv.toml pytest.ini .pytest.ini pytest.toml .pytest.toml
       tox.ini setup.cfg mypy.ini .mypy.ini conftest.py)
@@ -138,6 +140,69 @@ root_app_fingerprint() {
   content_tree "${excludes[@]+"${excludes[@]}"}" CLAUDE.md README.md .claude checks
 }
 
+extends_chain() {
+  local path
+  while IFS= read -r path; do
+    printf 'extends %s %s\n' "$path" "$(git hash-object --no-filters -- "$path")" || return 1
+  done < <(perl -MJSON::PP -MCwd=abs_path -e '
+    my @queue = @ARGV;
+    my %start = map { $_ => 1 } @ARGV;
+    my %seen;
+    sub resolve {
+      my ($dir, $spec) = @_;
+      my @tries = $spec =~ m{\A(?:\.\.?/|/)} ? ($spec =~ m{\A/} ? $spec : "$dir/$spec") : ();
+      unless (@tries) {
+        for (my $up = $dir; ; $up = "$up/..") {
+          push @tries, "$up/node_modules/$spec";
+          last if abs_path($up) eq "/" || @tries > 64;
+        }
+      }
+      for my $try (@tries) {
+        for my $file ($try, "$try.json", "$try/tsconfig.json") {
+          return $file if -f $file;
+        }
+      }
+      return;
+    }
+    while (defined(my $file = shift @queue)) {
+      my $real = abs_path($file) // next;
+      next if $seen{$real}++;
+      open my $fh, "<", $file or next;
+      my $text = do { local $/; <$fh> };
+      close $fh;
+      print "$file\n" unless $start{$file};
+      $text =~ s/\A\xEF\xBB\xBF//;
+      (my $clean = $text) =~ s{("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/}{defined $1 ? $1 : ""}gse;
+      $clean =~ s/,(\s*[}\]])/$1/g;
+      my $data = eval { JSON::PP->new->decode($clean) };
+      next unless ref $data eq "HASH" && defined $data->{extends};
+      my $dir = $file =~ m{\A(.*)/} ? $1 : ".";
+      for my $parent (ref $data->{extends} eq "ARRAY" ? @{ $data->{extends} } : ($data->{extends})) {
+        next unless defined $parent && !ref $parent;
+        my $next = resolve($dir, $parent);
+        push @queue, $next if defined $next;
+      }
+    }' "$@")
+}
+
+config_chains() {
+  local dir rcs=() name
+  case "${GATE_DRIVER##*/}" in
+    _typescript) [ ! -f tsconfig.json ] || extends_chain tsconfig.json ;;
+    _javascript)
+      dir="$PWD"
+      while [ -n "$dir" ]; do
+        for name in .c8rc .c8rc.json .nycrc .nycrc.json; do
+          [ ! -f "$dir/$name" ] || rcs+=("$dir/$name")
+        done
+        [ "${#rcs[@]}" -eq 0 ] || break
+        dir="${dir%/*}"
+      done
+      [ "${#rcs[@]}" -eq 0 ] || extends_chain "${rcs[@]}"
+      ;;
+  esac
+}
+
 tree_fingerprint() {
   if [ "${ROOT_APP:-0}" = 1 ]; then
     root_app_fingerprint || return
@@ -145,7 +210,8 @@ tree_fingerprint() {
     content_tree || return
     [ -z "$GATE_PRINT" ] || printf '%s\n' "$GATE_PRINT"
   fi
-  ancestor_configs
+  ancestor_configs || return
+  config_chains
 }
 
 tree_hash() {

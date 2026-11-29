@@ -774,6 +774,42 @@ for path in "${files[@]}"; do
   done < <(section_key_lines "$path" "$want" "filterwarnings")
 done
 
+VITEST_COLLECTION='include|exclude|dir|root|testNamePattern|projects|workspace'
+NODE_TEST_SELECTION='--test-(name-pattern|skip-pattern|only|shard|rerun-failures)\b|--(experimental-)?config-file\b'
+NODE_CONFIG_SELECTION='"(test-)?(name-pattern|skip-pattern|only|shard|rerun-failures)"[[:space:]]*:'
+
+vitest_collection() { KEYS="$VITEST_COLLECTION" perl "$HERE/lib/vitest-collection.pl" "$@"; }
+
+vitest_configs=()
+for path in "${files[@]}"; do
+  case "/$path" in
+    */vitest.config.* | */vite.config.* | */vitest.workspace.*) vitest_configs+=("$path") ;;
+    */.npmrc)
+      while IFS= read -r line; do
+        fail "$path:$line: node-options narrows which tests node --test runs"
+      done < <(grep_scan "node test selection" -nE "^[[:space:]]*node-options[[:space:]]*=.*($NODE_TEST_SELECTION)" "$path" | cut -d: -f1)
+      ;;
+    */node.config.json)
+      while IFS= read -r line; do
+        fail "$path:$line: narrows which tests node --test runs"
+      done < <(grep_scan "node test selection" -nE "$NODE_CONFIG_SELECTION" "$path" | cut -d: -f1)
+      ;;
+    */package.json)
+      while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        fail "$path: the $name script narrows which tests node --test runs"
+      done < <(jq -r --arg re "$NODE_TEST_SELECTION" '(.scripts // {}) | to_entries[] | select(.value | type == "string" and test($re)) | .key' \
+        "$path" 2>>"$scan_errors" || scan_ended "node test selection")
+      ;;
+  esac
+done
+if [ "${#vitest_configs[@]}" -gt 0 ]; then
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    fail "$line: leaves tests out of the Vitest run"
+  done < <(vitest_collection "${vitest_configs[@]}" 2>>"$scan_errors" || scan_ended "Vitest collection")
+fi
+
 TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b|"(skippedTests|selectedTests|skippedTags|selectedTags)"[[:space:]]*:|"enabled"[[:space:]]*:[[:space:]]*false\b'
 
 cargo_test_targets() {

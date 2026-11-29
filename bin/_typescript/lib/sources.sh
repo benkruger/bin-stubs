@@ -34,7 +34,7 @@ is_source() {
 test_for_source() {
   local rel="${1#src/}" ext
   rel="${rel%.*}"
-  for ext in ts tsx mts cts; do
+  for ext in "${1##*.}" ts tsx mts cts; do
     if [ -f "tests/${rel}.test.${ext}" ]; then
       echo "tests/${rel}.test.${ext}"
       return
@@ -47,7 +47,7 @@ source_for_test() {
   local rel="${1#tests/}" base ext
   rel="${rel%.test.*}"
   for base in "src/${rel}" "${rel}"; do
-    for ext in tsx mts cts ts; do
+    for ext in "${1##*.}" tsx mts cts ts; do
       if [ -f "${base}.${ext}" ] && is_source "${base}.${ext}"; then
         echo "${base}.${ext}"
         return
@@ -55,4 +55,17 @@ source_for_test() {
     done
   done
   echo "src/${rel}.ts"
+}
+
+sources_of_twin() {
+  local rel="${1#tests/}" base ext
+  rel="${rel%.test.*}"
+  for base in "src/${rel}" "${rel}"; do
+    for ext in tsx mts cts ts; do
+      if [ -f "${base}.${ext}" ] && is_source "${base}.${ext}" && [ "$(test_for_source "${base}.${ext}")" = "$1" ] &&
+        ! { [ "${root_app:-0}" -eq 1 ] && is_app_dir "$PWD/${base%%/*}"; }; then
+        echo "${base}.${ext}"
+      fi
+    done
+  done
 }

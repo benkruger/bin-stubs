@@ -100,8 +100,11 @@ named_files() {
   for path in "$@"; do
     if [ -d "$path" ]; then
       git ls-files -z --cached --others --exclude-standard -- "$path" | tr '\0' '\n' || return 1
-    else
+    elif [ -e "$path" ] || [ -L "$path" ]; then
       printf '%s\n' "$path"
+    else
+      echo "no such file or folder: $path" >&2
+      return 1
     fi
   done
 }

@@ -34,7 +34,7 @@ twin_names() {
   stem="${stem%.*}"
   strip="${rel#src/}"
   strip="${strip%.*}"
-  for ext in js mjs cjs jsx; do
+  for ext in "${rel##*.}" js mjs cjs jsx; do
     printf '%s\n' "tests/$strip.test.$ext" "tests/$strip.spec.$ext" \
       "$dir/$stem.test.$ext" "$dir/$stem.spec.$ext" "$dir/test-$stem.$ext"
   done
@@ -91,4 +91,14 @@ source_for_test() {
     fi
   done < <(source_candidates "$1")
   echo ""
+}
+
+sources_of_twin() {
+  local s
+  while IFS= read -r s; do
+    if [ -f "$s" ] && is_source "$s" && [ "$(test_for_source "$s")" = "$1" ] &&
+      ! { [ "${root_app:-0}" -eq 1 ] && is_app_dir "$PWD/${s%%/*}"; }; then
+      echo "$s"
+    fi
+  done < <(source_candidates "$1" | awk '!seen[$0]++')
 }

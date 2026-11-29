@@ -89,6 +89,14 @@ EOF
   if [ "$lang" = javascript ] && grep -q "schemas/2.0.0" "$app/biome.json"; then
     die "javascript bin/dependencies left biome.json on an older Biome"
   fi
+  if [ "$lang" = javascript ]; then
+    mv "$app/biome.json" "$WORK/biome.keep"
+    expect_ok leaf "$app" "$lang" dependencies
+    cp "$WORK/biome.keep" "$app/.biome.jsonc"
+    expect_ok leaf "$app" "$lang" dependencies
+    rm "$app/.biome.jsonc"
+    mv "$WORK/biome.keep" "$app/biome.json"
+  fi
   case "$lang" in
     typescript | javascript)
       cp "$app/package-lock.json" "$WORK/lock.keep"

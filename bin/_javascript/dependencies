@@ -11,4 +11,12 @@ if [ -z "${CI:-}" ]; then
 fi
 
 npm update
-"$root/node_modules/.bin/biome" migrate --write
+dir="$root"
+while :; do
+  if [ -f "$dir/biome.json" ] || [ -f "$dir/biome.jsonc" ] || [ -f "$dir/.biome.json" ] || [ -f "$dir/.biome.jsonc" ]; then
+    "$root/node_modules/.bin/biome" migrate --write
+    break
+  fi
+  [ "$dir" != / ] || break
+  dir="$(dirname "$dir")"
+done

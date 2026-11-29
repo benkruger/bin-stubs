@@ -89,8 +89,8 @@ for path in "${files[@]+"${files[@]}"}"; do
     mirror="$(test_for_source "$path")"
     if [ ! -f "$mirror" ]; then
       missing_mirror+=("$path → $mirror")
-    elif ! already "$mirror"; then
-      tests+=("$mirror")
+    elif ! already "$path"; then
+      tests+=("$path")
     fi
   elif is_test "$path"; then
     if ! already "$path"; then

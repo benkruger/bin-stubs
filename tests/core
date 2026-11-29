@@ -446,6 +446,21 @@ EOF
   plant_skips "$skips"
 
   plant_timeouts "$repo/timeouts"
+  mkdir -p "$repo/vt"
+  printf '%s\n' 'export default {' '  test: {' '    include: ["tests/**/*.test.ts"],' '    testNamePattern: "fast",' \
+    '    globals: true,' '    coverage: { exclude: ["x"] },' '  },' '  optimizeDeps: { exclude: ["x"] },' '};' \
+    >"$repo/vt/vitest.config.ts"
+  printf '{ "scripts": { "test": "node --test --test-skip-pattern=hidden", "lint": "biome lint" } }\n' >"$repo/vt/package.json"
+  mkdir -p "$repo/vt2" "$repo/vt3"
+  printf '%s\n' 'import { mergeConfig } from "vitest/config";' 'import shared from "./vitest.shared";' \
+    'export default mergeConfig(shared, { test: { globals: true } });' >"$repo/vt2/vitest.config.ts"
+  printf 'export default { test: { exclude: ["tests/red.test.ts"] } };\n' >"$repo/vt2/vitest.shared.ts"
+  printf '{ "scripts": { "t": "node --test --test-rerun-failures", "c": "node --config-file=n.json --test" } }\n' \
+    >"$repo/vt2/package.json"
+  printf 'node-options=--test-skip-pattern=slow\n' >"$repo/vt2/.npmrc"
+  printf '{ "testRunner": { "test-skip-pattern": "slow" } }\n' >"$repo/vt2/node.config.json"
+  printf '%s\n' 'const test = { exclude: [] };' 'export default { test };' 'export const quoted = { "test": { "dir": "x" } };' \
+    >"$repo/vt3/vitest.config.ts"
 
   mkdir -p "$cov/bad/test" "$cov/bad/App.xcodeproj/xcshareddata/xcschemes"
   printf "require 'simplecov'\nSimpleCov.start do\n  minimum_coverage line: 90, branch: 100\n  add_filter 'app/payments'\nend\n" >"$cov/bad/test/test_helper.rb"
@@ -732,6 +747,16 @@ EOF
   check_guard_branches "$repo"
   check_skips
   check_timeouts
+  for msg in "vt/vitest.config.ts:3: leaves tests out of the Vitest run" "vt/vitest.config.ts:4: leaves tests out of the Vitest run" \
+    "vt/package.json: the test script narrows which tests node --test runs" \
+    "vt2/vitest.shared.ts:1: leaves tests out" "vt2/package.json: the t script" "vt2/package.json: the c script" \
+    "vt2/.npmrc:1: node-options narrows" "vt2/node.config.json:1: narrows" "vt3/vitest.config.ts:2: leaves tests out" \
+    "vt3/vitest.config.ts:3: leaves tests out"; do
+    grep -qF "guards: $msg" "${LAST_LOG}" || die "a runner setting that leaves tests out was not caught: $msg"
+  done
+  for msg in vt/vitest.config.ts:5 vt/vitest.config.ts:6 vt/vitest.config.ts:8 "vt/package.json: the lint"; do
+    grep -qF "guards: $msg" "${LAST_LOG}" && die "a runner setting that keeps every test was flagged: $msg"
+  done
   for msg in "test/test_helper.rb: starts SimpleCov without minimum_coverage line: 100, branch: 100" \
     "test/test_helper.rb:4: leaves files out of coverage" \
     "App.xctestplan:1: turns code coverage off" \
