@@ -1271,4 +1271,43 @@ test_ios_nested_packages() {
   ) 2>/dev/null; then
     die "a nested iOS app's package check skipped a project in its own subfolder"
   fi
+  repo="$(new_repo)"
+  mkdir -p "$repo/App.xcworkspace" "$repo/App/App.xcodeproj" "$repo/Modules/Feature/Feature.xcodeproj"
+  for space in App/App.xcodeproj Modules/Feature/Feature.xcodeproj; do
+    printf 'isa = XCRemoteSwiftPackageReference;\nrepositoryURL = "https://example.com/appdep.git";\n' \
+      >"$repo/$space/project.pbxproj"
+  done
+  for space in '<FileRef location = "group:App/App.xcodeproj"></FileRef>' \
+    '<FileRef location = "container:Modules/Feature/Feature.xcodeproj"></FileRef>' \
+    '<Group location = "group:Modules" name = "Modules"><FileRef location = "group:Feature/Feature.xcodeproj"></FileRef></Group>'; do
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n%s\n</Workspace>\n' "$space" \
+      >"$repo/App.xcworkspace/contents.xcworkspacedata"
+    if (
+      # shellcheck source=../../bin/_ios/lib/toolchain.sh
+      . "$HERE/../bin/_ios/lib/toolchain.sh"
+      packages_check "$repo"
+    ) 2>/dev/null; then
+      die "a root iOS workspace's package check skipped the project its $space names"
+    fi
+  done
+  swiftpm="$repo/App.xcworkspace/xcshareddata/swiftpm"
+  mkdir -p "$swiftpm" "$repo/.build/xcode-packages"
+  printf '{ "pins": [{ "identity": "appdep", "state": { "revision": "abc" } }], "version": 2 }\n' >"$swiftpm/Package.resolved"
+  printf '{ "object": { "dependencies": [{ "packageRef": { "identity": "appdep" }, "state": { "checkoutState": { "revision": "abc" } } }] } }\n' \
+    >"$repo/.build/xcode-packages/workspace-state.json"
+  (
+    # shellcheck source=../../bin/_ios/lib/toolchain.sh
+    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    packages_check "$repo"
+  ) || die "a root iOS workspace's package check failed projects whose packages are pinned and fetched"
+  mkdir -p "$repo/Demo.xcworkspace" "$repo/Examples/Demo/Demo.xcodeproj"
+  printf 'isa = XCRemoteSwiftPackageReference;\nrepositoryURL = "https://example.com/demodep.git";\n' \
+    >"$repo/Examples/Demo/Demo.xcodeproj/project.pbxproj"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<Workspace version = "1.0">\n%s\n</Workspace>\n' \
+    '<FileRef location = "group:Examples/Demo/Demo.xcodeproj"></FileRef>' >"$repo/Demo.xcworkspace/contents.xcworkspacedata"
+  (
+    # shellcheck source=../../bin/_ios/lib/toolchain.sh
+    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    packages_check "$repo"
+  ) || die "a root iOS app's package check held a second workspace's projects to the first one's pins"
 }

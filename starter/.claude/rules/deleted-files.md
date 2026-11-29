@@ -9,8 +9,10 @@
   when the only change is a deletion; a language that pairs each source with
   a twin test (TypeScript, JavaScript, Python, Rails) fails, as
   `deleted_twin_findings` reports, a source whose twin was deleted and a test
-  whose source was deleted. `tests/run` fails a Rust or iOS `bin/changed`
-  that skips its suite when only a file was deleted, and a twin language
-  whose `bin/changed` passes either deletion. Trigger: any change to a
+  whose source was deleted while no other source takes it as its twin.
+  `tests/run` fails a Rust or iOS `bin/changed` that skips its suite when
+  only a file was deleted, a twin language whose `bin/changed` passes either
+  deletion, and a TypeScript, JavaScript or Rails one that fails a source
+  moved to another name its twin still maps to. Trigger: any change to a
   `bin/changed` or to `bin/lib/deletions.sh`.
-<!-- audited: dd7218b1b552 -->
+<!-- audited: 708be25dd9cb -->

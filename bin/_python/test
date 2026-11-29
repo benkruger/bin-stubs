@@ -148,7 +148,7 @@ if [ "$named" -eq 1 ]; then
       already "$arg" || required+=("$arg")
     elif is_test "$arg"; then
       src="$(source_for_test "$arg")"
-      if [ -f "$src" ]; then
+      if [ -f "$src" ] && is_source "$src"; then
         already "$src" || required+=("$src")
       else
         orphans+=("$arg → $src")
@@ -179,7 +179,7 @@ else
       fi
     elif is_test "$path"; then
       src="$(source_for_test "$path")"
-      if [ -f "$src" ]; then
+      if [ -f "$src" ] && is_source "$src"; then
         already "$src" || required+=("$src")
       else
         orphans+=("$path → $src")

@@ -244,6 +244,41 @@ takes_value_javascript() {
   esac
 }
 
+takes_value_rust() {
+  case "$1" in
+    -p | -j | -F | -Z | --package | --exclude | --exclude-from-test | --exclude-from-report | --jobs) return 0 ;;
+    --profile | --features | --target | --color | --manifest-path | --bin | --example | --test | --bench) return 0 ;;
+    -C | --target-dir | --config | --lockfile-path | --message-format) return 0 ;;
+    --output-path | --output-dir | --failure-mode | --ignore-filename-regex | --coverage-watermark) return 0 ;;
+    --fail-under-functions | --fail-under-lines | --fail-under-file-lines | --fail-under-regions) return 0 ;;
+    --fail-uncovered-lines | --fail-uncovered-regions | --fail-uncovered-functions | --dep-coverage) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+takes_value_ios() {
+  case "$1" in
+    -c | -j | -Xcc | -Xswiftc | -Xlinker | -Xcxx | -Xcov | -debug-info-format | --debug-info-format) return 0 ;;
+    --package-path | --cache-path | --config-path | --security-path | --scratch-path | --swift-sdks-path) return 0 ;;
+    --toolset | --pkg-config-path | --manifest-cache | --netrc-file | --resolver-fingerprint-checking) return 0 ;;
+    --resolver-signing-entity-checking | --default-registry-url | --configuration | --triple | --sdk) return 0 ;;
+    --toolchain | --swift-sdk | --sanitize | --explicit-target-dependency-import-check | --build-system) return 0 ;;
+    --attachments-path | --jobs | --num-workers | --specifier | --filter | --skip | --xunit-output) return 0 ;;
+    --coverage-format | --traits | --build-path | --test-product | -packageCachePath | -resultStreamPath) return 0 ;;
+    -clonedSourcePackagesDirPath | -project | -target | -workspace | -scheme | -destination) return 0 ;;
+    -destination-timeout | -configuration | -arch | -sdk | -enableAddressSanitizer | -enableThreadSanitizer) return 0 ;;
+    -enableUndefinedBehaviorSanitizer | -enableCodeCoverage | -testLanguage | -testRegion | -derivedDataPath) return 0 ;;
+    -resultBundlePath | -authenticationKeyPath | -authenticationKeyID | -authenticationKeyIssuerID) return 0 ;;
+    -xcconfig | -testProductsPath | -xctestrun | -testPlan | -skip-testing | -only-testing) return 0 ;;
+    -skip-test-configuration | -only-test-configuration | -maximum-concurrent-test-device-destinations) return 0 ;;
+    -maximum-concurrent-test-simulator-destinations | -parallel-testing-enabled) return 0 ;;
+    -parallel-testing-worker-count | -maximum-parallel-testing-workers | -test-iterations) return 0 ;;
+    -test-repetition-relaunch-enabled | -collect-test-diagnostics | -test-enumeration-style) return 0 ;;
+    -test-enumeration-format | -test-enumeration-output-path | -toolchain) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 value_follows() {
   local word="$1" lang="$2" rest letter
   declare -F "takes_value_$lang" >/dev/null || return 1
@@ -258,6 +293,10 @@ value_follows() {
   case "$lang" in
     typescript)
       "takes_value_$lang" "-${rest: -1}"
+      return
+      ;;
+    ios)
+      "takes_value_$lang" "$word"
       return
       ;;
     javascript) return 1 ;;

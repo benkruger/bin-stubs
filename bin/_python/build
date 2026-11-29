@@ -19,6 +19,7 @@ if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
 fi
 files=()
+stubs=()
 git ls-files -z --cached --others --exclude-standard -- '*.py' '*.pyi' >"$PYTHONPYCACHEPREFIX/listed"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
@@ -29,9 +30,16 @@ while IFS= read -r -d '' path; do
   if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
     continue
   fi
-  files+=("$path")
+  if [[ "$path" == *.pyi && -f "${path%.pyi}.py" ]]; then
+    stubs+=("$path")
+  else
+    files+=("$path")
+  fi
 done <"$PYTHONPYCACHEPREFIX/listed"
 if [ "${#files[@]}" -gt 0 ]; then
-  uv run python -m compileall -q "${files[@]}"
+  uv run python -m compileall -q "${files[@]}" ${stubs[@]+"${stubs[@]}"}
   uv run python -m mypy --strict "${files[@]}"
+fi
+if [ "${#stubs[@]}" -gt 0 ]; then
+  uv run python -m mypy --strict "${stubs[@]}"
 fi

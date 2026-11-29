@@ -14,7 +14,9 @@ root_rust() {
   [ "$(cat "$app/tool/src/lib.rs")" = "$tool_body" ] || die "a root rust app's format rewrote a sibling app's file"
   expect_ok leaf "$app" rust format --check --all
   expect_ok leaf "$app" rust lint --all
+  : >"$app/tool/src/stray.rs"
   expect_ok leaf "$app" rust build --all
+  rm "$app/tool/src/stray.rs"
   printf 'pub fn member() -> i32 { 1 }\n' >"$app/member/src/lib.rs"
   expect_fail leaf "$app" rust format --check --all
   grep -q "member/src/lib.rs" "${LAST_LOG}" || die "a root rust app's format skipped its workspace member"

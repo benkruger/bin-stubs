@@ -53,7 +53,10 @@ deleted_twin_findings() {
       [ -f "$twin" ] || printf 'bin/changed: no mirrored test for %s → %s\n' "$src" "$twin"
     elif is_source "$path"; then
       mirror="$(test_for_source "$path")"
-      [ ! -f "$mirror" ] || printf 'bin/changed: no source for test %s\n' "$mirror"
+      [ -f "$mirror" ] || continue
+      src="$(source_for_test "$mirror")"
+      [ -n "$src" ] && [ -f "$src" ] && is_source "$src" && [ "$(test_for_source "$src")" = "$mirror" ] ||
+        printf 'bin/changed: no source for test %s\n' "$mirror"
     fi
   done <<<"$deleted"
 }

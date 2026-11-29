@@ -63,6 +63,46 @@ unpinned() {
   done < <(package_identities "$@")
 }
 
+workspace_projects() {
+  python3 -I - "$1" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+space = sys.argv[1]
+folder = os.path.dirname(os.path.abspath(space))
+try:
+    tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
+except (OSError, ET.ParseError):
+    sys.exit(0)
+
+
+def place(location, base):
+    kind, _, path = location.partition(":")
+    if kind == "group":
+        return os.path.join(base, path)
+    if kind == "container":
+        return os.path.join(folder, path)
+    if kind == "absolute":
+        return path
+    return base
+
+
+def walk(node, base):
+    for child in node:
+        target = place(child.get("location", ""), base)
+        if child.tag == "Group":
+            walk(child, target)
+        elif child.tag == "FileRef" and target.endswith(".xcodeproj"):
+            project = os.path.join(target, "project.pbxproj")
+            if os.path.isfile(project):
+                print(os.path.normpath(project))
+
+
+walk(tree.getroot(), folder)
+PY
+}
+
 packages_check() {
   local root="$1" found resolved top sub projects=()
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
@@ -76,6 +116,13 @@ packages_check() {
       continue
     fi
     projects+=("$found")
+  done
+  for found in "$root"/*.xcworkspace; do
+    [ -d "$found" ] || continue
+    while IFS= read -r sub; do
+      [ -z "$sub" ] || projects+=("$sub")
+    done < <(workspace_projects "$found")
+    break
   done
   for found in "$root"/*.xcworkspace "$root"/*.xcodeproj; do
     [ -e "$found" ] || continue

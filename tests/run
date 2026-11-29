@@ -130,6 +130,7 @@ sourced() {
       case "$seen" in
         *" tests/$lib "*) continue ;;
       esac
+      [ -f "$HERE/$lib" ] || continue
       seen+="tests/$lib "
       queue+=("$HERE/$lib")
     done < <(sed -nE 's/^[[:space:]]*(\.|source)[[:space:]]+"?[$][{]?HERE[}]?"?\/(lib\/[^"[:space:]]+)"?([[:space:]].*)?$/\2/p' "$file")

@@ -15,11 +15,11 @@ Prettier, ESLint, `tsc` and Vitest hold the TypeScript app at full strength.
   Vitest's v8 coverage, all under `bin/ci`, changed ones under `bin/changed`
   with a changed test's source; `bin/test` fails a Vitest `setupFiles` source.
 - `bin/format` and `bin/lint` skip `node_modules/`, `.venv/`, `.flow-states/` at
-  any depth and the apps inside a root app; `bin/format` formats the rest
-  Prettier parses bar Markdown and symlinks. `bin/lint` leaves Markdown and bash
-  to `tests/guards` and fails other non-symlink files Prettier ignores or cannot
-  parse, whose Prettier config has `requirePragma` or `checkIgnorePragma`, or no
-  ESLint rule covers, unless in `UNGATED_NAMES` or exactly in `UNGATED_PATHS`.
+  any depth and apps in a root app; `bin/format` formats what Prettier parses
+  bar Markdown and symlinks. `bin/lint` skips `tests/lib/*.pl`, leaves Markdown
+  and bash to `tests/guards` and fails a file, bar symlinks, `UNGATED_NAMES`
+  and `UNGATED_PATHS`, Prettier ignores or cannot parse, whose Prettier config
+  sets `requirePragma` or `checkIgnorePragma`, or no ESLint rule covers.
 - ESLint passes with zero warnings (`no-lint-exceptions.md`); `bin/lint` fails
   a file whose config sets a processor or another language, or leaves off a
   rule or the package of its recommended set: `@eslint/js` for a script,
@@ -38,4 +38,4 @@ Prettier, ESLint, `tsc` and Vitest hold the TypeScript app at full strength.
   fails even on exit 0 on `npm warn`, `DeprecationWarning` or a line opening
   `Warning:` and a space, any case; a failed test fails `bin/qa`.
 - Trigger: any change to a TypeScript `bin/` script or `eslint.config.js`.
-<!-- audited: 992fb9cc645e -->
+<!-- audited: a59e0ed29998 -->

@@ -10,6 +10,8 @@ REPO="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/xcode.sh"
 # shellcheck source=lib/root.sh
 . "$HERE/lib/root.sh"
+# shellcheck source=lib/plants.sh
+. "$HERE/lib/plants.sh"
 start_work
 
 fresh_app() {
@@ -73,30 +75,9 @@ section_sentinels() {
       expect_ok leaf "$app" "$lang" changed --files
       ;;
   esac
-  case "$lang" in
-    javascript)
-      cat >"$app/biome.json" <<'EOF'
-{
-  "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
-  "formatter": {
-    "indentStyle": "space"
-  }
-}
-EOF
-      ;;
-  esac
+  [ "$lang" != javascript ] || old_biome "$app/biome.json"
   expect_ok leaf "$app" "$lang" dependencies
-  if [ "$lang" = javascript ] && grep -q "schemas/2.0.0" "$app/biome.json"; then
-    die "javascript bin/dependencies left biome.json on an older Biome"
-  fi
-  if [ "$lang" = javascript ]; then
-    mv "$app/biome.json" "$WORK/biome.keep"
-    expect_ok leaf "$app" "$lang" dependencies
-    cp "$WORK/biome.keep" "$app/.biome.jsonc"
-    expect_ok leaf "$app" "$lang" dependencies
-    rm "$app/.biome.jsonc"
-    mv "$WORK/biome.keep" "$app/biome.json"
-  fi
+  [ "$lang" != javascript ] || biome_migrations "$app"
   case "$lang" in
     typescript | javascript)
       cp "$app/package-lock.json" "$WORK/lock.keep"
@@ -327,7 +308,9 @@ EOF
       printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
       printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'const unused = 1;' >"$app/src/unused.ts"
+      kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
+      kit_checked "$app" "$lang"
       grep -q "notes.txt: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "styles.css: no linter (no ESLint rules apply)" "${LAST_LOG}" || die "$lang let a file with no linter through"
       grep -q "'unused' is assigned a value but never used" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
@@ -440,7 +423,9 @@ EOF
       printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
       printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'export const dupe = { a: 1, a: 2 };' >"$app/src/dupe.js"
+      kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
+      kit_checked "$app" "$lang"
       grep -q "notes.txt: no formatter or linter (Biome)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "noDuplicateObjectKeys" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
       ! grep -q "NOTES.md" "${LAST_LOG}" || die "$lang lint linted Markdown the guards lint"
@@ -569,6 +554,12 @@ EOF
       grep -q "untyped.py:1: error: Function is missing a type annotation" "${LAST_LOG}" ||
         die "$lang let an untyped function through"
       rm "$app/src/untyped.py"
+      printf 'def add(a: int, b: int) -> int: ...\n' >"$app/src/add.pyi"
+      expect_ok leaf "$app" "$lang" build
+      printf 'def add(a, b): ...\n' >"$app/src/add.pyi"
+      expect_fail leaf "$app" "$lang" build
+      grep -q "add.pyi:1: error: Function is missing a type annotation" "${LAST_LOG}" || die "$lang build skipped a stub"
+      rm "$app/src/add.pyi"
       printf 'value = 0\n\n\ndef late() -> int:\n    value = 1\n    global value\n    return value\n' >"$app/src/late.py"
       expect_fail leaf "$app" "$lang" build
       grep -q "name 'value' is assigned to before global declaration" "${LAST_LOG}" ||

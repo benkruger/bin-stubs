@@ -25,17 +25,17 @@ The Python app is held by Ruff and pytest at full strength.
   `tests/guards` fails a Ruff setting other than `target-version`,
   `line-length`, `indent-width`, `src`, `format` or lint `extend-select`
   (`no-lint-exceptions.md`).
-- `bin/build` compiles every Python file in the app that git lists,
-  tracked or untracked and not ignored, and fails on any that does not
-  compile, then type-checks those files with `mypy --strict` and fails on
-  any error, or when mypy is not installed in the app's environment.
-- `.python-version` pins Python; outside CI, `bin/ci` and
-  `bin/dependencies` fail unless uv finds an installed Python that matches
-  it. Every Python script runs uv with `UV_PYTHON_DOWNLOADS=never`, and
-  `tests/core` fails when `bin/dependencies` or the shared `toolchain.sh`
-  lets uv download a Python.
+- `bin/build` compiles every `.py` file git lists, tracked or untracked and not
+  ignored, outside `.venv/`, `node_modules/`, `.flow-states/` and, in a root
+  app, a top-level folder `is_app_dir` takes for its own app, then type-checks
+  those and every `.pyi` with `mypy --strict`, a `.pyi` beside its `.py` in a
+  second run, and fails on a compile or mypy error or when the app lacks mypy.
+- `.python-version` pins Python; outside CI, `bin/ci` and `bin/dependencies`
+  fail unless uv finds an installed Python that matches it. Every Python script
+  runs uv with `UV_PYTHON_DOWNLOADS=never`, and `tests/core` fails when
+  `bin/dependencies` or the shared `toolchain.sh` lets uv download a Python.
 - `packages_check` fails, as `packages.md` states, when
   `uv sync --locked --offline --check` fails: `uv.lock` does not
   match `pyproject.toml` or `.venv` does not match `uv.lock`.
 - Trigger: any change to a Python `bin/` script.
-<!-- audited: 5afb7b73750b -->
+<!-- audited: 19e4a8dc522d -->

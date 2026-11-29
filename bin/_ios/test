@@ -8,14 +8,23 @@ cd "$root"
 packages_check "$PWD" || exit 1
 
 args=()
+passed=()
 for arg in "$@"; do
+  if [ "${#passed[@]}" -gt 0 ] || [ "$arg" = -- ]; then
+    passed+=("$arg")
+  elif [ "$arg" != --all ]; then
+    args+=("$arg")
+  fi
+done
+split_arguments ios ${args[@]+"${args[@]}"}
+args=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
   case "$arg" in
-    --all | *.swift) ;;
-    -*) args+=("$arg") ;;
+    *.swift) ;;
     *) [ -e "$arg" ] || args+=("$arg") ;;
   esac
 done
-set -- ${args[@]+"${args[@]}"}
+set -- ${args[@]+"${args[@]}"} ${passed[@]+"${passed[@]}"}
 whole=0
 [ "$#" -gt 0 ] || whole=1
 

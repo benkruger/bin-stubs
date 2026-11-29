@@ -9,10 +9,14 @@ export CARGO_NET_OFFLINE=true
 packages_check "$PWD" || exit 1
 # shellcheck source=lib/modules.sh
 . "$here/lib/modules.sh"
-orphans="$(orphan_sources)"
+orphans="$(orphan_sources)" || exit 1
 if [ -n "$orphans" ]; then
-  while IFS= read -r file; do
-    echo "bin/build: $file is in no crate's module tree, so nothing formats, lints, builds or measures it" >&2
+  while IFS=$'\t' read -r kind path; do
+    if [ "$kind" = crate ]; then
+      echo "bin/build: crate $path is no workspace member, so bin/format, bin/lint and bin/build never reach it" >&2
+    else
+      echo "bin/build: rustfmt never reaches $path, so bin/format never formats it" >&2
+    fi
   done <<<"$orphans"
   exit 1
 fi

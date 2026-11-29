@@ -606,7 +606,7 @@ EOF
 }
 
 deleted_change() {
-  local app="$1" lang="$2" src twin
+  local app="$1" lang="$2" src twin moved
   src="$(source_of "$lang")"
   case "$lang" in
     typescript) twin=tests/add.test.ts ;;
@@ -636,10 +636,51 @@ deleted_change() {
     mv "$WORK/twin.keep" "$app/$twin"
   fi
   mv "$app/$src" "$WORK/source.keep"
+  [ "$lang" != python ] || : >"$app/add.py"
   expect_fail leaf "$app" "$lang" changed
   [ -z "$twin" ] || grep -qF "bin/changed: no source for test $twin" "${LAST_LOG}" ||
     die "$lang changed passed a deleted source whose test stays"
+  if [ "$lang" = python ]; then
+    expect_fail leaf "$app" "$lang" test "$twin"
+    grep -qF "bin/test: no source for test $twin" "${LAST_LOG}" || die "$lang test took a non-source file for a test's source"
+    rm "$app/add.py"
+  fi
   mv "$WORK/source.keep" "$app/$src"
+  case "$lang" in
+    typescript | javascript)
+      cp "$app/$src" "$WORK/source.orig"
+      cp "$app/$twin" "$WORK/twin.orig"
+      moved="${src%.*}.tsx"
+      if [ "$lang" = javascript ]; then
+        moved="${src%.*}.mjs"
+        perl -pi -e 's{\.\./src/index\.js}{../src/index.mjs}' "$app/$twin"
+      fi
+      mv "$app/$src" "$app/$moved"
+      expect_ok leaf "$app" "$lang" changed
+      cp "$app/$twin" "$app/${twin%.*}.${moved##*.}"
+      cp "$WORK/twin.orig" "$app/$twin"
+      expect_fail leaf "$app" "$lang" changed
+      grep -qF "bin/changed: no source for test $twin" "${LAST_LOG}" ||
+        die "$lang changed passed a test whose source moved to a name with its own twin"
+      rm "$app/$moved" "$app/${twin%.*}.${moved##*.}"
+      cp "$WORK/source.orig" "$app/$src"
+      ;;
+    rails)
+      mkdir -p "$app/lib" "$app/test/lib"
+      printf '%s\n' '# frozen_string_literal: true' '' 'module Shift' '  module_function' '' '  def call' '    1' '  end' 'end' \
+        >"$app/lib/shift.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class ShiftTest < ActiveSupport::TestCase' \
+        "  test 'returns one' do" '    assert_equal 1, Shift.call' '  end' 'end' >"$app/test/lib/shift_test.rb"
+      git -C "$app" add -- lib/shift.rb test/lib/shift_test.rb
+      git -C "$app" commit -q -m "a source to move"
+      mkdir -p "$app/app/lib"
+      mv "$app/lib/shift.rb" "$app/app/lib/shift.rb"
+      expect_ok leaf "$app" "$lang" changed
+      rm -r "$app/app/lib" "$app/test/lib"
+      git -C "$app" add -A -- lib test/lib
+      git -C "$app" commit -q -m "the moved source deleted"
+      ;;
+  esac
   if [ "$lang" = rails ]; then
     printf '%s\n' '# frozen_string_literal: true' '' 'module Gone' '  module_function' '' '  def call' '    1' '  end' 'end' \
       >"$app/app/models/gone.rb"
@@ -1220,46 +1261,37 @@ source_rules() {
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class SmokeTest < ActiveSupport::TestCase' \
         "  test 'smokes' do" "    flunk 'a test outside test/ ran'" '  end' 'end' >"$app/script/smoke_test.rb"
       cp "$app/script/smoke_test.rb" "$app/vendor/gem/smoke_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' 'CafeTest = Class.new(Minitest::Test) do' \
+        "  define_method(:test_cafe) { assert_equal 4, 'café'.length }" 'end' >"$app/script/cafe_test.rb"
+      (
+        export LC_ALL=C
+        # shellcheck source=../../bin/_rails/lib/sources.sh
+        . "$HERE/../bin/_rails/lib/sources.sh"
+        minitest_file "$app/script/cafe_test.rb"
+      ) || die "$lang missed a Minitest file with a non-ASCII byte under LC_ALL=C"
       expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: script/cafe_test.rb is a Minitest file outside test/, which bin/test never runs" \
+        "${LAST_LOG}" || die "$lang passed a Minitest class built with Class.new outside test/"
       grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
         "${LAST_LOG}" || die "$lang passed a test file that never runs"
       grep -qF "vendor/gem" "${LAST_LOG}" && die "$lang failed a test file under vendor/"
       expect_fail leaf "$app" "$lang" changed
-      grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
+      grep -qxE "bin/test: script/(cafe|smoke)_test.rb is a Minitest file outside test/, which bin/test never runs" \
         "${LAST_LOG}" || die "$lang changed passed a test file that never runs"
       rm -r "$app/script" "$app/vendor"
-      ;;
-  esac
-}
-
-module_tree() {
-  local app="$1" lang="$2"
-  case "$lang" in
-    rust)
-      cp "$app/src/lib.rs" "$WORK/lib.keep"
-      mkdir -p "$app/src/nest" "$app/src/bin" "$app/tests"
-      printf '%s\n' '' 'mod nest;' '#[path = "far/away.rs"]' 'mod away;' 'mod inner {' '    mod leaf;' '}' \
-        'pub const NOTE: &str = "mod fake;";' >>"$app/src/lib.rs"
-      printf 'mod deep;\n' >"$app/src/nest.rs"
-      : >"$app/src/nest/deep.rs"
-      mkdir -p "$app/src/far" "$app/src/inner"
-      printf 'mod sib;\n' >"$app/src/far/away.rs"
-      : >"$app/src/far/sib.rs"
-      : >"$app/src/inner/leaf.rs"
-      printf 'fn main() {}\n' >"$app/src/bin/tool.rs"
-      : >"$app/tests/smoke.rs"
-      : >"$app/src/orphan.rs"
-      : >"$app/src/fake.rs"
-      expect_fail leaf "$app" "$lang" build
-      for file in orphan fake; do
-        grep -qxF "bin/build: src/$file.rs is in no crate's module tree, so nothing formats, lints, builds or measures it" \
-          "${LAST_LOG}" || die "$lang build passed src/$file.rs, which no crate reaches"
+      mkdir -p "$app/config/initializers" "$app/script"
+      printf '%s\n' '# frozen_string_literal: true' '' 'class CheckoutTest < Split::AbTest' 'end' >"$app/script/checkout_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' 'module AbTest' '  def self.on?' '    true' '  end' 'end' \
+        >"$app/app/models/ab_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class AbTestTest < ActiveSupport::TestCase' \
+        "  test 'on' do" '    assert_predicate AbTest, :on?' '  end' 'end' >"$app/test/models/ab_test_test.rb"
+      printf '%s\n' '# frozen_string_literal: true' '' 'Rails.application.config.x.ab_test = true' \
+        >"$app/config/initializers/ab_test.rb"
+      for named in --all app/models/ab_test.rb; do
+        expect_ok leaf "$app" "$lang" test "$named"
       done
-      grep -qE "bin/build: (src/(nest|far|bin|inner)|tests/)" "${LAST_LOG}" && die "$lang build failed a source a crate reaches"
-      rm "$app/src/orphan.rs" "$app/src/fake.rs"
-      expect_ok leaf "$app" "$lang" build
-      mv "$WORK/lib.keep" "$app/src/lib.rs"
-      rm -r "$app/src/nest" "$app/src/nest.rs" "$app/src/far" "$app/src/inner" "$app/src/bin" "$app/tests/smoke.rs"
+      expect_ok leaf "$app" "$lang" changed
+      rm -r "$app/config/initializers" "$app/app/models/ab_test.rb" "$app/test/models/ab_test_test.rb" "$app/script"
       ;;
   esac
 }

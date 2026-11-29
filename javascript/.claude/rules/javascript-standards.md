@@ -19,11 +19,11 @@ Biome and the app's own tests under c8 hold the JavaScript app at full strength.
 - Every source is at 100% functions, lines, branches and statements under
   c8, all under `bin/ci`, changed ones under `bin/changed`.
 - `bin/lint` skips `node_modules/` and `.flow-states/` at any depth, a top-level
-  `dist/` and the apps inside a root app; Biome lints every other `.js`, `.mjs`,
-  `.cjs`, `.jsx`, `.json`, `.jsonc` and `.css` file with zero warnings on the
-  rules `no-lint-exceptions.md` allows, and `bin/format` formats the same files;
-  `bin/lint` leaves Markdown and bash scripts to `tests/guards` and fails any
-  other file but a symlink unless `UNGATED_NAMES` or `UNGATED_PATHS` names it.
+  `dist/`, `tests/lib/*.pl` and the apps inside a root app; Biome lints every
+  other `.js`, `.mjs`, `.cjs`, `.jsx`, `.json`, `.jsonc` and `.css` file with
+  zero warnings on the rules `no-lint-exceptions.md` allows, and `bin/format`
+  formats the same files; `bin/lint` leaves Markdown and bash to `tests/guards`
+  and fails any other non-symlink file bar `UNGATED_NAMES` and `UNGATED_PATHS`.
 - `bin/build` runs the package's `build` script, if any, and `node --check`
   on each `.js`, `.mjs` and `.cjs` file `bin/lint` keeps; either failing fails.
 - `.nvmrc` pins Node; `packageManager` pins npm, installing from the lockfile.
@@ -38,4 +38,4 @@ Biome and the app's own tests under c8 hold the JavaScript app at full strength.
   fails even on exit 0 on `npm warn`, `DeprecationWarning` or a line opening
   `Warning:` and a space, any case; a failed test fails `bin/qa`.
 - Trigger: any change to a JavaScript `bin/` script.
-<!-- audited: 01686a8b926c -->
+<!-- audited: 1f8bc48e9b43 -->
