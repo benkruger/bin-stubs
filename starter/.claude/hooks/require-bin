@@ -703,6 +703,67 @@ if ! blocked="$(perl -e '
     return $k;
   }
 
+  my %EDITORS = (
+    sed => { inplace => "iI", rest => "efl", next => "efl" },
+    gsed => { inplace => "i", rest => "efl", next => "efl" },
+    perl => { inplace => "i", rest => "IMmxCdDVFeE", next => "eE", digits => "0l", script => 1 },
+    ruby => { inplace => "i", rest => "IrCExFKWTe", next => "IrCEe", digits => "0", script => 1 },
+  );
+
+  sub awk_in_place {
+    my ($args, $i) = @_;
+    for my $k ($i + 1 .. $#$args) {
+      my $t = $args->[$k]{t};
+      my $lib = $t =~ /\A(?:-[il]|--include|--load)\z/ ? ($args->[$k + 1] // { t => "" })->{t}
+        : $t =~ /\A(?:-[il]|--include=|--load=)(.+)\z/s ? $1 : undef;
+      return 1 if defined $lib && $lib =~ /\Ainplace(?:\.awk)?\z/;
+    }
+    return 0;
+  }
+
+  sub in_place {
+    my ($args, $i, $word) = @_;
+    return awk_in_place($args, $i) if $word eq "awk" || $word eq "gawk";
+    my $tool = $EDITORS{$word} or return 0;
+    my $k = $i + 1;
+    while ($k < @$args) {
+      my $w = $args->[$k];
+      if (!$w->{lit}) {
+        last if $tool->{script};
+        $k++;
+        next;
+      }
+      my $t = $w->{t};
+      last if $t eq "--";
+      if ($t =~ /\A--/) {
+        return 1 if !$tool->{script} && $t =~ /\A--in-place(?:=|\z)/;
+        $k++;
+        next;
+      }
+      if ($t !~ /\A-./s) {
+        last if $tool->{script};
+        $k++;
+        next;
+      }
+      my $step = 1;
+      my $n = 1;
+      while ($n < length $t) {
+        my $c = substr($t, $n++, 1);
+        return 1 if index($tool->{inplace}, $c) >= 0;
+        if (index($tool->{digits} // "", $c) >= 0) {
+          $n += length $1 if substr($t, $n) =~ /\A(x[0-9A-Fa-f]*|[0-7]*)/;
+          next;
+        }
+        if (index($tool->{rest}, $c) >= 0) {
+          $step = 2 if $n == length($t) && index($tool->{next}, $c) >= 0;
+          last;
+        }
+      }
+      $k += $step;
+    }
+    return 0;
+  }
+
   sub check_python {
     my ($args, $i) = @_;
     $i++;
@@ -968,6 +1029,7 @@ if ! blocked="$(perl -e '
       return;
     }
     check_builtin($args, $i, $word);
+    block("in-place") if in_place($args, $i, $word);
     if ($word eq "node") {
       block("package-manager") if grep { $_->{t} =~ /\A--run(?:=|\z)/ } @$args[$i + 1 .. $#$args];
       $i = skip_options($args, $i + 1, \%NODE_VALUE);
@@ -1213,6 +1275,9 @@ case "$blocked" in
     ;;
   stamp-rules)
     echo "Blocked: only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." >&2
+    ;;
+  in-place)
+    echo "Blocked: sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." >&2
     ;;
   force-push)
     echo "Blocked: a force push rewrites history others may have; push without forcing." >&2

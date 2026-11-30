@@ -585,6 +585,17 @@ test_hooks() {
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: only bin/commit stamps rules" "${LAST_LOG}" || die "no stamp block message for: $cmd"
   done
+  for cmd in "sed -i '' 's/a/b/' f" "sed -i.bak 's/a/b/' f" "sed -Ei 's/a/b/' f" "sed -n -i 's/a/b/' f" \
+    "sed --in-place 's/a/b/' f" "sed --in-place=.bak 's/a/b/' f" "sed -I '' 's/a/b/' f" "gsed -i 's/a/b/' f" \
+    "/usr/bin/sed -i '' 's/a/b/' f" "sed -e 's/a/b/' -i f" "perl -pi -e 's/a/b/' f" "perl -0777 -pi -e 's/a/b/' f" \
+    "perl -i.bak -pe 's/a/b/' f" "perl -i -pe 's/a/b/' f" "perl -0pi -e 's/a/b/' f" "perl -e 'print' -i f" \
+    "ruby -pi -e 'sub(/a/, %q(b))' f" "gawk -i inplace '{print}' f" "gawk -iinplace '{print}' f" \
+    "awk --include=inplace '{print}' f" "find . -name f -exec sed -i 's/a/b/' {} +" "ls | xargs sed -i 's/a/b/'" \
+    "env sed -i 's/a/b/' f" "bash -c \"sed -i 's/a/b/' f\"" "cd x && perl -pi -e 's/a/b/' f"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: sed -i, perl -i, ruby -i and awk -i inplace" "${LAST_LOG}" || die "no in-place block message for: $cmd"
+  done
   for cmd in "CI=1 bin/ci" "env FLOW_CHECKED_APP=x bin/lint" "export CI=1" "declare -x CI=1; bin/ci" \
     "typeset -x FLOW_CHECKED_APP=x; bin/lint" "local CI=1" "CI+=1 bin/ci" "FLOW_CHECKED_APP+=web bin/lint" \
     "export CI+=1" "declare -x CI+=1; bin/ci" "typeset -x FLOW_CHECKED_APP+=/repo/web; bin/lint" 'echo \"; CI=1 bin/ci'; do
@@ -651,7 +662,9 @@ test_hooks() {
     "read -r line <<<x" "alias" "hash -r" "python3 -c 'print(1)'" "ls | xargs -n1 echo" "stdbuf -o L bin/ci" \
     "/usr/bin/time -o /tmp/t bin/ci" "ls | xargs -J % echo %" "bin/rake -T" "bundle exec rake db:migrate" \
     "rake routes" "bin/rails db:migrate" "bin/rails console" "rake -AT" "rake -Tdb" "bin/rails test:prepare" \
-    "bin/rails generate model Test" "ls | xargs bin/rake -T"; do
+    "bin/rails generate model Test" "ls | xargs bin/rake -T" "sed -n '1,5p' f" "sed 's/-i/x/' f" \
+    "sed -e 's/a/-i/' f" "perl -Mstrict -e 'print 1'" "perl -ne 'print if /i/' f" "perl -le 'print 1'" \
+    "perl -Ilib -e 1" "perl script.pl -i" "ruby -e 'puts 1'" "awk -F: '{print \$1}' f" "gawk -v i=1 '{print}' f"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done

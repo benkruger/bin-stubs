@@ -211,6 +211,9 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 - Run a toolchain or package manager directly (`npm test`, `npm install`,
   `cargo`, `ruff`, `rubocop`, `swift` and so on); the `bin/` script that wraps
   the tool is the way in.
+- Rewrite a file in place with `sed -i`, `perl -i`, `ruby -i` or
+  `awk -i inplace`; every edit goes through the Edit tool, where it can be
+  seen.
 - Edit `bin/`, `tests/guards`, `tests/run`, `tests/lib/`,
   `.claude/settings.json`, `.claude/hooks/` or `.githooks/` without the repo
   owner's go.
