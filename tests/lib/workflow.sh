@@ -679,3 +679,39 @@ test_hooks() {
   assert_rc 0 "session-start on startup"
   grep -qx "bin/ci ran" "${LAST_LOG}" || die "session-start did not run bin/ci when a cloud session started"
 }
+
+test_suite_output() {
+  say "tests/run sums up each passing part in a line, shows a failing part's failure and keeps its full log"
+  local repo log
+  repo="$(new_repo)"
+  keep "$repo"
+  mkdir -p "$repo/tests/lib" "$repo/starter/tests"
+  cp "$HERE/run" "$HERE/lib.sh" "$repo/tests/"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo guards' >"$repo/starter/tests/run"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "bin/ci: first core test"' 'echo "bin/ci: second core test"' >"$repo/tests/core"
+  cat >"$repo/tests/language" <<'LANG'
+#!/usr/bin/env bash
+echo "bin/ci: $1 bin"
+sleep 1
+[ "$1" != rust ] || {
+  echo "FAIL: rust bin: it broke" >&2
+  exit 1
+}
+LANG
+  chmod +x "$repo/starter/tests/run" "$repo/tests/core" "$repo/tests/language"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m suite
+  expect_fail "$repo/tests/run"
+  grep -qx "bin/ci: core ✓ (2 tests)" "${LAST_LOG}" || die "tests/run did not sum up a passing part in one line"
+  grep -qx "FAIL: rust bin: it broke" "${LAST_LOG}" || die "tests/run hid a failing part's failure"
+  if grep -qx "bin/ci: first core test" "${LAST_LOG}" || grep -qx "bin/ci: rust bin" "${LAST_LOG}"; then
+    die "tests/run printed a part's progress lines"
+  fi
+  log="$(sed -n 's/^bin\/ci: full suite log: //p' "${LAST_LOG}")"
+  if [ -z "$log" ] || ! grep -qx "bin/ci: first core test" "$log"; then
+    die "tests/run kept no full log of every part"
+  fi
+  run_log script -q /dev/null "$repo/tests/run"
+  grep -q "bin/ci: suite [0-9]/9 parts done, [0-9]* tests, 0m0[0-9]s" "${LAST_LOG}" ||
+    die "tests/run showed no progress on a terminal"
+}

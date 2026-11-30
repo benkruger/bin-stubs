@@ -153,5 +153,54 @@ run_part() {
   esac
 }
 
+progress() {
+  local began="$1" total="$2" finished tests secs
+  while :; do
+    finished="$(find "$WORK/done" -type f | wc -l | tr -d ' ')"
+    [ "$finished" -lt "$total" ] || break
+    tests="$(cat "$WORK"/logs/* | grep -c '^bin/ci: ' || true)"
+    secs=$((${EPOCHSECONDS:-$(date +%s)} - began))
+    printf '\rbin/ci: suite %d/%d parts done, %d tests, %dm%02ds\033[K' "$finished" "$total" "$tests" \
+      "$((secs / 60))" "$((secs % 60))"
+    sleep 1
+  done
+  printf '\r\033[K'
+}
+
+run_parts() {
+  local name rc failed=0 i=0 pids=() tests full="$PASSES/last-run.log"
+  mkdir -p "$WORK/logs" "$WORK/done" "$PASSES"
+  : >"$full"
+  for name in "$@"; do
+    (
+      trap 'touch "$WORK/done/$name"' EXIT
+      run_part "$name" >"$WORK/logs/$name" 2>&1
+    ) &
+    pids+=("$!")
+  done
+  [ ! -t 1 ] || progress "${EPOCHSECONDS:-$(date +%s)}" "$#"
+  for name in "$@"; do
+    rc=0
+    wait "${pids[$i]}" || rc=$?
+    i=$((i + 1))
+    { printf '═══ %s\n' "$name" && cat "$WORK/logs/$name"; } >>"$full"
+    tests="$(grep -c '^bin/ci: ' "$WORK/logs/$name" || true)"
+    if [ "$rc" -ne 0 ]; then
+      failed=1
+      if grep -q '^FAIL: ' "$WORK/logs/$name"; then
+        sed -n '/^FAIL: /,$p' "$WORK/logs/$name"
+      else
+        cat "$WORK/logs/$name"
+      fi
+    elif grep -q 'unchanged since its last pass$' "$WORK/logs/$name"; then
+      printf 'bin/ci: %s unchanged since its last pass\n' "$name"
+    else
+      printf 'bin/ci: %s ✓ (%s test%s)\n' "$name" "$tests" "$([ "$tests" = 1 ] || echo s)"
+    fi
+  done
+  printf 'bin/ci: full suite log: %s\n' "$full"
+  return "$failed"
+}
+
 TOOLS="$(TMPDIR="$WORK" NODE_DISABLE_COMPILE_CACHE=1 tool_versions)"
-run_all "$WORK/logs" run_part guards core "${LANGUAGES[@]}"
+run_parts guards core "${LANGUAGES[@]}"

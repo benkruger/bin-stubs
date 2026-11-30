@@ -684,6 +684,20 @@ fi
 for name in "${selected[@]+"${selected[@]}"}"; do
   queue_one "$name" "$REPO_ROOT/$name" "$(leaf_of "$REPO_ROOT/$name")"
 done
+apps_progress() {
+  local waiting="$1" pid="$2" log finished secs
+  while [ ! -f "$waiting.rc" ] && kill -0 "$pid" 2>/dev/null; do
+    finished=0
+    for log in "${BG_LOG[@]}"; do
+      [ ! -f "$log.rc" ] || finished=$((finished + 1))
+    done
+    secs=$((${EPOCHSECONDS:-$(date +%s)} - STARTED))
+    printf '\rbin/%s: %d/%d apps done, %dm%02ds\033[K' "$PHASE" "$finished" "${#BG_LOG[@]}" "$((secs / 60))" "$((secs % 60))"
+    sleep 1
+  done
+  printf '\r\033[K'
+}
+
 BG_RESULT=()
 BG_SECS=()
 BG_FROM=()
@@ -691,6 +705,7 @@ BG_TO=()
 BG_FULL=()
 i=0
 while [ "$i" -lt "${#BG_PID[@]}" ]; do
+  [ ! -t 1 ] || apps_progress "${BG_LOG[$i]}" "${BG_PID[$i]}"
   wait "${BG_PID[$i]}" || true
   rc=1
   from=""

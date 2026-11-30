@@ -579,6 +579,8 @@ EOF
   [ "$(sort -n "$RUNNING.counts" | tail -n 1 | tr -d ' ')" -le "$cap" ] || die "ran more than $cap apps at once"
   expect_fail "$repo/bin/build" --jobs 0
   grep -q "takes a whole number of at least 1" "${LAST_LOG}" || die "--jobs 0 was accepted"
+  run_log script -q /dev/null "$repo/bin/build" --jobs 2
+  grep -q "bin/build: [0-9]/5 apps done, 0m0[0-9]s" "${LAST_LOG}" || die "the dispatcher showed no progress on a terminal"
   unset RUNNING
 }
 
