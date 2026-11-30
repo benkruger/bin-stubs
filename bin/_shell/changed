@@ -27,9 +27,12 @@ if [ "${1:-}" = "--files" ]; then
   exit 0
 fi
 
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
 listing="$(changed_files)"
-deleted="$(deleted_paths)"
-if [ -z "$listing" ] && [ -z "$deleted" ]; then
+gone="$(deleted_twin_findings)"
+if [ -z "$listing" ] && [ -z "$gone" ]; then
   exit 0
 fi
 files=()
@@ -40,4 +43,29 @@ if [ "${#files[@]}" -gt 0 ]; then
   "$here/format" "${files[@]}"
   "$here/lint" "${files[@]}"
 fi
-exec "$here/test"
+
+tests=()
+missing=()
+for path in "${files[@]+"${files[@]}"}"; do
+  if is_test "$path"; then
+    tests+=("$path")
+  elif is_source "$path"; then
+    twin="$(test_for_source "$path")"
+    if [ -f "$twin" ]; then
+      tests+=("$twin")
+    else
+      missing+=("$path → $twin")
+    fi
+  fi
+done
+for msg in "${missing[@]+"${missing[@]}"}"; do
+  echo "bin/changed: no mirrored test for $msg" >&2
+done
+[ -z "$gone" ] || printf '%s\n' "$gone" >&2
+if [ "${#missing[@]}" -gt 0 ] || [ -n "$gone" ]; then
+  exit 1
+fi
+if [ "${#tests[@]}" -gt 0 ]; then
+  exec "$here/test" "${tests[@]}"
+fi
+exit 0

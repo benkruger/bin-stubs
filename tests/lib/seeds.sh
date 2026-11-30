@@ -346,21 +346,14 @@ a="$1"
 b="$2"
 echo "$((a+b))"
 EOF
-  cat >"$app/test/run" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for check in "$here"/*; do
-  [ "$check" = "$here/run" ] || "$check"
-done
-EOF
-  cat >"$app/test/add" <<'EOF'
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$app/test/run"
+  cat >"$app/test/add_test.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ "$("$here/../add" 1 2)" = 3 ]
 EOF
-  chmod +x "$app/add" "$app/test/run" "$app/test/add"
+  chmod +x "$app/add" "$app/test/run" "$app/test/add_test.sh"
 }
 
 source_of() {
@@ -461,8 +454,9 @@ import Testing
 EOF
       ;;
     shell)
-      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exit 1' >"$app/test/red"
-      chmod +x "$app/test/red"
+      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo red' >"$app/red"
+      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exit 1' >"$app/test/red_test.sh"
+      chmod +x "$app/red" "$app/test/red_test.sh"
       ;;
   esac
 }
@@ -516,8 +510,14 @@ twinless() {
       cases=("-n test_adds_two_numbers" "-e test" "-ve test" "--profile -e test" "--environment test" "--exc test")
       body=$'# frozen_string_literal: true\n\nmodule Extra\n  def self.call\n    1\n  end\nend'
       ;;
+    shell)
+      src=extra twin=test/extra_test.sh tests=test flag=-x
+      body=$'#!/usr/bin/env bash\nset -euo pipefail\necho extra'
+      ;;
     *) return 0 ;;
   esac
+  local held="bin/test: coverage bar held on 1 source(s)"
+  [ "$lang" != shell ] || held="bin/test: 1 passed"
   printf '%s\n' "$body" >"$app/$src"
   expect_fail leaf "$app" "$lang" changed
   grep -qxF "bin/changed: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang changed let a source with no test through"
@@ -539,8 +539,7 @@ twinless() {
     die "$lang test given ${src%%/*}/ let a source in it with no test through"
   rm "$app/$src"
   expect_ok leaf "$app" "$lang" test "$tests"
-  grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
-    die "$lang test given $tests/ held none of its tests' sources"
+  grep -qxF "$held" "${LAST_LOG}" || die "$lang test given $tests/ held none of its tests' sources"
   printf 'notes\n' >"$app/notes.txt"
   expect_fail leaf "$app" "$lang" test notes.txt
   grep -qxF "bin/test: notes.txt is neither a source nor a test" "${LAST_LOG}" ||
@@ -613,6 +612,7 @@ deleted_change() {
     javascript) twin=tests/index.test.js ;;
     python) twin=tests/test_add.py ;;
     rails) twin=test/models/add_test.rb ;;
+    shell) twin=test/add_test.sh ;;
     *) twin="" ;;
   esac
   case "$lang" in
@@ -952,6 +952,10 @@ lint_plant_of() {
       lint_plant=loose
       lint_body="#!/usr/bin/env bash"$'\n'"set -euo pipefail"$'\n'"echo \$1"
       lint_find="SC2086"
+      lint_twin=test/loose_test.sh
+      lint_twin_body=$'#!/usr/bin/env bash\nset -euo pipefail'
+      source_plant=extra
+      source_body=$'#!/usr/bin/env bash\nset -euo pipefail\necho extra'
       ;;
   esac
 }
@@ -991,7 +995,7 @@ changed_checks() {
     ios) grep -qF "red()" "${LAST_LOG}" ;;
     shell) true ;;
   esac || die "$lang changed did not run its tests"
-  rm -f "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/test/red"
+  rm -f "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/red" "$app/test/red_test.sh"
 }
 
 whole_app() {

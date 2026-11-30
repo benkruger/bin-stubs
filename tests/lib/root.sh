@@ -222,4 +222,18 @@ test_root_shell() {
   printf '%s\n' '#!/bin/bash-static' 'if true;then' 'echo   x' 'fi' >"$repo/sh/odd"
   expect_fail "$repo/bin/format" --check sh
   assert_eq "$(grep -c '^+++ ' "${LAST_LOG}")" 1 "the diffs bin/format --check printed for a script whose shebang names bash-static"
+  mv "$repo/.gitattributes" "$WORK/root-shell.gitattributes"
+  run_log "$repo/bin/_shell/test"
+  assert_rc 1 "a root shell app's test with a source and no twin"
+  grep -qxF "bin/test: no mirrored test for tools/x.sh → test/tools/x_test.sh" "${LAST_LOG}" ||
+    die "the root shell app's test passed a source with no twin"
+  grep -qF "no mirrored test for bin/_dispatch" "${LAST_LOG}" || die "the root shell app's test passed bin/ unmarked"
+  mv "$WORK/root-shell.gitattributes" "$repo/.gitattributes"
+  run_log "$repo/bin/_shell/test"
+  grep -qF "no mirrored test for bin/" "${LAST_LOG}" && die "the root shell app's test asked for twins of vendored bin/"
+  mkdir -p "$repo/test/tools"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/test/tools/x_test.sh"
+  chmod +x "$repo/test/tools/x_test.sh"
+  expect_ok "$repo/bin/_shell/test"
+  grep -qxF "bin/test: 1 passed" "${LAST_LOG}" || die "the root shell app's test did not run its twin"
 }

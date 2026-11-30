@@ -124,7 +124,7 @@ section_sentinels() {
   expect_fail leaf "$app" "$lang" ci --force
   grep -qF "(unchanged since it passed)" "${LAST_LOG}" && die "$lang --force skipped a step"
   rm -f "$app/tests/red.test.ts" "$app/tests/red.test.js" "$app/tests/test_red.py" \
-    "$app/test/red_test.rb" "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/test/red"
+    "$app/test/red_test.rb" "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/red" "$app/test/red_test.sh"
   if orphan_file "$app" "$lang"; then
     expect_fail leaf "$app" "$lang" ci
     grep -q "bin/test: no source for test" "${LAST_LOG}" || die "$lang passed a test with no source"

@@ -51,9 +51,10 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   fixes. `bin/changed` fails a changed source with no twin. For example:
   - `src/a/b.ts` has `tests/a/b.test.ts`;
   - `pkg/b.py` has `tests/pkg/test_b.py`;
-  - `app/models/b.rb` has `test/models/b_test.rb`.
+  - `app/models/b.rb` has `test/models/b_test.rb`;
+  - the shell script `bin/x` has `test/bin/x_test.sh`.
 
-  Rust, iOS and shell apps run their whole suite instead.
+  Rust and iOS apps run their whole suite instead.
 - **Every lint rule stays on.** A lint rule turned off is an exit an agent
   will take, so a finding is fixed in the code, never silenced. The one
   exception is a rule only a comment could satisfy, such as RuboCop's
@@ -132,15 +133,16 @@ Copy into the root of the target repo:
 
 - `bin/`;
 - everything in `starter/`: `CLAUDE.md`, `.claude/` (settings, hooks, rules
-  and the `full-audit` skill), `.githooks/` and `tests/`;
+  and the `full-audit` skill), `.githooks/`, `tests/`, and `.gitattributes`,
+  which marks the files bin-stubs ships as vendored so a root shell app
+  needs no twin tests for them;
 - for each language an app uses, the files in `<language>/.claude/rules/`,
   into the repo's `.claude/rules/`.
 
-Merge into an existing `CLAUDE.md` or `.claude/settings.json` rather than
-replacing it. The guards fail a settings file whose hooks do not run
-`.claude/hooks/require-bin`, and a `CLAUDE.md` over 400 lines or 12,000
-characters. Then run
-`bin/dependencies` and `bin/ci`.
+Merge into an existing `CLAUDE.md`, `.claude/settings.json` or
+`.gitattributes` rather than replacing it. The guards fail a settings file
+whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
+400 lines or 12,000 characters. Then run `bin/dependencies` and `bin/ci`.
 
 ## The loop
 

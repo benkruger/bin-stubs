@@ -422,6 +422,8 @@ test_unborn() {
   assert_eq "$(row_of shell "$sum")" "SKIP" "shell's second run on an unborn branch"
   assert_eq "$(row_of suite "$sum")" "SKIP" "the suite's second run on an unborn branch"
   printf '%s\n' '#!/usr/bin/env bash' 'if true;then' 'echo   "staged"' 'fi' >"$repo/shell/staged.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/shell/test/staged_test.sh"
+  chmod +x "$repo/shell/test/staged_test.sh"
   git -C "$repo" add -A
   expect_ok "$repo/bin/changed"
   sum="$(summary)"
@@ -1041,7 +1043,8 @@ test_fingerprint() {
   assert_eq "$(row_of sh "$(summary)")" "SKIP" "an app after an ignored file landed in bin/"
   grep -qE '^  sh +: SKIP \(' "${LAST_LOG}" || die "an ignored file in bin/ reran an app"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'name=a' "echo \"\$name\"" >"$repo/sh/name.sh"
-  chmod +x "$repo/sh/name.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/sh/test/name_test.sh"
+  chmod +x "$repo/sh/name.sh" "$repo/sh/test/name_test.sh"
   expect_ok "$repo/bin/ci"
   printf 'enable=require-variable-braces\n' >"$repo/.shellcheckrc"
   expect_fail "$repo/bin/ci"

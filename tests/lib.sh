@@ -145,7 +145,8 @@ build/
 coverage/
 .bundle/
 EOF
-  git -C "$d" add .gitignore
+  cp "$(dirname "${BASH_SOURCE[0]}")/../starter/.gitattributes" "$d/.gitattributes"
+  git -C "$d" add .gitignore .gitattributes
   git -C "$d" commit -q -m init
   printf '%s\n' "$d"
 }

@@ -3,13 +3,134 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 
-args=()
+twins=()
+passed=()
+runner=0
+named=0
+
+add_twin() {
+  local twin
+  for twin in "${twins[@]+"${twins[@]}"}"; do
+    [ "$twin" != "$1" ] || return 0
+  done
+  twins+=("$1")
+}
+
+add_source() {
+  local twin
+  twin="$(test_for_source "$1")"
+  if [ ! -f "$twin" ]; then
+    echo "bin/test: no mirrored test for $1 → $twin" >&2
+    exit 1
+  fi
+  add_twin "$twin"
+}
+
 for arg in "$@"; do
-  [ "$arg" = --all ] || args+=("$arg")
+  [ "$arg" != --all ] || continue
+  path="$(selected_path "$arg")"
+  if [ "$path" = test/run ]; then
+    runner=1
+    passed+=("$arg")
+  elif [ -d "$path" ] && [ "$path" != . ]; then
+    found=0
+    while IFS= read -r file; do
+      [ -n "$file" ] || continue
+      if is_test "$file"; then
+        add_twin "$file"
+        found=1
+      elif [ -n "$(printf '%s\n' "$file" | shell_sources)" ]; then
+        add_source "$file"
+        found=1
+      fi
+    done < <(named_files "$path")
+    if [ "$found" -eq 0 ]; then
+      echo "bin/test: $path holds no shell source or test" >&2
+      exit 1
+    fi
+    named=1
+  elif [ -f "$path" ] && is_test "$path"; then
+    src="$(source_for_test "$path")"
+    if [ ! -f "$src" ] || ! is_source "$src"; then
+      echo "bin/test: no source for test $path" >&2
+      exit 1
+    fi
+    add_twin "$path"
+    named=1
+  elif [ -f "$path" ] && is_source "$path"; then
+    add_source "$path"
+    named=1
+  elif [ -e "$path" ] && [ "$path" != . ]; then
+    echo "bin/test: $path is neither a source nor a test" >&2
+    exit 1
+  else
+    passed+=("$arg")
+  fi
 done
+
+run_twins() {
+  local dir jobs i rc fail=0 pids=()
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/bin-shell-test.XXXXXX")"
+  jobs="$(getconf _NPROCESSORS_ONLN)"
+  for i in "${!twins[@]}"; do
+    if [ "${#pids[@]}" -ge "$jobs" ]; then
+      wait "${pids[0]}" || true
+      pids=("${pids[@]:1}")
+    fi
+    (
+      rc=0
+      "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null || rc=$?
+      printf '%s\n' "$rc" >"$dir/$i.rc"
+    ) &
+    pids+=("$!")
+  done
+  wait
+  for i in "${!twins[@]}"; do
+    rc=1
+    [ ! -f "$dir/$i.rc" ] || read -r rc <"$dir/$i.rc"
+    if [ "$rc" -ne 0 ]; then
+      cat "$dir/$i.log"
+      echo "bin/test: ${twins[$i]} failed"
+      fail=1
+    fi
+  done
+  rm -rf "$dir"
+  return "$fail"
+}
+
+if [ "$named" -eq 1 ]; then
+  rc=0
+  run_twins ${passed[@]+"${passed[@]}"} || rc=1
+  if [ "$runner" -eq 1 ]; then
+    test/run ${passed[@]+"${passed[@]}"} || rc=1
+  fi
+  [ "$rc" -ne 0 ] || echo "bin/test: ${#twins[@]} passed"
+  exit "$rc"
+fi
+
 if [ ! -x test/run ]; then
   echo "bin/test: no executable test/run" >&2
   exit 1
 fi
-exec test/run ${args[@]+"${args[@]}"}
+if [ "$runner" -eq 1 ]; then
+  exec test/run ${passed[@]+"${passed[@]}"}
+fi
+
+findings="$(twin_findings)"
+if [ -n "$findings" ]; then
+  printf '%s\n' "$findings" | sed 's/^/bin\/test: /' >&2
+  exit 1
+fi
+while IFS= read -r twin; do
+  [ -z "$twin" ] || twins+=("$twin")
+done < <(shell_tests)
+rc=0
+if [ "${#twins[@]}" -gt 0 ]; then
+  run_twins ${passed[@]+"${passed[@]}"} || rc=1
+fi
+test/run ${passed[@]+"${passed[@]}"} || rc=1
+[ "$rc" -ne 0 ] || echo "bin/test: ${#twins[@]} passed"
+exit "$rc"

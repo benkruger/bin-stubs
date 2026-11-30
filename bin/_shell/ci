@@ -56,6 +56,7 @@ start_step build "$here/build"
 start_step test "$here/test"
 finish_steps || exit 1
 
+tally="$(awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$log")"
 mkdir -p "$(dirname "$sentinel")"
 printf '%s\n' "$pre_hash" >"$sentinel"
-echo "bin/ci: gate green ($branch) — sentinel written."
+echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."

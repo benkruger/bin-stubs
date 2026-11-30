@@ -9,7 +9,6 @@ kit_plants() {
 
 green_tally() {
   local app="$1" lang="$2" green="^bin/ci: gate green \([^)]*\) — [1-9][0-9]* passed — sentinel written\.$"
-  [ "$lang" != shell ] || return 0
   grep -qE "$green" "${LAST_LOG}" || die "$lang did not count its passing tests on green"
   [ "$lang" = typescript ] || return 0
   FORCE_COLOR=1 expect_ok leaf "$app" "$lang" ci --force
