@@ -10,9 +10,9 @@
   a twin test (TypeScript, JavaScript, Python, Rails, shell) fails, as
   `deleted_twin_findings` reports, a source whose twin was deleted and a test
   whose source was deleted while no other source takes it as its twin.
-  `tests/run` fails a Rust or iOS `bin/changed` that skips its suite when
-  only a file was deleted, a twin language whose `bin/changed` passes either
-  deletion, and a TypeScript, JavaScript or Rails one that fails a source
-  moved to another name its twin still maps to. Trigger: any change to a
-  `bin/changed` or to `bin/lib/deletions.sh`.
-<!-- audited: a266d1686f3c -->
+  bin-stubs' twin tests fail a Rust or iOS `bin/changed` that skips its
+  suite when only a file was deleted, a twin language whose `bin/changed`
+  passes either deletion, and a TypeScript, JavaScript or Rails one that
+  fails a source moved to another name its twin still maps to. Trigger: any
+  change to a `bin/changed` or to `bin/lib/deletions.sh`.
+<!-- audited: b489b900e931 -->

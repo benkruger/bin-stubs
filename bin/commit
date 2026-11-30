@@ -374,27 +374,30 @@ EOF
 }
 
 review_session() {
-  local out
-  out="$(claude -p --output-format json --json-schema "$FINDINGS_SCHEMA" \
+  claude -p --output-format json --json-schema "$FINDINGS_SCHEMA" \
     --setting-sources "" --no-session-persistence --permission-mode dontAsk \
     --tools Read,Glob,Grep --allowedTools Read Glob Grep \
-    <"$1" 2>"$WORK/claude.err")" || return 1
-  jq -ce '.structured_output.findings | arrays' <<<"$out"
+    <"$1" >"$WORK/claude.out" 2>"$WORK/claude.err" || return 1
+  jq -ce '.structured_output.findings | arrays' "$WORK/claude.out"
 }
 
 fix_session() {
-  local prompt="$1" allowed="$2" out count i path
-  out="$(claude -p --output-format json --json-schema "$FIXES_SCHEMA" \
+  local prompt="$1" allowed="$2" out="$WORK/claude.out" count i path
+  claude -p --output-format json --json-schema "$FIXES_SCHEMA" \
     --setting-sources "" --no-session-persistence --permission-mode dontAsk \
     --tools Read,Glob,Grep --allowedTools Read Glob Grep \
-    <"$prompt" 2>"$WORK/claude.err")" || return 1
-  count="$(jq -e '.structured_output.files | arrays | length' <<<"$out")" || return 1
+    <"$prompt" >"$out" 2>"$WORK/claude.err" || return 1
+  count="$(jq -e '.structured_output.files | arrays | length' "$out")" || return 1
   for ((i = 0; i < count; i++)); do
-    path="$(jq -r ".structured_output.files[$i].path" <<<"$out")"
+    path="$(jq -r ".structured_output.files[$i].path" "$out")"
     grep -qxF -- "$path" "$allowed" || continue
-    jq -j ".structured_output.files[$i].content" <<<"$out" >"$path"
+    jq -j ".structured_output.files[$i].content" "$out" >"$path"
     printf '%s\n' "$path" >>"$WORK/written"
   done
+}
+
+keep_session() {
+  cat "$WORK/claude.out" "$WORK/claude.err" >"$1" 2>/dev/null || true
 }
 
 is_rule_file() {
@@ -549,7 +552,8 @@ review_rules() {
   mkdir -p "$log"
   audit_prompt "${files[@]}" >"$WORK/audit-prompt"
   if ! findings="$(review_session "$WORK/audit-prompt")"; then
-    printf '%s' "rule audit: the auditor session never submitted a verdict" >"$WORK/review"
+    keep_session "$log/round-0-review-error.txt"
+    printf 'rule audit: the auditor session never submitted a verdict\nreview log: %s' "$log" >"$WORK/review"
     return 1
   fi
   printf '%s\n' "$findings" >"$log/round-0-findings.json"
@@ -562,7 +566,7 @@ review_rules() {
     round=$((round + 1))
     if ! fix_files "$findings"; then
       stopped="the fix in round $round failed or named no file it may change"
-      cp "$WORK/claude.err" "$log/round-$round-fix-error.txt" 2>/dev/null || true
+      keep_session "$log/round-$round-fix-error.txt"
       break
     fi
     cp "$WORK/written" "$log/round-$round-fixed.txt"
@@ -573,7 +577,7 @@ review_rules() {
     recheck_prompt "$findings" "${files[@]}" >"$WORK/recheck-prompt"
     if ! rechecked="$(review_session "$WORK/recheck-prompt")"; then
       stopped="the review in round $round submitted no verdict"
-      cp "$WORK/claude.err" "$log/round-$round-review-error.txt" 2>/dev/null || true
+      keep_session "$log/round-$round-review-error.txt"
       break
     fi
     printf '%s\n' "$rechecked" >"$log/round-$round-findings.json"

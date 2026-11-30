@@ -2,85 +2,18 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
-# shellcheck source=lib.sh
-. "$HERE/lib.sh"
-trap 'stop_spin' EXIT
+# shellcheck source=../test/lib/harness.sh
+. "$REPO/test/lib/harness.sh"
 
-force=0
 for arg in "$@"; do
   case "$arg" in
-    --force) force=1 ;;
+    --force) ;;
     *)
       echo "usage: tests/run [--force]" >&2
       exit 2
       ;;
   esac
 done
-
-LANGUAGES=(typescript javascript python rails rust ios shell)
-SHARED=(bin tests/lib.sh tests/run)
-PASSES="$REPO/.flow-states/$(git -C "$REPO" rev-parse --abbrev-ref HEAD)/tests"
-
-llvm_cov_version() {
-  local cov
-  cov="$(command -v llvm-cov || printf '%s/bin/llvm-cov' "$(brew --prefix llvm 2>/dev/null)")"
-  "$cov" --version 2>&1 || echo missing
-}
-
-tool_versions() {
-  local probe cmd=()
-  for probe in "node --version" "npm --version" "uv --version" "uv python find" "ruby --version" "bundle --version" \
-    "rustc --version" "cargo --version" "cargo llvm-cov --version" "swift --version" "xcodebuild -version" \
-    "shellcheck --version" "shfmt --version" "jq --version" "rg --version" "bash --version" "git --version" \
-    "perl --version"; do
-    read -r -a cmd <<<"$probe"
-    printf '%s: %s\n' "$probe" "$("${cmd[@]}" 2>&1 || echo missing)"
-  done
-  printf 'llvm-cov: %s\n' "$(llvm_cov_version)"
-  if command -v markdownlint-cli2 >/dev/null 2>&1; then
-    printf 'markdownlint-cli2: %s\n' "$(markdownlint-cli2 --help 2>&1 | head -n 1 || true)"
-  else
-    printf 'markdownlint-cli2: missing\n'
-  fi
-}
-
-inputs_hash() {
-  local path sum list
-  local files=() links=() digest=(shasum -a 256)
-  ! command -v sha256sum >/dev/null 2>&1 || digest=(sha256sum)
-  list="$(mktemp "$WORK/inputs.XXXXXX")"
-  git -C "$REPO" ls-files -z --cached --others --exclude-standard -- "$@" >"$list" || return 1
-  while IFS= read -r -d '' path; do
-    [ ! -L "$REPO/$path" ] || links+=("$path -> $(readlink "$REPO/$path")")
-    [ -f "$REPO/$path" ] && files+=("$path")
-  done <"$list"
-  rm -f "$list"
-  sum="$({
-    [ "${#links[@]}" -eq 0 ] || printf 'link %s\n' "${links[@]}"
-    printf '%s\n' "${files[@]}"
-    git -C "$REPO" hash-object -- "${files[@]}"
-    printf '%s\n' "$TOOLS"
-  } | "${digest[@]}")" || return
-  printf '%s\n' "${sum%% *}"
-}
-
-part() {
-  local name="$1" inputs="$2" hash saved pass="$PASSES/$1"
-  local extra=()
-  shift 2
-  read -r -a extra <<<"$inputs"
-  hash="$(inputs_hash "${SHARED[@]}" "${extra[@]}")" || die "tests/run: git could not list the files $name reads"
-  saved=""
-  [ ! -f "$pass" ] || read -r saved <"$pass" || true
-  if [ "$force" -eq 0 ] && [ -n "$saved" ] && [ "$saved" = "$hash" ]; then
-    printf 'bin/ci: %s unchanged since its last pass\n' "$name"
-    return 0
-  fi
-  rm -f "$pass"
-  "$@"
-  mkdir -p "$PASSES"
-  printf '%s\n' "$hash" >"$pass"
-}
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/bin-stubs-run.XXXXXX")"
 trap 'stop_spin; rm -rf "$WORK"' EXIT
@@ -121,86 +54,6 @@ if [ -f "$REPO/checks/picomatch-fix" ]; then
   stop_spin "✓"
 fi
 
-sourced() {
-  local file lib seen=" " queue=("$HERE/$1")
-  while [ "${#queue[@]}" -gt 0 ]; do
-    file="${queue[0]}"
-    queue=("${queue[@]:1}")
-    while IFS= read -r lib; do
-      case "$seen" in
-        *" tests/$lib "*) continue ;;
-      esac
-      [ -f "$HERE/$lib" ] || continue
-      seen+="tests/$lib "
-      queue+=("$HERE/$lib")
-    done < <(sed -nE 's/^[[:space:]]*(\.|source)[[:space:]]+"?[$][{]?HERE[}]?"?\/(lib\/[^"[:space:]]+)"?([[:space:]].*)?$/\2/p' "$file")
-  done
-  printf '%s' "${seen# }"
-}
-
-run_part() {
-  local patch=""
-  case "$1" in
-    guards)
-      say "repo guards (starter suite on this repo)"
-      expect_ok "$REPO/starter/tests/run"
-      ;;
-    core) part core "starter $(sourced core)tests/core .claude checks ${LANGUAGES[*]}" "$HERE/core" ;;
-    *)
-      [ "$1" != typescript ] || patch=tests/picomatch-ghsa-fc5q-39xc-vjpf.patch
-      part "$1" "$(sourced language)tests/language $patch" "$HERE/language" "$1"
-      ;;
-  esac
-}
-
-progress() {
-  local began="$1" total="$2" finished tests secs
-  while :; do
-    finished="$(find "$WORK/done" -type f | wc -l | tr -d ' ')"
-    [ "$finished" -lt "$total" ] || break
-    tests="$(cat "$WORK"/logs/* | grep -c '^bin/ci: ' || true)"
-    secs=$((${EPOCHSECONDS:-$(date +%s)} - began))
-    printf '\rbin/ci: suite %d/%d parts done, %d tests, %dm%02ds\033[K' "$finished" "$total" "$tests" \
-      "$((secs / 60))" "$((secs % 60))"
-    sleep 1
-  done
-  printf '\r\033[K'
-}
-
-run_parts() {
-  local name rc failed=0 i=0 pids=() tests full="$PASSES/last-run.log"
-  mkdir -p "$WORK/logs" "$WORK/done" "$PASSES"
-  : >"$full"
-  for name in "$@"; do
-    (
-      trap 'touch "$WORK/done/$name"' EXIT
-      run_part "$name" >"$WORK/logs/$name" 2>&1
-    ) &
-    pids+=("$!")
-  done
-  [ ! -t 1 ] || progress "${EPOCHSECONDS:-$(date +%s)}" "$#"
-  for name in "$@"; do
-    rc=0
-    wait "${pids[$i]}" || rc=$?
-    i=$((i + 1))
-    { printf '═══ %s\n' "$name" && cat "$WORK/logs/$name"; } >>"$full"
-    tests="$(grep -c '^bin/ci: ' "$WORK/logs/$name" || true)"
-    if [ "$rc" -ne 0 ]; then
-      failed=1
-      if grep -q '^FAIL: ' "$WORK/logs/$name"; then
-        sed -n '/^FAIL: /,$p' "$WORK/logs/$name"
-      else
-        cat "$WORK/logs/$name"
-      fi
-    elif grep -q 'unchanged since its last pass$' "$WORK/logs/$name"; then
-      printf 'bin/ci: %s unchanged since its last pass\n' "$name"
-    else
-      printf 'bin/ci: %s ✓ (%s test%s)\n' "$name" "$tests" "$([ "$tests" = 1 ] || echo s)"
-    fi
-  done
-  printf 'bin/ci: full suite log: %s\n' "$full"
-  return "$failed"
-}
-
-TOOLS="$(TMPDIR="$WORK" NODE_DISABLE_COMPILE_CACHE=1 tool_versions)"
-run_parts guards core "${LANGUAGES[@]}"
+say "repo guards (starter suite on this repo)"
+expect_ok "$REPO/starter/tests/run"
+stop_spin "✓"

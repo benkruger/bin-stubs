@@ -74,6 +74,7 @@ done
 run_twins() {
   local dir jobs i rc fail=0 pids=()
   dir="$(mktemp -d "${TMPDIR:-/tmp}/bin-shell-test.XXXXXX")"
+  mkdir "$dir/shared"
   jobs="$(getconf _NPROCESSORS_ONLN)"
   for i in "${!twins[@]}"; do
     if [ "${#pids[@]}" -ge "$jobs" ]; then
@@ -82,7 +83,7 @@ run_twins() {
     fi
     (
       rc=0
-      "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null || rc=$?
+      BIN_TEST_SHARED="$dir/shared" "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null || rc=$?
       printf '%s\n' "$rc" >"$dir/$i.rc"
     ) &
     pids+=("$!")

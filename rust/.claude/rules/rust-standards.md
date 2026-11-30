@@ -30,12 +30,12 @@ coverage.
   `Cargo.lock` does not match `Cargo.toml`.
 - `bin/build`, `bin/lint` and `bin/test` run cargo offline, with
   `CARGO_NET_OFFLINE=true`, so only `bin/dependencies` reaches the network;
-  `tests/run` fails one that runs cargo without it.
+  bin-stubs' twin tests fail one that runs cargo without it.
 - `rust-toolchain.toml` pins the toolchain. Outside CI, `bin/ci` fails when
   the file is missing or names no channel and, for a numbered channel,
   unless that rustc is active. Every Rust script, `bin/dependencies`
   included, runs with `RUSTUP_AUTO_INSTALL=0`, so rustup never installs the
-  pinned toolchain; `tests/run` fails when `bin/dependencies` or the
-  scripts' shared toolchain setup leaves it unset.
+  pinned toolchain; bin-stubs' twin tests fail when `bin/dependencies` or
+  the scripts' shared toolchain setup leaves it unset.
 - Trigger: any change to a Rust `bin/` script.
-<!-- audited: 0ba30d648645 -->
+<!-- audited: 12af911ee3ad -->

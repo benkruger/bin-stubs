@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BIN_STUBS="$(cd "$HERE/.." && pwd)"
+# shellcheck source=harness.sh
+. "$HERE/lib/harness.sh"
+# shellcheck source=seeds.sh
+. "$HERE/lib/seeds.sh"
+# shellcheck source=configs.sh
+. "$HERE/lib/configs.sh"
+# shellcheck source=dispatch.sh
+. "$HERE/lib/dispatch.sh"
+# shellcheck source=fingerprints.sh
+. "$HERE/lib/fingerprints.sh"
+# shellcheck source=root.sh
+. "$HERE/lib/root.sh"
+# shellcheck source=guards.sh
+. "$HERE/lib/guards.sh"
+# shellcheck source=commit.sh
+. "$HERE/lib/commit.sh"
+# shellcheck source=workflow.sh
+. "$HERE/lib/workflow.sh"
+# shellcheck source=xcode.sh
+. "$HERE/lib/xcode.sh"
+# shellcheck source=plants.sh
+. "$HERE/lib/plants.sh"
+# shellcheck source=core.sh
+. "$HERE/lib/core.sh"
+# shellcheck source=language.sh
+. "$HERE/lib/language.sh"
+# shellcheck source=twins.sh
+. "$HERE/lib/twins.sh"
+# shellcheck source=lint_plants.sh
+. "$HERE/lib/lint_plants.sh"
+# shellcheck source=build_plants.sh
+. "$HERE/lib/build_plants.sh"
+# shellcheck source=test_plants.sh
+. "$HERE/lib/test_plants.sh"
+# shellcheck source=format_plants.sh
+. "$HERE/lib/format_plants.sh"
+# shellcheck source=ci_plants.sh
+. "$HERE/lib/ci_plants.sh"
+# shellcheck source=changed_plants.sh
+. "$HERE/lib/changed_plants.sh"
+unset APP_DIR FLOW_CHECKED_APP ROOT_APP
+start_work
+export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
+export XDG_CACHE_HOME="$WORK/cache"
+
+run_test() {
+  WORK="$WORK/$1"
+  mkdir -p "$WORK"
+  cd "$WORK" || return
+  "$1"
+}
+
+run_tests() {
+  run_all "$WORK/logs" run_test "$@"
+}

@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+
+wrapper_case() {
+  local script="$1" dir="$WORK/wrapper"
+  say "bin/$script hands its arguments to the dispatcher as the $script phase"
+  mkdir -p "$dir"
+  cp "$BIN_STUBS/bin/$script" "$dir/$script"
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "dispatch %s\n" "$*"' >"$dir/_dispatch"
+  chmod +x "$dir/_dispatch"
+  expect_ok "$dir/$script" --one "two words"
+  grep -qx "dispatch $script --one two words" "${LAST_LOG}" || die "bin/$script did not hand its arguments to the dispatcher"
+}
+
+test_wrapper_build() { wrapper_case build; }
+test_wrapper_changed() { wrapper_case changed; }
+test_wrapper_ci() { wrapper_case ci; }
+test_wrapper_dependencies() { wrapper_case dependencies; }
+test_wrapper_format() { wrapper_case format; }
+test_wrapper_lint() { wrapper_case lint; }
+test_wrapper_test() { wrapper_case test; }
+
+test_root_changed_guards() {
+  say "bin/_root-changed runs the repo's guards"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  mkdir -p "$repo/bin" "$repo/tests"
+  cp "$BIN_STUBS/bin/_root-changed" "$repo/bin/_root-changed"
+  run_log "$repo/bin/_root-changed"
+  assert_rc 1 "bin/_root-changed with no guards"
+  grep -qx "root-suite: no executable tests/guards" "${LAST_LOG}" || die "bin/_root-changed ran with no guards"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "guards ran"' >"$repo/tests/guards"
+  chmod +x "$repo/tests/guards"
+  expect_ok "$repo/bin/_root-changed"
+  grep -qx "guards ran" "${LAST_LOG}" || die "bin/_root-changed did not run the guards"
+}
+
+test_stamp_rules() {
+  say "bin/stamp-rules stamps a rule with the hash of its body"
+  local rule="$WORK/rule.md" first
+  run_log "$BIN_STUBS/bin/stamp-rules"
+  assert_rc 2 "bin/stamp-rules with no rule"
+  printf '# Rule\n\nA rule.\n\n\n' >"$rule"
+  expect_ok "$BIN_STUBS/bin/stamp-rules" "$rule"
+  grep -qE '^<!-- audited: [0-9a-f]{12} -->$' "$rule" || die "bin/stamp-rules wrote no stamp"
+  [ "$(grep -c 'audited:' "$rule")" -eq 1 ] || die "bin/stamp-rules wrote more than one stamp"
+  first="$(cat "$rule")"
+  expect_ok "$BIN_STUBS/bin/stamp-rules" "$rule"
+  assert_eq "$(cat "$rule")" "$first" "a rule stamped twice"
+  printf 'More.\n' >>"$rule"
+  expect_ok "$BIN_STUBS/bin/stamp-rules" "$rule"
+  [ "$(cat "$rule")" != "$first" ] || die "bin/stamp-rules kept a stamp its body no longer matches"
+}
+
+test_one_app() {
+  say "a one-app script refuses an app with no script of its name"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  mkdir -p "$repo/py"
+  printf '[project]\nname = "py"\n' >"$repo/py/pyproject.toml"
+  run_log "$repo/bin/qa" py
+  assert_rc 2 "bin/qa on an app with no qa script"
+  grep -qx "bin/qa: a python app has no bin/qa" "${LAST_LOG}" || die "bin/qa did not say the app has no qa"
+  run_log "$repo/bin/qa" nothing
+  assert_rc 2 "bin/qa on a folder that is no app"
+  grep -q "^usage: bin/qa \[app\] \[args...\]" "${LAST_LOG}" || die "bin/qa on a folder that is no app gave no usage"
+}
+
+quiet() {
+  bash -c '. "$1"; shift; run_quiet "$@"' _ "$BIN_STUBS/bin/_rails/_run_quiet" "$@"
+}
+
+test_run_quiet() {
+  say "Rails' run_quiet shows a step's output only when it fails"
+  run_log quiet passes echo hidden
+  assert_rc 0 "run_quiet on a passing step"
+  grep -qx "  ✓ passes" "${LAST_LOG}" || die "run_quiet did not report a passing step"
+  grep -q "hidden" "${LAST_LOG}" && die "run_quiet showed a passing step's output"
+  run_log quiet breaks sh -c "echo shown; exit 3"
+  assert_rc 3 "run_quiet on a failing step"
+  grep -qx "  ✗ breaks" "${LAST_LOG}" || die "run_quiet did not report a failing step"
+  grep -qx "shown" "${LAST_LOG}" || die "run_quiet hid a failing step's output"
+}
+
+test_shell_scripts() {
+  say "a shell app's scripts are its .sh and .bash files and its bash or sh shebang files"
+  local repo got
+  repo="$(new_repo)"
+  keep "$repo"
+  mkdir -p "$repo/node_modules" "$repo/.flow-states" "$repo/lib"
+  printf 'echo a\n' >"$repo/a.sh"
+  printf 'echo b\n' >"$repo/lib/b.bash"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo c' >"$repo/c"
+  printf '%s\n' '#!/bin/sh' 'echo d' >"$repo/d"
+  printf '%s\n' '#!/usr/bin/env python3' 'print(1)' >"$repo/e"
+  printf 'echo f\n' >"$repo/node_modules/f.sh"
+  printf 'echo g\n' >"$repo/.flow-states/g.sh"
+  ln -s a.sh "$repo/link.sh"
+  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e node_modules/f.sh .flow-states/g.sh link.sh |
+    bash -c '. "$1"; shell_scripts' _ "$BIN_STUBS/bin/_shell/lib/scripts.sh")"
+  assert_eq "$(printf '%s\n' "$got" | tr '\n' ' ')" "a.sh lib/b.bash c d " "the shell scripts of an app"
+}
+
+in_dir() {
+  local dir="$1"
+  shift
+  (cd "$dir" && "$@")
+}
+
+test_pre_commit() {
+  say "the pre-commit hook passes only a commit bin/commit made"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  run_log in_dir "$repo" "$BIN_STUBS/starter/.githooks/pre-commit"
+  assert_rc 1 "a commit with no marker"
+  grep -q "commit with bin/commit <branch> <msgfile>" "${LAST_LOG}" || die "the pre-commit hook passed a commit bin/commit did not make"
+  printf 'nonce-1\n' >"$repo/.git/flow-commit-marker"
+  run_log in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-2 "$BIN_STUBS/starter/.githooks/pre-commit"
+  assert_rc 1 "a commit whose nonce does not match the marker"
+  [ ! -e "$repo/.git/flow-commit-marker" ] || die "the pre-commit hook left its marker behind"
+  printf 'nonce-1\n' >"$repo/.git/flow-commit-marker"
+  expect_ok in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-1 "$BIN_STUBS/starter/.githooks/pre-commit"
+}
+
+check_case() {
+  local name="$1" stubs="$WORK/date-stubs"
+  say "checks/$name passes before its revisit date and fails from it"
+  grep -qE '^pins=[a-z0-9@/._-]+$' "$BIN_STUBS/checks/$name" || die "checks/$name names no pin"
+  grep -qE '^revisit=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$BIN_STUBS/checks/$name" || die "checks/$name holds no revisit date"
+  mkdir -p "$stubs"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo 2000-01-01' >"$stubs/date"
+  chmod +x "$stubs/date"
+  expect_ok env PATH="$stubs:$PATH" "$BIN_STUBS/checks/$name"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo 2999-01-01' >"$stubs/date"
+  run_log env PATH="$stubs:$PATH" "$BIN_STUBS/checks/$name"
+  assert_rc 1 "checks/$name past its revisit date"
+  grep -q "^checks/$name: revisit date .* reached" "${LAST_LOG}" || die "checks/$name did not say its date was reached"
+}
+
+test_check_glob_latest() { check_case glob-latest; }
+test_check_minimatch_latest() { check_case minimatch-latest; }
+test_check_picomatch_fix() { check_case picomatch-fix; }
+test_check_typescript_6_0() { check_case typescript-6.0; }
+
+sources_case() {
+  local lib="$1" dir="$WORK/sources" pair got want=""
+  shift
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  git -C "$dir" init -q
+  for pair in "$@"; do
+    mkdir -p "$dir/$(dirname "${pair%% *}")" "$dir/$(dirname "${pair#* }")"
+    printf '%s\n' '#!/usr/bin/env bash' 'echo source' >"$dir/${pair%% *}"
+    : >"$dir/${pair#* }"
+    want+="${pair%% *} > ${pair#* } < ${pair%% *}"$'\n'
+  done
+  got="$(cd "$dir" && bash -c '. "$1"; . "$2"; shift 2; for pair in "$@"; do
+    printf "%s > %s < %s\n" "${pair%% *}" "$(test_for_source "${pair%% *}")" "$(source_for_test "${pair#* }")"; done' \
+    _ "$BIN_STUBS/bin/lib/apps.sh" "$lib" "$@")"
+  assert_eq "$got"$'\n' "$want" "the twins $lib maps"
+}
+
+test_sources_typescript() {
+  say "TypeScript pairs each source with its twin test"
+  sources_case "$BIN_STUBS/bin/_typescript/lib/sources.sh" "src/a/b.ts tests/a/b.test.ts" "src/c.tsx tests/c.test.tsx"
+}
+
+test_sources_javascript() {
+  say "JavaScript pairs each source with its twin test"
+  sources_case "$BIN_STUBS/bin/_javascript/lib/sources.sh" "src/a/b.js tests/a/b.test.js" "src/c.mjs tests/c.test.mjs"
+}
+
+test_sources_python() {
+  say "Python pairs each source with its twin test"
+  sources_case "$BIN_STUBS/bin/_python/lib/sources.sh" "src/a/b.py tests/a/test_b.py" "src/c.py tests/test_c.py"
+}
+
+test_sources_rails() {
+  say "Rails pairs each source with its twin test"
+  sources_case "$BIN_STUBS/bin/_rails/lib/sources.sh" "app/models/b.rb test/models/b_test.rb" "lib/c.rb test/lib/c_test.rb"
+}
+
+test_sources_shell() {
+  say "shell pairs each script with its twin test"
+  sources_case "$BIN_STUBS/bin/_shell/lib/sources.sh" "bin/tool test/bin/tool_test.sh" "lib/c.sh test/lib/c_test.sh"
+}
+
+lang_format() {
+  local lang="$1" repo app
+  say "$lang bin/format rewrites only what --check reports"
+  committed_app
+  unformat "$app" "$lang"
+  expect_fail leaf "$app" "$lang" format --check "$(source_of "$lang")"
+  formatted "$app" "$lang" && die "$lang format --check rewrote the source"
+  expect_ok leaf "$app" "$lang" format "$(source_of "$lang")"
+  formatted "$app" "$lang" || die "$lang format did not rewrite the source"
+  expect_ok leaf "$app" "$lang" format --check --all
+}
+
+lang_dependencies() {
+  local lang="$1" repo app
+  say "$lang bin/dependencies installs what every other script needs"
+  fresh_app
+  case "$lang" in
+    shell) ;;
+    *)
+      expect_fail leaf "$app" "$lang" test
+      grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang test ran without its packages"
+      ;;
+  esac
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_ok leaf "$app" "$lang" test
+}
+
+test_shell_shared_folder() {
+  say "shell bin/test hands every twin of a run one shared folder and removes it after"
+  local lang=shell repo app record="$WORK/shared-seen" name
+  fresh_app
+  for name in one two; do
+    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "[ -d \"\$BIN_TEST_SHARED\" ]" \
+      "printf '%s\n' \"\$BIN_TEST_SHARED\" >>\"$record\"" >"$app/test/${name}_test.sh"
+    chmod +x "$app/$name" "$app/test/${name}_test.sh"
+  done
+  expect_ok leaf "$app" "$lang" test --all
+  assert_eq "$(wc -l <"$record" | tr -d ' ')" 2 "the twins that saw a shared folder"
+  assert_eq "$(sort -u "$record" | wc -l | tr -d ' ')" 1 "the shared folders the twins saw"
+  [ ! -e "$(head -n 1 "$record")" ] || die "shell bin/test left the twins' shared folder behind"
+}
+
+test_shell_format() { lang_format shell; }
+test_python_dependencies() { lang_dependencies python; }
+test_rust_dependencies() { lang_dependencies rust; }
+test_shell_dependencies() { lang_dependencies shell; }

@@ -16,8 +16,8 @@ in the repo.
   `bin/`.
 - Run on the app at the repo root, a gate script leaves out every file in
   a top-level folder that `is_app_dir` in `bin/lib/apps.sh` names, since
-  that folder's app runs on its own; `tests/run` fails a root app's
-  `changed`, `format`, `lint` or `build` that lists, rewrites or checks a
-  file in such a folder. Trigger: a change to how a gate script lists its
-  files.
-<!-- audited: 2b53e0967228 -->
+  that folder's app runs on its own; bin-stubs' twin tests fail a root
+  app's `changed`, `format`, `lint` or `build` that lists, rewrites or
+  checks a file in such a folder. Trigger: a change to how a gate script
+  lists its files.
+<!-- audited: 59978455ef45 -->

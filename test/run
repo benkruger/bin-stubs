@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/suite.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite.sh"
+run_tests test_settings test_copies_match test_die_fixture test_helper_failure test_runs_in_work test_pins

@@ -1,0 +1,457 @@
+#!/usr/bin/env bash
+
+fresh_app() {
+  repo="$(new_repo)"
+  keep "$repo"
+  app="$repo/$lang"
+  mkdir -p "$app"
+  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  seed_of "$lang" "$app"
+}
+
+build_template() {
+  local work="$WORK"
+  WORK="$1/template"
+  mkdir -p "$WORK"
+  fresh_app
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_ok leaf "$app" "$lang" format --all
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "$lang app"
+  TEMPLATE="$repo"
+  WORK="$work"
+}
+
+shared_template() {
+  local dir="$BIN_TEST_SHARED/template-$lang"
+  if mkdir "$dir" 2>/dev/null; then
+    if (
+      build_template "$dir"
+      printf '%s\n' "$TEMPLATE" >"$dir/repo.new"
+      mv "$dir/repo.new" "$dir/repo"
+    ) >"$dir/build.log" 2>&1; then
+      :
+    else
+      : >"$dir/failed"
+    fi
+  fi
+  while [ ! -f "$dir/repo" ]; do
+    [ ! -f "$dir/failed" ] || die "the shared $lang app did not build: $(cat "$dir/build.log")"
+    sleep 1
+  done
+  TEMPLATE="$(cat "$dir/repo")"
+}
+
+shared_picomatch() {
+  if [ -z "${BIN_TEST_SHARED:-}" ]; then
+    fixed_picomatch >/dev/null
+    return 0
+  fi
+  if mkdir "$PICOMATCH_DIR.lock" 2>/dev/null; then
+    if fixed_picomatch >/dev/null; then
+      : >"$PICOMATCH_DIR.ready"
+    else
+      : >"$PICOMATCH_DIR.failed"
+    fi
+  fi
+  while [ ! -f "$PICOMATCH_DIR.ready" ]; do
+    [ ! -f "$PICOMATCH_DIR.failed" ] || die "the shared picomatch did not build"
+    sleep 1
+  done
+}
+
+ensure_template() {
+  local repo app
+  [ -n "${TEMPLATE:-}" ] || committed_app
+}
+
+committed_app() {
+  local copy
+  if [ -z "${TEMPLATE:-}" ]; then
+    if [ -n "${BIN_TEST_SHARED:-}" ] && [ -d "$BIN_TEST_SHARED" ]; then
+      shared_template
+    else
+      build_template "$WORK"
+    fi
+  fi
+  copy="$WORK"
+  if [ -n "${BIN_TEST_SHARED:-}" ] && [ "${TEMPLATE#"$BIN_TEST_SHARED"/}" != "$TEMPLATE" ]; then
+    mkdir -p "$BIN_TEST_SHARED/copies"
+    copy="$BIN_TEST_SHARED/copies"
+  fi
+  copy="$(mktemp -d "$copy/copy.XXXXXX")"
+  rmdir "$copy"
+  cp -cR "${TEMPLATE%/*}" "$copy" 2>/dev/null || cp -R "${TEMPLATE%/*}" "$copy"
+  repo="$copy/${TEMPLATE##*/}"
+  keep "$repo"
+  app="$repo/$lang"
+}
+
+section_sentinels() {
+  local repo app sent hash step mode
+  fresh_app
+  case "$lang" in
+    ios | shell) ;;
+    *)
+      expect_fail leaf "$app" "$lang" ci
+      grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang ci ran without its packages"
+      expect_fail leaf "$app" "$lang" test
+      grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang test ran without its packages"
+      expect_ok leaf "$app" "$lang" changed --files
+      ;;
+  esac
+  [ "$lang" != javascript ] || old_biome "$app/biome.json"
+  expect_ok leaf "$app" "$lang" dependencies
+  [ "$lang" != javascript ] || biome_migrations "$app"
+  case "$lang" in
+    typescript | javascript)
+      cp "$app/package-lock.json" "$WORK/lock.keep"
+      jq '.packages |= with_entries(if .key | startswith("node_modules/") then .value.version = "99.0.0" else . end)' \
+        "$WORK/lock.keep" >"$app/package-lock.json"
+      expect_fail leaf "$app" "$lang" test
+      grep -q "node_modules does not match package-lock.json; run bin/dependencies" "${LAST_LOG}" ||
+        die "$lang ran on packages its lockfile does not pin"
+      mv "$WORK/lock.keep" "$app/package-lock.json"
+      ;;
+  esac
+  expect_fail leaf "$app" "$lang" ci
+  grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci passed unformatted code"
+  formatted "$app" "$lang" && die "$lang ci rewrote the source"
+  expect_ok leaf "$app" "$lang" format --all
+  formatted "$app" "$lang" || die "$lang format did not rewrite the source"
+  expect_ok leaf "$app" "$lang" ci
+  grep -q "bin/ci: \[1/4\] format" "${LAST_LOG}" || die "$lang did not print the format step"
+  grep -q "bin/ci: \[4/4\] test" "${LAST_LOG}" || die "$lang did not print the test step"
+  grep -q "sentinel written" "${LAST_LOG}" || die "$lang first run did not write a sentinel"
+  green_tally "$app" "$lang"
+  sent="$(sentinel_file "$app")"
+  [ -f "$sent" ] || die "$lang sentinel missing"
+  hash="$(cat "$sent")"
+  expect_ok leaf "$app" "$lang" ci
+  grep -q "sentinel written" "${LAST_LOG}" && die "$lang second run rewrote the sentinel"
+  assert_eq "$(cat "$sent")" "$hash" "$lang skip changed the hash"
+  echo "sibling" >"$repo/NOTES.txt"
+  expect_ok leaf "$app" "$lang" ci
+  grep -q "sentinel written" "${LAST_LOG}" && die "$lang sibling edit rewrote the sentinel"
+  assert_eq "$(cat "$sent")" "$hash" "$lang sibling edit changed the hash"
+  printf '\n' >>"$repo/bin/_$lang/build"
+  expect_ok leaf "$app" "$lang" ci
+  grep -q "sentinel written" "${LAST_LOG}" || die "$lang kept its saved pass after its own script changed"
+  hash="$(cat "$sent")"
+  red_file "$app" "$lang"
+  expect_fail leaf "$app" "$lang" ci
+  assert_eq "$(cat "$sent")" "$hash" "$lang red run replaced the certificate"
+  expect_fail leaf "$app" "$lang" ci
+  for step in "1/4] format" "2/4] lint" "3/4] build"; do
+    grep -qF "[$step ✓ (unchanged since it passed)" "${LAST_LOG}" || die "$lang reran [$step on the tree it passed"
+  done
+  grep -qF "[4/4] test ✗" "${LAST_LOG}" || die "$lang did not rerun the step that failed"
+  expect_fail leaf "$app" "$lang" ci --force
+  grep -qF "(unchanged since it passed)" "${LAST_LOG}" && die "$lang --force skipped a step"
+  rm -f "$app/tests/red.test.ts" "$app/tests/red.test.js" "$app/tests/test_red.py" \
+    "$app/test/red_test.rb" "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/red" "$app/test/red_test.sh"
+  if orphan_file "$app" "$lang"; then
+    expect_fail leaf "$app" "$lang" ci
+    grep -q "bin/test: no source for test" "${LAST_LOG}" || die "$lang passed a test with no source"
+    case "$lang" in
+      javascript | python)
+        grep -q "bin/test: no source for test tests/orphan_test" "${LAST_LOG}" ||
+          die "$lang passed a test its runner names *_test with no source"
+        ;;
+    esac
+    rm -f "$app/tests/orphan.test.ts" "$app/tests/orphan.test.js" "$app/tests/test_orphan.py" \
+      "$app/test/orphan_test.rb" "$app/tests/orphan_test.js" "$app/tests/orphan_test.py"
+  fi
+  mode="$(mode_file_of "$lang")"
+  [ -f "$app/$mode" ] || printf 'notes\n' >"$app/$mode"
+  cp "$repo/bin/_$lang/test" "$WORK/test.keep"
+  awk -v m="$mode" '{ print } !done && $0 == "cd \"$root\"" { print "chmod +x " m; done = 1 }' \
+    "$WORK/test.keep" >"$repo/bin/_$lang/test"
+  expect_ok leaf "$app" "$lang" ci --force
+  grep -q "sentinel written" "${LAST_LOG}" || die "$lang --force did not write"
+  [ -x "$app/$mode" ] || die "$lang test step did not change $mode during the run"
+  expect_ok leaf "$app" "$lang" ci
+  grep -q "sentinel written" "${LAST_LOG}" || die "$lang saved a pass for a file its own run changed"
+  cat "$WORK/test.keep" >"$repo/bin/_$lang/test"
+  chmod -x "$app/$mode"
+  compgen -G "${sent%/*}/ci-*-sentinel" >/dev/null || die "$lang wrote no step sentinels"
+  expect_ok leaf "$app" "$lang" ci --clean
+  [ ! -f "$sent" ] || die "$lang --clean left the sentinel"
+  ! compgen -G "${sent%/*}/ci-*-sentinel" >/dev/null || die "$lang --clean left a step's sentinel"
+  git -C "$repo" symbolic-ref HEAD refs/heads/unborn
+  expect_ok leaf "$app" "$lang" ci --clean
+  grep -qx "bin/ci: cleaned sentinel for unborn" "${LAST_LOG}" || die "$lang ci did not run on a branch with no commits"
+  git -C "$repo" symbolic-ref HEAD refs/heads/main
+}
+
+section_changed() {
+  local repo app
+  committed_app
+  deleted_change "$app" "$lang"
+  unformat "$app" "$lang"
+  expect_ok leaf "$app" "$lang" changed --files
+  assert_eq "$(cat "${LAST_LOG}")" "$(source_of "$lang")" "$lang changed --files"
+  expect_fail leaf "$app" "$lang" format --check "$(dirname "$(source_of "$lang")")"
+  formatted "$app" "$lang" && die "$lang format --check rewrote a file in the folder it was given"
+  expect_ok leaf "$app" "$lang" format
+  formatted "$app" "$lang" || die "$lang format skipped an edited tracked file"
+  unformat "$app" "$lang"
+  expect_ok leaf "$app" "$lang" changed
+  formatted "$app" "$lang" || die "$lang changed did not format the edited file"
+  : >"$WORK/listings"
+  unformat "$app" "$lang"
+  PATH="$(listing_counter):$PATH" LISTING_LOG="$WORK/listings" expect_ok leaf "$app" "$lang" changed
+  assert_eq "$(sort "$WORK/listings" | tr '\n' ' ')" "diff others " "the times $lang changed listed the changed files"
+  changed_readers "$app" "$lang"
+  changed_checks "$app" "$lang"
+  twinless "$app" "$lang"
+  unformat "$app" "$lang"
+  git -C "$repo" commit -q -a -m "$lang unformatted"
+  expect_fail leaf "$app" "$lang" ci --force
+  grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci passed a committed unformatted file"
+  formatted "$app" "$lang" && die "$lang ci rewrote a committed file"
+  red_file "$app" "$lang"
+  expect_fail leaf "$app" "$lang" ci --force
+  grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci did not report its format step failing"
+  grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci stopped at its first failing step"
+}
+
+section_whole() {
+  local repo app
+  committed_app
+  whole_app "$app" "$lang"
+  source_rules "$app" "$lang"
+}
+
+section_toolchain() {
+  local repo app pin script
+  committed_app
+  if pin="$(pin_file_of "$lang")"; then
+    pin="$app/$pin"
+    cp "$pin" "$pin.keep"
+    if [ "$lang" = "rust" ]; then
+      printf '[toolchain]\nchannel = "1.0.0"\n' >"$pin"
+    else
+      echo "1.0.0" >"$pin"
+    fi
+    CI="" expect_fail leaf "$app" "$lang" ci --force
+    grep -q "toolchain: " "${LAST_LOG}" || die "$lang did not enforce its toolchain pin"
+    case "$lang" in
+      typescript | javascript)
+        for script in changed format lint build test dependencies open qa; do
+          CI="" expect_fail leaf "$app" "$lang" "$script"
+          grep -q "toolchain: " "${LAST_LOG}" || die "$lang bin/$script did not enforce its toolchain pin"
+        done
+        nvm_stub "$WORK/nvm"
+        CI="" NVM_DIR="$WORK/nvm" expect_ok leaf "$app" "$lang" build
+        ;;
+    esac
+    rm "$pin"
+    CI="" expect_fail leaf "$app" "$lang" ci --force
+    grep -q "toolchain: ${pin##*/} is missing" "${LAST_LOG}" || die "$lang ran with no toolchain pin"
+    mv "$pin.keep" "$pin"
+  fi
+  case "$lang" in
+    typescript | javascript)
+      cp "$app/package.json" "$app/package.json.keep"
+      (cd "$app" && npm pkg set packageManager=npm@1.0.0)
+      expect_fail leaf "$app" "$lang" ci --force
+      grep -q "but package.json pins 1.0.0" "${LAST_LOG}" || die "$lang did not enforce its npm pin"
+      (cd "$app" && npm pkg set packageManager=pnpm@10.0.0)
+      expect_fail leaf "$app" "$lang" ci --force
+      grep -q "package.json pins pnpm@10.0.0; pin npm" "${LAST_LOG}" || die "$lang let a package manager other than npm through"
+      (cd "$app" && npm pkg delete packageManager)
+      expect_fail leaf "$app" "$lang" ci --force
+      grep -q "package.json pins no packageManager; pin npm" "${LAST_LOG}" || die "$lang ran with no package manager pinned"
+      mv "$app/package.json.keep" "$app/package.json"
+      ;;
+  esac
+}
+
+section_testbar() {
+  local repo app
+  committed_app
+  sourceless "$app" "$lang"
+  measured_nothing "$app" "$lang"
+  changed_scope "$app" "$lang"
+  coverage_gap "$app" "$lang"
+  env_overrides "$app" "$lang"
+  shebang_scripts "$app" "$lang"
+}
+
+section_modules() {
+  local repo app
+  committed_app
+  module_tree "$app" "$lang"
+}
+
+section_audit() {
+  local repo app
+  if [ "$lang" = rails ]; then
+    fresh_app
+    brakeman_plant "$app"
+    expect_fail leaf "$app" "$lang" dependencies
+    grep -q "Command Injection" "${LAST_LOG}" || die "rails bin/dependencies let a Brakeman warning through"
+    rm -r "$app/app/controllers"
+    echo "gem 'rake', '12.3.2'" >>"$app/Gemfile"
+    : >"$WORK/advisory-db.marker"
+    expect_fail leaf "$app" "$lang" dependencies
+    grep -q "Name: rake" "${LAST_LOG}" || die "rails bin/dependencies let a gem with an advisory through"
+    [ "${BUNDLER_AUDIT_DB:-}/.git/FETCH_HEAD" -nt "$WORK/advisory-db.marker" ] ||
+      die "rails bin/dependencies updated an advisory database other sections share"
+    return 0
+  fi
+  committed_app
+  audit_on_skip "$app" "$lang"
+  (cd "$app" && npm pkg set dependencies.lodash=4.17.20)
+  rm "$app/package-lock.json"
+  expect_fail leaf "$app" "$lang" ci --force
+  grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang ci ran with a package missing"
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_fail leaf "$app" "$lang" ci --force
+  grep -q "npm audit found a moderate or worse advisory" "${LAST_LOG}" ||
+    die "$lang let a package with an advisory through"
+  grep -qE "^lodash +" "${LAST_LOG}" || die "$lang audit failed without naming lodash's advisory"
+}
+
+section_spaced() {
+  local repo app
+  ensure_template
+  mkdir -p "$WORK/with space"
+  cp -cR "$TEMPLATE" "$WORK/with space/" 2>/dev/null || cp -R "$TEMPLATE" "$WORK/with space/"
+  repo="$WORK/with space/${TEMPLATE##*/}"
+  keep "$repo"
+  app="$repo/$lang"
+  expect_ok leaf "$app" "$lang" test --all
+  grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "$lang test failed in a folder with a space"
+}
+
+section_root() {
+  ensure_template
+  root_section "$lang"
+}
+
+section_xcode() {
+  local repo app leaked bare setting stubs="$WORK/xcodebuild-stub" calls="$WORK/xcodebuild-calls" real
+  unset IOS_DESTINATION
+  real="$(command -v xcodebuild)"
+  mkdir -p "$stubs"
+  cat >"$stubs/xcodebuild" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$calls"
+exec "$real" "\$@"
+EOF
+  chmod +x "$stubs/xcodebuild"
+  PATH="$stubs:$PATH"
+  repo="$(new_repo)"
+  keep "$repo"
+  app="$repo/$lang"
+  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  seed_xcode "$app" "$(xcode_dependency "$WORK/Dep")"
+  expect_fail leaf "$app" "$lang" build
+  grep -q "run bin/dependencies" "${LAST_LOG}" || die "ios built an Xcode project without its packages"
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_ok leaf "$app" "$lang" format --all
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "xcode app"
+  mkdir -p "$WORK/xcode-tmp"
+  TMPDIR="$WORK/xcode-tmp" expect_ok leaf "$app" "$lang" ci
+  leaked="$(find "$WORK/xcode-tmp" -mindepth 1 -maxdepth 1 -name 'bin-*')"
+  [ -z "$leaked" ] || die "ios ci left temp files: $(printf '%s' "$leaked" | tr '\n' ' ')"
+  grep -q -- "-showdestinations .*xcode-test" "$calls" ||
+    die "ios test looked up its destination in the build step's derived data, which the build step holds"
+  IOS_DESTINATION="platform=macOS,arch=$(uname -m)"
+  export IOS_DESTINATION
+  printf 'public func warned() -> Int {\n  var unused = 1\n  return 2\n}\n' >"$app/Sources/App/Warned.swift"
+  expect_fail leaf "$app" "$lang" build
+  grep -qE "Warned\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning through an Xcode project build"
+  rm "$app/Sources/App/Warned.swift"
+  printf 'public func untested() -> Int {\n  1\n}\n' >"$app/Sources/App/Untested.swift"
+  expect_fail leaf "$app" "$lang" test
+  grep -q "FAIL: line coverage is under 100%" "${LAST_LOG}" || die "ios passed an Xcode project source below its coverage bar"
+  grep -q "Untested.swift: 0%" "${LAST_LOG}" || die "ios did not name the Xcode project source below its coverage bar"
+  expect_fail leaf "$(cd "$app" && pwd -P)" "$lang" test
+  grep -q "Untested.swift: 0%" "${LAST_LOG}" || die "ios matched no coverage row for an app reached by its real path"
+  rm "$app/Sources/App/Untested.swift"
+  printf '%s\n' 'import Testing' '' '@Test func warned() {' '  var unused = 1' '  #expect(true)' '}' \
+    >"$app/Tests/AppTests/WarnedTests.swift"
+  expect_fail leaf "$app" "$lang" test
+  grep -qE "WarnedTests\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning in an Xcode project's test through"
+  rm "$app/Tests/AppTests/WarnedTests.swift"
+  printf '\n' >>"$WORK/Dep/Package.swift"
+  git -C "$WORK/Dep" -c user.email=dep@example.com -c user.name=dep commit -q -am "dep 1.1.0"
+  git -C "$WORK/Dep" tag 1.1.0
+  expect_ok leaf "$app" "$lang" dependencies
+  grep -q '"version" : "1.1.0"' "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
+    die "ios dependencies left an Xcode project's package on an older version"
+  stale_xcode_pins "$app" "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  cp "$app/App.xcodeproj/project.pbxproj" "$WORK/pbxproj.pinned"
+  perl -pi -e 's|(repositoryURL = ")[^"]*(";)|${1}https://example.com/acme/Other.git$2|' "$app/App.xcodeproj/project.pbxproj"
+  expect_fail leaf "$app" "$lang" lint --all
+  grep -q "packages: other is not in Package.resolved" "${LAST_LOG}" ||
+    die "ios passed an Xcode package reference Package.resolved does not pin"
+  perl -pi -e 's|(repositoryURL = ")[^"]*(";)|${1}file:///nonexistent/Gone$2|' "$app/App.xcodeproj/project.pbxproj"
+  expect_fail leaf "$app" "$lang" dependencies
+  [ -f "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ] ||
+    die "ios dependencies lost Package.resolved when resolving failed"
+  [ -f "$app/.build/xcode-packages/workspace-state.json" ] || die "ios dependencies lost its packages' state when resolving failed"
+  mv "$WORK/pbxproj.pinned" "$app/App.xcodeproj/project.pbxproj"
+  expect_ok leaf "$app" "$lang" lint --all
+  mkdir -p "$app/App.xcworkspace"
+  printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<Workspace version = "1.0">' \
+    '   <FileRef location = "group:App.xcodeproj"></FileRef>' '</Workspace>' >"$app/App.xcworkspace/contents.xcworkspacedata"
+  expect_ok leaf "$app" "$lang" dependencies
+  grep -q '"version" : "1.1.0"' "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
+    die "ios dependencies did not resolve an Xcode workspace's packages"
+  stale_xcode_pins "$app" "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  rm -r "$app/App.xcworkspace"
+  cp "$app/App.xcodeproj/project.pbxproj" "$WORK/pbxproj.keep"
+  for setting in SWIFT GCC; do
+    cp "$WORK/pbxproj.keep" "$app/App.xcodeproj/project.pbxproj"
+    perl -pi -e "s/ ${setting}_TREAT_WARNINGS_AS_ERRORS = YES;//g" "$app/App.xcodeproj/project.pbxproj"
+    expect_fail leaf "$app" "$lang" build
+    grep -q "bin/build: AppTests does not set SWIFT_TREAT_WARNINGS_AS_ERRORS" "${LAST_LOG}" ||
+      die "ios let an Xcode project build without ${setting}_TREAT_WARNINGS_AS_ERRORS"
+  done
+  bare="$(grep -v -e '-derivedDataPath' -e '^-version$' "$calls" || true)"
+  [ -z "$bare" ] || die "ios ran xcodebuild with no build folder: $bare"
+}
+
+stale_xcode_pins() {
+  local app="$1" resolved="$2"
+  cp "$resolved" "$WORK/xcode-resolved.keep"
+  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$resolved"
+  expect_fail leaf "$app" "$lang" lint --all
+  grep -q "not fetched at the versions Package.resolved pins" "${LAST_LOG}" ||
+    die "ios passed Xcode package checkouts ${resolved##*/App.} does not pin"
+  mv "$WORK/xcode-resolved.keep" "$resolved"
+}
+
+own_advisory_db() {
+  local shared="$HOME/.local/share/ruby-advisory-db"
+  export BUNDLER_AUDIT_DB="$WORK/ruby-advisory-db"
+  [ ! -d "$shared" ] || copy_dir "$shared" "$BUNDLER_AUDIT_DB"
+}
+
+run_section() {
+  WORK="$WORK/$1"
+  mkdir -p "$WORK"
+  cd "$WORK" || return
+  case "$lang:$1" in
+    rails:*) own_advisory_db ;;
+  esac
+  "section_$1" "$lang"
+}
+
+language_sections() {
+  local leaked
+  lang="$1"
+  shift
+  say "$lang: $*"
+  PICOMATCH_DIR="${BIN_TEST_SHARED:-$WORK}/picomatch"
+  [ "$lang" != typescript ] || shared_picomatch
+  run_all "$WORK/logs" run_section "$@"
+  leaked="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 \( -name 'bin-*' -o -name 'run-quiet.*' \))"
+  [ -z "$leaked" ] || die "$lang scripts left temp files behind: $leaked"
+  stop_spin "✓"
+}

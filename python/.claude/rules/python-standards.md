@@ -32,10 +32,10 @@ The Python app is held by Ruff and pytest at full strength.
   compile or mypy error or when the app lacks mypy.
 - `.python-version` pins Python; outside CI, `bin/ci` and `bin/dependencies`
   fail unless uv finds an installed Python that matches it. Every Python script
-  runs uv with `UV_PYTHON_DOWNLOADS=never`, and `tests/core` fails when
+  runs uv with `UV_PYTHON_DOWNLOADS=never`; bin-stubs' twin tests fail when
   `bin/dependencies` or the shared `toolchain.sh` lets uv download a Python.
 - `packages_check` fails, as `packages.md` states, when
   `uv sync --locked --offline --check` fails: `uv.lock` does not
   match `pyproject.toml` or `.venv` does not match `uv.lock`.
 - Trigger: any change to a Python `bin/` script.
-<!-- audited: ed0e12dca910 -->
+<!-- audited: 94588dde43ed -->

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin="the TypeScript test app in tests/run installs picomatch 4.0.7 with tests/picomatch-ghsa-fc5q-39xc-vjpf.patch applied, because vitest and typescript-eslint need picomatch and no release fixes advisory GHSA-fc5q-39xc-vjpf yet"
+pin="the TypeScript test apps under test/ install picomatch 4.0.7 with test/picomatch-ghsa-fc5q-39xc-vjpf.patch applied, because vitest and typescript-eslint need picomatch and no release fixes advisory GHSA-fc5q-39xc-vjpf yet"
 pins=picomatch
 revisit=2026-12-20
 if [[ "$(date +%F)" < "$revisit" ]]; then
@@ -8,10 +8,12 @@ if [[ "$(date +%F)" < "$revisit" ]]; then
 fi
 echo "checks/picomatch-fix: revisit date $revisit reached. Pin ($pins): $pin." >&2
 echo "  If a picomatch release fixes GHSA-fc5q-39xc-vjpf, delete" >&2
-echo "  tests/picomatch-ghsa-fc5q-39xc-vjpf.patch and its entry in tests/run," >&2
-echo "  fixed_picomatch and its override in tests/lib/seeds.sh, test_pins' PICOMATCH_DIR in" >&2
-echo "  tests/lib/configs.sh," >&2
-echo "  PICOMATCH_DIR and the fixed_picomatch call in tests/language, the picomatch" >&2
-echo "  link in tests/lib/root.sh, the patch case in test_parts in tests/core, and this" >&2
-echo "  check. Otherwise set a new date." >&2
+echo "  test/picomatch-ghsa-fc5q-39xc-vjpf.patch, fixed_picomatch and its override" >&2
+echo "  in test/lib/seeds.sh, test_pins' PICOMATCH_DIR in test/lib/configs.sh," >&2
+echo "  PICOMATCH_DIR and the fixed_picomatch call in test/lib/language.sh, the" >&2
+echo "  picomatch link in test/lib/root.sh, the picomatch case in test_suite_run in" >&2
+echo "  test/lib/core.sh, the picomatch check in tests/run, this check, its twin" >&2
+echo "  test/checks/picomatch-fix_test.sh and test_check_picomatch_fix in" >&2
+echo "  test/lib/twins.sh." >&2
+echo "  Otherwise set a new date." >&2
 exit 1

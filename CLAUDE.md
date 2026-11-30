@@ -2,11 +2,12 @@
 
 ## Running Things
 
-- `bin/ci` is this repo's gate. It runs `tests/run`, which needs node,
-  uv, ruby with bundler, cargo, cargo-llvm-cov with LLVM's tools, Xcode,
-  shellcheck, shfmt, markdownlint-cli2, ripgrep and jq installed.
+- `bin/ci` is this repo's gate. It runs the twin tests under `test/` and
+  `tests/run`, which need node, uv, ruby with bundler, cargo,
+  cargo-llvm-cov with LLVM's tools, Xcode, shellcheck, shfmt,
+  markdownlint-cli2, ripgrep and jq installed.
 - Iterate with `starter/tests/run` (the guard suite on this repo, seconds)
-  and `tests/language <language>` (one language's suite, about a minute);
+  and `bin/test test/<path>_test.sh` (one script's twin, about a minute);
   `bin/commit` runs the full `bin/ci`.
 - Run scripts by their relative path (`bin/ci`, `tests/run`), never an
   absolute one.

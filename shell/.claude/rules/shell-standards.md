@@ -1,8 +1,7 @@
 # Shell Standards
 
-A shell app, a folder no other language claims that holds an
-executable `test/run`, is held by shfmt, shellcheck and a twin test for
-every source.
+A shell app, a folder no other language claims holding an executable
+`test/run`, is held by shfmt, shellcheck and a twin test for every source.
 
 ## The Rule
 
@@ -29,13 +28,14 @@ every source.
   twins and, when `test/run` is also named, `test/run`; given no path, with or
   without `--all`, it first fails an app with no executable `test/run`, a
   source with no twin and a twin with no source, then runs every twin and
-  `test/run`. It runs twins as many at once as the machine has CPUs. A twin it
-  cannot run, one that exits non-zero or a failing `test/run` fails it; a
-  passing run of twins prints `bin/test: N passed`. Trigger: a change to shell
-  `bin/test`.
+  `test/run`. It runs twins as many at once as the machine has CPUs, each with
+  `BIN_TEST_SHARED` naming one folder every twin of the run shares, removed
+  after the run. A twin it cannot run, one that exits non-zero or a failing
+  `test/run` fails it; a passing run of twins prints `bin/test: N passed`.
+  Trigger: a change to shell `bin/test`.
 - `bin/changed` runs `bin/format` and `bin/lint` on the changed scripts,
   then fails a changed source with no twin and the deletions `deleted-files.md`
   names, and only when neither stands runs `bin/test` on the twins of the
   changed sources and the changed twins. `bin/dependencies` updates nothing and
   exits 0. Trigger: a change to shell `bin/changed` or `bin/dependencies`.
-<!-- audited: 20d83dda5579 -->
+<!-- audited: 3d36e5634720 -->
