@@ -137,6 +137,10 @@ sub hash_lines {
           $i += 2;
           next;
         }
+        if ($kind eq 'yaml' && $quote eq "'" && substr($line, $i, 2) eq "''") {
+          $i += 2;
+          next;
+        }
         if ($quote =~ /\Af/ && substr($line, $i, 2) eq '{{') {
           $i += 2;
           next;
@@ -248,8 +252,9 @@ sub hash_lines {
     }
     push @found, $no if $hit;
     $heredoc = $opens if $opens ne '';
-    if ($kind eq 'yaml' && $quote eq '' && $line =~ /(?::|\A\s*-)\s+[|>][-+]?[0-9]?[-+]?\s*(?:#.*)?\z/) {
-      $scalar = length(($line =~ /\A( *)/)[0]);
+    if ($kind eq 'yaml' && $quote eq '' && $line =~ /(?::|\A\s*-)\s+(?:[&!]\S*\s+)*[|>][-+]?[0-9]?[-+]?\s*(?:#.*)?\z/) {
+      my $bare = $line =~ /\A\s*-\s+(?:[&!]\S*\s+)*[|>]/;
+      $scalar = length(($line =~ ($bare ? qr/\A( *)/ : qr/\A( *(?:- +)*)/))[0]);
     }
   }
   return @found;

@@ -109,8 +109,14 @@ sub body_end {
   return $i;
 }
 
-my (%seen, %groups, @queue, @prefixes, @tests, $blank, $text, $path, $decls);
+my (%seen, %groups, @queue, @prefixes, @tests, $blank, $text, $path, $decls, @spans, @pending);
+my $positive = qr/[1-9][0-9_]*/;
 my $generic = qr/<(?:[^<>()]|<[^<>()]*>)*>/;
+
+sub in_test {
+  my ($at) = @_;
+  return grep { $_->[0] <= $at && $at < $_->[1] } @spans;
+}
 
 sub report {
   my ($kind, $at) = @_;
@@ -184,7 +190,7 @@ sub run_subject {
   while ($code =~ /$ref\s*\??\.\s*($limits)(?![\w\$])(\s*\()?/g) {
     my ($start, $name, $open) = ($from + $-[0], $1, defined $2 ? $from + $+[0] - 1 : -1);
     my ($arg) = $name eq 'setTimeout' && $open >= 0 ? split_args($blank, $open + 1) : ();
-    next if $kind ne 'shared' && $arg && substr($text, $arg->[0], $arg->[1]) =~ /\A\s*[0-9][0-9_]*\s*\z/;
+    next if $kind ne 'shared' && $arg && substr($text, $arg->[0], $arg->[1]) =~ /\A\s*$positive\s*\z/ && in_test($start);
     report(limit => $start);
   }
   while ($code =~ /$ref\s*(?:\?\.)?\s*\[\s*(["\x27`])/g) {
@@ -243,13 +249,14 @@ sub entries_check {
     }
     if ($body =~ /\A(\s*)(?:\[\s*)?["\x27`]?timeout["\x27`]?(?:\s*\])?\s*(?::\s*(.*?))?\s*\z/s) {
       my ($lead, $value) = (length $1, $2 // '');
-      report(limit => $at + $lead) if $group || $value !~ /\A[0-9][0-9_]*\z/;
+      report(limit => $at + $lead) if $group || $value !~ /\A$positive\z/;
       next;
     }
     if ($body =~ /\A(\s*)["\x27`]?annotation["\x27`]?\s*(?::(.*))?\z/s) {
       my ($lead, $value) = (length $1, $2 // '');
       report(skip => $at + $lead) if $value !~ /\A\s*[\[{]/
         || $value =~ /\btype["\x27`]?\s*:(?:\s*["\x27`](?:skip|fixme|fail)["\x27`]|(?!\s*["\x27`]))/;
+      report(limit => $at + $lead) if $value =~ /\btype["\x27`]?\s*:\s*["\x27`]slow["\x27`]/;
       next;
     }
     next unless $body =~ /\A(\s*)$flag\s*(?::\s*(.*?))?\s*\z/s;
@@ -306,6 +313,12 @@ sub calls {
     report(skip => $start) if $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\z/
       || $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\./;
     my ($last) = $chain =~ /(\w+)\s*\z/;
+    if ($chain =~ /\.\s*slow\s*\z/) {
+      report(limit => $start);
+    } elsif ($chain =~ /\.\s*setTimeout\s*\z/) {
+      my ($arg) = split_args($blank, $open + 1);
+      push @pending, [$start, ($arg && substr($text, $arg->[0], $arg->[1]) =~ /\A\s*$positive\s*\z/) ? 1 : 0];
+    }
     my $kind = $tagged ? 'each' : '';
     if (!$tagged && $last =~ /\A(?:for|each)\z/) {
       my $close = close_of($blank, $open);
@@ -318,7 +331,7 @@ sub calls {
     my @args = split_args($blank, $open + 1);
     my @bodies = map { substr($text, $_->[0], $_->[1]) } @args;
     my $hook = $chain =~ /\A(?:$hooks)\z/ || $last =~ /\A(?:$hooks)\z/;
-    my (%fn, $fn);
+    my (%fn, $fn, @span);
     for my $i (0 .. $#args) {
       my @found = callback($args[$i], $decls);
       next unless @found;
@@ -326,6 +339,7 @@ sub calls {
       $fn //= $i;
       next unless $i == $fn;
       my ($from, $to, $params, $plain) = @found;
+      @span = ($from, $to);
       my @kinds = $kind eq 'for' ? (undef, 'all') : $kind eq 'each' ? () : ($hook ? ('first', 'shared') : ('first', 'all'));
       param_subjects($params, $plain, $from, $to, @kinds);
       my $first = $params->[0];
@@ -338,7 +352,14 @@ sub calls {
     for my $i (0 .. $#args) {
       entries_check($args[$i][0] + $+[0] - 1, $setup, $group) if $bodies[$i] =~ /\A\s*\{/;
     }
+    if ($hook && defined $fn) {
+      for my $i ($fn + 1 .. $#args) {
+        next if $bodies[$i] =~ /\A\s*\{/ || ($bodies[$i] =~ /\A\s*$positive\s*\z/ && !$group);
+        report(limit => $args[$i][0] + length $1) if $bodies[$i] =~ /\A(\s*)\S/;
+      }
+    }
     next if $hook || $setup;
+    push @spans, [@span] if @span && !$group;
     my $lone = qr/\A(\s*)[\w\$.]+\s*\z/;
     if (defined $fn) {
       for my $i (1 .. $fn - 1) {
@@ -353,7 +374,7 @@ sub calls {
     if (@args >= 3 && $bodies[2] =~ /\A(\s*)\S/ && !$fn{2}) {
       my $lead = length $1;
       my $bare = $bodies[2] =~ $lone && !$fn{1};
-      unless ($bodies[2] =~ /\A\s*\{/ || $bare || ($bodies[2] =~ /\A\s*[0-9][0-9_]*\s*\z/ && !$group)) {
+      unless ($bodies[2] =~ /\A\s*\{/ || $bare || ($bodies[2] =~ /\A\s*$positive\s*\z/ && !$group)) {
         report(limit => $args[2][0] + $lead);
       }
     }
@@ -404,6 +425,8 @@ for my $file (@ARGV) {
   (undef, $blank) = slash_scan($text, 0, $path);
   %seen = ();
   @queue = ();
+  @spans = ();
+  @pending = ();
   @prefixes = qw(t c ctx context);
   @tests = qw(test it describe suite);
   %groups = ();
@@ -428,6 +451,10 @@ for my $file (@ARGV) {
     my @new = grep { !$known{$_} } calls($decls);
     last unless @new;
     push @prefixes, @new;
+  }
+  for my $check (@pending) {
+    my ($start, $plain) = @$check;
+    report(limit => $start) unless $plain && in_test($start);
   }
   my $names_re = join '|', map { quotemeta } @tests;
   subject(qr/(?:$names_re)\s*\.\s*info\s*\(\s*\)/, 'all', 0, length $blank);

@@ -26,16 +26,16 @@ is fixed in the code it flags, never silenced.
   `rustflags`. swift-format: every rule true. rustfmt: on for every file.
   A markdownlint, Clippy or Brakeman config, `brakeman.ignore`, a `.rubocop`
   options file and a `.prettierignore` fail outright: those tools run on
-  defaults, on every file, with the options `bin/lint` passes. So do
-  `mypy.ini`, `.mypy.ini` and a `[mypy` section in `setup.cfg`: mypy's
-  settings live in `pyproject.toml`. Trigger: any new or edited lint or
-  format config file.
+  defaults, on every file, with the options `bin/lint` passes. So do `mypy.ini`,
+  `.mypy.ini` and a `[mypy` section in `setup.cfg`: mypy's settings live in
+  `pyproject.toml`. Trigger: any new or edited lint or format config file.
 - Code reaches every linter unsilenced: `tests/guards` fails each suppression
-  `BANNED_SUPPRESSIONS` names (Ruby's warning-off assignments, Ruff's, isort's
-  and formatters' skip and off directives, the one-line warnings filters
-  `warnings-raise.md` names), and `rust_quiet_attrs` each Rust attribute
-  `RUST_QUIET_ATTRS` matches: one that allows or expects a lint, ignores a
-  test, skips rustfmt, is `coverage(…)` or names a word starting `coverage`
-  in a `cfg` or `cfg_attr`, bar one of just a predicate and a `feature(…)`, and
-  a `cfg!` naming such a word. Trigger: any edit to a file either scan reads.
-<!-- audited: a2b625b0a424 -->
+  `BANNED_SUPPRESSIONS` names (the one-line Ruby warning-offs `ruby-warnings.md`
+  names, Ruff's, isort's and formatters' skip and off directives, the one-line
+  warnings filters `warnings-raise.md` names), and `rust_quiet_attrs` each Rust
+  attribute `RUST_QUIET_ATTRS` matches: one that allows or expects a lint,
+  ignores a test, skips rustfmt, is `coverage(…)` or names a word starting
+  `coverage` in a `cfg` or `cfg_attr`, bar one of just a predicate and a
+  `feature(…)`, and a `cfg!` naming such a word. Trigger: any edit to a file a
+  scan reads.
+<!-- audited: edf9058823ba -->

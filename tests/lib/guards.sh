@@ -197,7 +197,9 @@ EOF
   failing_scans "$repo" "$WORK/failing" perl "js-test-calls.pl" "JS test call"
   failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
   failing_scans "$repo" "$WORK/failing" perl "(?:Test|Suite)" "Swift trait"
-  failing_scans "$repo" "$WORK/failing" perl "pytest-timeouts.pl" "pytest time limit"
+  failing_scans "$repo" "$WORK/failing" python3 "-I -" "Python test marks"
+  failing_scans "$repo" "$WORK/failing" ruby "< Ripper" "Ruby warnings"
+  failing_scans "$repo" "$WORK/failing" perl "RUBY_FILES}/) {" "Ruby file"
   failing_scans "$repo" "$WORK/failing" perl "vitest-collection.pl" "Vitest collection"
   failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
     "dependencies install" packages_check SimpleCov "uv run file"
@@ -224,12 +226,13 @@ test_guards_tools() {
   printf '{}\n' >"$repo/.claude/settings.json"
   mkdir -p "$bin"
   ln -s /usr/bin/* "$bin/"
-  rm -f "$bin/jq" "$bin/ruby"
+  rm -f "$bin/jq" "$bin/ruby" "$bin/python3"
   run_log env PATH="$bin:/bin:/usr/sbin:/sbin" "$repo/tests/guards"
   assert_rc 1 "guards with none of their tools installed"
   for msg in "shellcheck is not installed (brew install shellcheck)" "shfmt is not installed (brew install shfmt)" \
     "markdownlint-cli2 is not installed (brew install markdownlint-cli2)" "jq is not installed (brew install jq)" \
-    ".rubocop.yml: ruby is not installed to read it"; do
+    ".rubocop.yml: ruby is not installed to read it" "python3 is not installed (brew install python)" \
+    "ruby is not installed (brew install ruby)"; do
     grep -qxF "guards: $msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "the guards passed without a tool they run:$missed"
@@ -283,7 +286,14 @@ scan_plants() {
 failing_tool_stubs() {
   local stubs="$1" tool real
   mkdir -p "$stubs"
-  for tool in perl grep awk; do
+  real="$(command -v uv)"
+  cat >"$stubs/uv" <<EOF
+#!/usr/bin/env bash
+[ "\${FAIL_TOOL:-}" != python3 ] || exit 1
+exec "$real" "\$@"
+EOF
+  chmod +x "$stubs/uv"
+  for tool in perl grep awk python3 ruby; do
     real="$(command -v "$tool")"
     cat >"$stubs/$tool" <<EOF
 #!/usr/bin/env bash
@@ -771,6 +781,10 @@ EOF
   sed -e "s/@S@/$form/g" >"$skips/k.test.tsx" <<'EOF'
 type Mapper = <T>(value: T) => T;
 test("a", ({ @S@ }) => {});
+const pick = <T = number,>(v: T) => v;
+test("b", ({ @S@ }) => {});
+const keep = <const T,>(v: T) => v;
+test("c", ({ @S@ }) => {});
 EOF
   sed -e "s/@S@/$form/g" >"$skips/i.test.tsx" <<'EOF'
 test('a', () => {
@@ -809,6 +823,50 @@ EOF
     '    config.option.markexpr = "not slow"' 'def pytest_sessionfinish(session):' '    session.exitstatus = 0' \
     '__test__ = False' 'def pytest_runtest_setup(item):' "    pytest.sk""ip(\"later\")" 'def check(report):' \
     '    return report.outcome == "passed"' >"$skips/plugin/outcome.py"
+  sed -e "s/@S@/sk""ip/g" >"$skips/tests/test_more.py" <<'EOF'
+import pytest as pt
+from unittest import @S@If as si
+from _pytest.outcomes import @S@ as later2
+from pytest import (
+    mark as m,
+)
+
+later = pt.@S@
+
+
+@si(True, "later")
+def test_a():
+    pass
+
+
+def test_b():
+    later("later")
+
+
+def test_c():
+    raise pt.@S@.Exception("later")
+
+
+def test_d():
+    later2("later")
+
+
+@m.@S@if(True, reason="later")
+def test_e():
+    assert "mark.@S@" != "@S@"
+EOF
+  printf '%s\n' 'import re' '' 'DIGITS = re.compile("\d+")' '' '' 'def root(node):' '    while node.parent:' \
+    '        node = node.parent' '    return node' >"$skips/tests/escapes.py"
+  mkdir -p "$skips/ios/MyAppTests"
+  cat >"$skips/ios/MyAppTests/FlagTests.swift" <<'EOF'
+@Test(
+  "every flag state round-trips",
+  arguments: [FlagState.enabled, .disabled]
+)
+func roundTrips(state: FlagState) {}
+@Test(arguments: [Flag.enabled]) func one(flag: Flag) {}
+@Test("gated", ConditionTrait.disabled("later")) func gated() {}
+EOF
   mkdir -p "$skips/ios/MyAppTests"
   sed -e "s/@D@/$form/g" -e "s/@E@/.en""abled/g" -e "s/@X@/XCT""Skip/g" >"$skips/ios/MyAppTests/LoginTest.swift" <<'EOF'
 func testA() throws {
@@ -830,6 +888,24 @@ let other = view@D@(isLoading)
 func closure() {}
 #expect(state == @D@("offline"))
 final class Bypass: XCTestCase { override func invokeTest() {} }
+EOF
+  sed -e "s/@D@/$form/g" >"$skips/ios/MyAppTests/SmileTests.swift" <<'EOF'
+@Test(
+  "smile :)",
+  @D@("later")
+)
+func smile() {}
+@Test(
+  "count \(String("a)")) items",
+  @D@("x")
+)
+func count() {}
+@Test(
+  #"raw ) "q" text"#,
+  @D@("y")
+)
+func raw() {}
+@Test("open ( paren", @D@("z")) func open() {}
 EOF
 }
 
@@ -862,7 +938,10 @@ check_skips() {
       die "JS code that is not a skip was flagged on j.spec.ts line $line"
     fi
   done
-  grep -qF "skips/k.test.tsx:2: a test that does not run" "${LAST_LOG}" || die "a TSX generic type hid a later JS skip"
+  for line in 2 4 6; do
+    grep -qF "skips/k.test.tsx:$line: a test that does not run" "${LAST_LOG}" ||
+      die "a TSX generic type hid a later JS skip on k.test.tsx line $line"
+  done
   for line in 2 6 9 13; do
     grep -qF "skips/ios/MyAppTests/LoginTest.swift:$line: a test that does not run" "${LAST_LOG}" ||
       die "a Swift test that does not run was not caught on LoginTest.swift line $line"
@@ -875,6 +954,12 @@ check_skips() {
       die "a Swift test that does not run was not caught on LoginTest.swift line $line"
   done
   grep -qF "skips/ios/MyAppTests/LoginTest.swift:18:" "${LAST_LOG}" && die "a Swift enum case in an assertion was flagged"
+  for line in 3 8 13; do
+    grep -qF "skips/ios/MyAppTests/SmileTests.swift:$line: a test that does not run" "${LAST_LOG}" ||
+      die "a parenthesis in a Swift string hid a trait on SmileTests.swift line $line"
+  done
+  [ "$(grep -cF "skips/ios/MyAppTests/SmileTests.swift:16: a test that does not run" "${LAST_LOG}")" -eq 1 ] ||
+    die "a parenthesis in a Swift string reported a trait twice"
   for line in 2 5 7 8 10; do
     grep -qF "skips/plugin/outcome.py:$line: a test that does not run" "${LAST_LOG}" ||
       die "a pytest hook or setting that drops or passes tests was not caught on outcome.py line $line"
@@ -882,6 +967,19 @@ check_skips() {
   for line in 4 6 11 12; do
     grep -qF "skips/plugin/outcome.py:$line:" "${LAST_LOG}" && die "pytest code that keeps every test was flagged on outcome.py line $line"
   done
+  for line in 8 11 17 21 25 28; do
+    grep -qF "skips/tests/test_more.py:$line: a test that does not run" "${LAST_LOG}" ||
+      die "an aliased Python skip was not caught on test_more.py line $line"
+  done
+  for line in 1 2 3 4 5 6 30; do
+    grep -qF "skips/tests/test_more.py:$line:" "${LAST_LOG}" && die "Python code that is not a skip was flagged on test_more.py line $line"
+  done
+  grep -qF "tests/escapes.py" "${LAST_LOG}" && die "a Python parse warning failed the guards"
+  for line in 1 3 6; do
+    grep -qF "skips/ios/MyAppTests/FlagTests.swift:$line:" "${LAST_LOG}" && die "a Swift test argument was flagged on line $line"
+  done
+  grep -qF "skips/ios/MyAppTests/FlagTests.swift:7: a test that does not run" "${LAST_LOG}" ||
+    die "a ConditionTrait.disabled trait was not caught"
   for msg in plugin/deselect.py:1 tests/conftest.py:1; do
     grep -qF "skips/$msg: a test that does not run" "${LAST_LOG}" || die "a pytest hook that drops tests passed: $msg"
   done
@@ -960,6 +1058,18 @@ plant_timeouts() {
     '  testInfo.setTimeout(5000);' '});' 'test("b", async () => {' '  test.info().slow();' '  test.info().setTimeout(LIMIT);' \
     '  const { slow } = test.info();' '});' >"$slow/e2e/slow.spec.ts"
   printf '{ "defaultOptions": { "defaultTestExecutionTimeAllowance": 600 } }\n' >"$slow/App.xctestplan"
+  printf '%s\n' 'beforeEach(() => {}, LONG);' 'beforeAll(() => {}, 5_000);' \
+    'test.beforeEach(() => { test.info().setTimeout(600_000); });' 'const setup = test.extend({});' 'setup.slow();' \
+    'setup.setTimeout(LONG);' 'test("a", { annotation: { type: "slow" } }, () => {});' \
+    'test("b", () => { test.info().setTimeout(5_000); });' >"$slow/e2e/limits.spec.ts"
+  printf '%s\n' 'import pytest' 'from pytest import (' '    mark as mk,' ')' '' 'm1 = pytest.mark' 'm2 = m1' 'm3: object = mk' \
+    'marks = [pytest.mark.timeout(600)]' 'pytestmark = marks' '' '' '@m2.timeout(600)' 'class TestSlow:' '    pass' '' '' \
+    '@m3.timeout(600, method="thread")' 'def test_a():' '    pass' '' '' '@mk.timeout(5)' 'def test_b():' \
+    '    assert "pytest.mark.timeout(600)"' '' '' '@mk.timeout(0)' 'def test_c():' '    pass' >"$slow/tests/test_marks.py"
+  printf '%s\n' 'async function checkout({ page }) {' '  test.setTimeout(60000);' '}' 'test("checkout", checkout);' \
+    'test("zero", async () => {' '  test.setTimeout(0);' '});' 'test("off", { timeout: 0 }, () => {});' \
+    'test("never", () => {}, 0);' >"$slow/e2e/declared.spec.ts"
+  printf 'def test_a(:\n    pass\n' >"$slow/tests/test_broken.py"
 }
 
 check_timeouts() {
@@ -972,13 +1082,18 @@ check_timeouts() {
     e2e/slow.spec.ts:9 tests/test_group.py:4 tests/test_group.py:5 tests/test_group.py:8 tests/test_group.py:13 \
     tests/test_group.py:23 group.test.ts:1 group.test.ts:2 group.test.ts:3 e2e/fixtures.ts:2 e2e/fixtures.ts:4 \
     e2e/fixtures.ts:5 vitest.shared.ts:1 bun.test.ts:1 tests/test_alias.py:3 tests/test_alias.py:24 alias.test.ts:3 \
-    alias.test.ts:4 alias.test.ts:5 alias.test.ts:6 alias.test.ts:7; do
+    alias.test.ts:4 alias.test.ts:5 alias.test.ts:6 alias.test.ts:7 e2e/limits.spec.ts:1 e2e/limits.spec.ts:3 \
+    e2e/limits.spec.ts:5 e2e/limits.spec.ts:6 e2e/limits.spec.ts:7 tests/test_marks.py:9 tests/test_marks.py:13 \
+    tests/test_marks.py:18 tests/test_marks.py:28 e2e/declared.spec.ts:6 e2e/declared.spec.ts:8 e2e/declared.spec.ts:9; do
     grep -qF "timeouts/$msg: raises the test time limit" "${LAST_LOG}" || die "a raised time limit was not caught: $msg"
   done
+  grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ cannot parse it" "${LAST_LOG}" ||
+    die "a Python file the guards cannot parse passed"
   [ "$(grep -cF "timeouts/e2e/slow.spec.ts:3: raises" "${LAST_LOG}")" -eq 1 ] ||
     die "a time limit both scans catch was not reported once"
   for msg in a.test.ts:1 tests/test_slow.py:4 b.test.ts:2 b.test.ts:3 e2e/slow.spec.ts:4 tests/test_group.py:19 group.test.ts:4 \
-    src/scraper.ts:1 tests/test_alias.py:6 tests/test_alias.py:15 alias.test.ts:2 alias.test.ts:8; do
+    src/scraper.ts:1 tests/test_alias.py:6 tests/test_alias.py:15 alias.test.ts:2 alias.test.ts:8 e2e/limits.spec.ts:2 \
+    e2e/limits.spec.ts:8 tests/test_marks.py:6 tests/test_marks.py:23 tests/test_marks.py:25 e2e/declared.spec.ts:2; do
     if grep -qF "timeouts/$msg:" "${LAST_LOG}"; then
       die "a fixed time limit on one test was flagged: $msg"
     fi

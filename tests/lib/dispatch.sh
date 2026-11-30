@@ -1080,7 +1080,15 @@ EOF
     printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
   done
   printf '{ "extends": "../config/strict" }\n' >"$repo/typescript/tsconfig.json"
-  mkdir -p "$repo/config"
+  mkdir -p "$repo/config" "$repo/typescript/node_modules/.bin"
+  cat >"$repo/typescript/node_modules/.bin/tsc" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$PWD/tsconfig.json" ${TSC_LISTS:-}
+EOF
+  chmod +x "$repo/typescript/node_modules/.bin/tsc"
+  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
+  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" = "$before" ] ||
+    die "a TypeScript app's hash changed with nothing changed"
   printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": true },' '}' >"$repo/config/strict.json"
   before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
   printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": false },' '}' >"$repo/config/strict.json"

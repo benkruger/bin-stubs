@@ -169,6 +169,7 @@ sub slash_scan {
     }
     if ($jsx && $c eq '<' && allows_regex($text, $i)
       && substr($text, $i, 64) =~ /\A<(?:>|[A-Za-z][\w.:-]*(?:\/?>|\s+(?!extends\b)))/
+      && substr($text, $i, 64) !~ /\A<\s*(?:const\s+)?[A-Za-z_\$][\w\$]*\s*(?:[,=]|extends\b)/
       && !generic_arrow($text, $i)) {
       push @stack, 'jsxopen';
       $i++;

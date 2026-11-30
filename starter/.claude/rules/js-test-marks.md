@@ -4,17 +4,17 @@ A JS test stays unmarked in its name, options, context and fixtures.
 
 ## The Rule
 
-- `js_test_calls` reads every JS and TS file, `.cjs` to `.tsx`, with
-  strings, regex literals, template text and, in `.jsx` and `.tsx`, JSX
-  text blanked, a `<T>(…) =>` generic not read as JSX. A test object is
-  `test`, `it`, `describe`, `suite`, a name imported as one or a name set
-  to an `extend`, `override` or `scoped` chain on one. A call is a test
-  object with members only from `$members` and type arguments allowed, or
-  a hook `$hooks` names, either one opening with or without `t.`, `c.`,
-  `ctx.`, `context.` or a callback's first parameter, bar a `.for` or
-  `.each` callback's, and never with a `.` right before it. `tests/guards`
-  fails as a test that does not run a call with a `skip`, `only`, `todo`,
-  `skipIf`, `runIf`, `fails`, `failing`, `fixme` or `fail` member, and:
+- `js_test_calls` reads every JS and TS file, `.cjs` to `.tsx`, with strings,
+  regex literals, template text and, in `.jsx` and `.tsx`, JSX text blanked, a
+  generic opening `<T>(…) =>`, or `<T` or `<const T` then `,`, `=` or `extends`,
+  not read as JSX. A test object is `test`, `it`, `describe`, `suite`, a name
+  imported as one or a name set to an `extend`, `override` or `scoped` chain on
+  one. A call is a test object with members only from `$members` and type
+  arguments allowed, or a hook `$hooks` names, either one opening with or
+  without `t.`, `c.`, `ctx.`, `context.` or a callback's first parameter, bar a
+  `.for` or `.each` callback's, and never with a `.` right before it.
+  `tests/guards` fails as a test that does not run a call with a `skip`, `only`,
+  `todo`, `skipIf`, `runIf`, `fails`, `failing`, `fixme` or `fail` member, and:
   - in an object passed to a call, a `skip`, `only`, `todo` or `fails` key
     not set to `false`; an `annotation` not set to an object or array, or
     holding a `type` of `skip`, `fixme`, `fail` or anything but a string;
@@ -38,4 +38,4 @@ A JS test stays unmarked in its name, options, context and fixtures.
   or `var`), an `as` cast, a destructured `task`, `...rest`, `arguments[n]`
   and a declared function's parameter it is passed to. Trigger: any new or
   edited JS or TS file.
-<!-- audited: 1bca94edd044 -->
+<!-- audited: 79aee1994a0d -->

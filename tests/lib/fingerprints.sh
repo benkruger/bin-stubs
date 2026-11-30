@@ -30,7 +30,12 @@ outside_inputs_hashed() {
   printf '%s\n' '[package]' 'name = "shared"' '' '[dependencies.other]' 'path = "../other"' >"$repo/shared/Cargo.toml"
   printf '%s\n' '[package]' 'name = "other"' >"$repo/other/Cargo.toml"
   printf 'pub fn one() {}\n' >"$repo/other/src/lib.rs"
+  for lang in api shared qkey vend/ws/crate_a vend/ws/crates/bar; do
+    mkdir -p "$repo/$lang/src"
+    printf 'pub fn one() {}\n' >"$repo/$lang/src/lib.rs"
+  done
   before="$(cd "$repo/api" && ../bin/_rust/hashprobe)"
+  [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" = "$before" ] || die "a Rust app's hash changed with nothing changed"
   printf 'pub fn two() {}\n' >"$repo/other/src/lib.rs"
   [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" != "$before" ] ||
     die "a Rust app's hash missed a change to its path dependency's path dependency"
@@ -45,13 +50,22 @@ outside_inputs_hashed() {
   printf '%s\n' '[package]' 'name = "bar"' >"$repo/vend/ws/crates/bar/Cargo.toml"
   printf '%s\n' '#![doc = include_str!("../../notes.md")]' '#[path = "../../far/away.rs"]' 'mod away;' \
     >"$repo/api/src/lib.rs"
-  for lang in qkey/src/lib.rs vend/ws/crates/bar/src/lib.rs notes.md far/away.rs; do
-    printf 'one\n' >"$repo/$lang"
+  mkdir -p "$repo/common" "$repo/lib2" "$repo/far/away"
+  printf '%s\n' '[package]' 'name = "qkey"' 'build = "../common/build.rs"' '' '[lib]' 'path = "../lib2/lib.rs"' \
+    >"$repo/qkey/Cargo.toml"
+  printf 'mod util;\n' >"$repo/lib2/lib.rs"
+  printf 'mod deeper;\n' >"$repo/far/away.rs"
+  for lang in qkey/src/lib.rs vend/ws/crates/bar/src/lib.rs notes.md far/away.rs far/away/deeper.rs common/build.rs \
+    lib2/lib.rs lib2/util.rs; do
+    printf 'one\n' >>"$repo/$lang"
     before="$(cd "$repo/api" && ../bin/_rust/hashprobe)"
+    [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" = "$before" ] || die "a Rust app's hash changed with nothing changed"
     printf 'two\n' >>"$repo/$lang"
     [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" != "$before" ] ||
       die "a Rust app's hash missed a change to $lang, which it reads from outside its folder"
   done
+  [ ! -e "$repo/api/Cargo.lock" ] || die "hashing a Rust app wrote its Cargo.lock"
+  outside_locks_hashed "$repo"
   cat >"$repo/tool/test/run" <<'EOF'
 #!/usr/bin/env bash
 . ../../lib/env.sh
@@ -100,6 +114,63 @@ EOF
     [ "$(cd "$repo/mob" && ../bin/_ios/hashprobe)" != "$before" ] ||
       die "an iOS app's hash missed a change to $lang, which it reads from outside its folder"
   done
+}
+
+changes_hash() {
+  local app="$1" lang="$2" file="$3" before probe
+  probe="$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/hashprobe"
+  before="$(cd "$app" && "$probe")"
+  [ "$(cd "$app" && "$probe")" = "$before" ] || die "a $lang app's hash changed with nothing changed"
+  printf '\n' >>"$file"
+  [ "$(cd "$app" && "$probe")" != "$before" ]
+}
+
+outside_locks_hashed() {
+  local repo="$1" lang
+  for lang in python rails; do
+    cp "$repo/bin/_typescript/hashprobe" "$repo/bin/_$lang/hashprobe"
+  done
+  mkdir -p "$repo/pyapp" "$repo/pyshared/src" "$repo/pyunused" "$repo/pyws/member" "$repo/rbapp" "$repo/rbshared/lib" \
+    "$repo/jsshared" "$repo/tsshared"
+  printf '%s\n' 'version = 1' 'requires-python = ">=3.12"' '' '[[package]]' 'name = "pyapp"' 'version = "0.1.0"' \
+    'source = { editable = "." }' 'dependencies = [{ name = "pyshared" }]' '' '[[package]]' 'name = "pyshared"' \
+    'version = "0.1.0"' 'source = { editable = "../pyshared" }' '' '[[package]]' 'name = "pyunused"' 'version = "0.1.0"' \
+    'source = { editable = "../pyunused" }' >"$repo/pyapp/uv.lock"
+  printf 'one = 1\n' | tee "$repo/pyapp/app.py" "$repo/pyshared/src/shared.py" "$repo/pyunused/unused.py" \
+    "$repo/pyws/member/member.py" >/dev/null
+  printf '%s\n' 'version = 1' '' '[[package]]' 'name = "member"' 'version = "0.1.0"' \
+    'source = { editable = "member" }' >"$repo/pyws/uv.lock"
+  printf '3.9\n' >"$repo/pyapp/.python-version"
+  changes_hash "$repo/pyapp" python "$repo/pyshared/src/shared.py" ||
+    die "a Python app's hash missed a change to the uv path source it depends on"
+  if changes_hash "$repo/pyapp" python "$repo/pyunused/unused.py"; then
+    die "a Python app's hash took in a uv path source it does not depend on"
+  fi
+  changes_hash "$repo/pyws/member" python "$repo/pyws/uv.lock" ||
+    die "a Python workspace member's hash missed a change to the workspace's uv.lock"
+  printf '%s\n' 'PATH' '  remote: ../rbshared' '  specs:' '    rbshared (0.1.0)' '' 'PLATFORMS' '  ruby' '' \
+    'DEPENDENCIES' '  rbshared!' >"$repo/rbapp/Gemfile.lock"
+  printf 'gem "rbshared", path: "../rbshared"\n' >"$repo/rbapp/Gemfile"
+  printf 'ONE = 1\n' | tee "$repo/rbapp/app.rb" "$repo/rbshared/lib/rbshared.rb" >/dev/null
+  changes_hash "$repo/rbapp" rails "$repo/rbshared/lib/rbshared.rb" ||
+    die "a Rails app's hash missed a change to a path gem in its Gemfile.lock"
+  printf 'gem "x", git: "https://example.invalid/x.git"\n' >>"$repo/rbapp/Gemfile"
+  printf '%s\n' '' 'GIT' '  remote: https://example.invalid/x.git' '  revision: 0123456789abcdef0123456789abcdef01234567' \
+    '  specs:' '    x (1.0)' >>"$repo/rbapp/Gemfile.lock"
+  lang="$repo/bundle/ruby/$(ruby -e 'print RbConfig::CONFIG["ruby_version"]')/bundler/gems/x-0123456789ab/lib"
+  mkdir -p "$lang"
+  printf 'X = 1\n' >"$lang/x.rb"
+  if BUNDLE_PATH="$repo/bundle" changes_hash "$repo/rbapp" rails "$lang/x.rb"; then
+    die "a Rails app's hash took in a git gem's checkout, which its Gemfile.lock pins by revision"
+  fi
+  printf '%s\n' '{ "name": "app", "lockfileVersion": 3, "packages": { "": { "name": "app" },' \
+    '"../jsshared": { "name": "jsshared" }, "node_modules/jsshared": { "resolved": "../jsshared", "link": true } } }' \
+    >"$repo/javascript/package-lock.json"
+  printf 'export const one = 1;\n' | tee "$repo/jsshared/index.js" "$repo/tsshared/half.ts" >/dev/null
+  changes_hash "$repo/javascript" javascript "$repo/jsshared/index.js" ||
+    die "a JavaScript app's hash missed a change to a folder its package-lock.json links"
+  TSC_LISTS="$repo/tsshared/half.ts" changes_hash "$repo/typescript" typescript "$repo/tsshared/half.ts" ||
+    die "a TypeScript app's hash missed a change to a file tsc reads from outside its folder"
 }
 
 tool_inputs_hashed() {

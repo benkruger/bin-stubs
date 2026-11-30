@@ -401,14 +401,14 @@ EOF
     printf '%s\n' 'import warnings' 'import pytest' '' "with warnings.catch_warnings(action=\"$form\"):" '    pass'
     printf '%s\n' "warnings.filterwarnings(category=DeprecationWarning, action=\"$form\")"
     printf '%s\n' 'warnings.simplefilter(' "    \"$form\"," '    DeprecationWarning,' ')'
-    printf '%s\n' '@pytest.mark.filterwarnings(' "    \"$form::UserWarning\"" ')'
+    printf '%s\n' 'pytestmark = pytest.mark.filterwarnings(' "    \"$form::UserWarning\"" ')'
     printf '%s\n' 'warnings.simplefilter("error")' 'warnings.filterwarnings(action="error::DeprecationWarning")'
     printf '%s\n' 'with warnings.catch_warnings(record=True):' '    pass' "mode = \"$form\"" 'warnings.simplefilter(mode)'
     printf '%s\n' 'from warnings import catch_warnings, simplefilter as quiet' 'hush = warnings.filterwarnings' \
       'warnings.resetwarnings()' "warnings.filters.insert(0, (\"$form\", None, Warning, None, 0))" \
       "warnings._setoption(\"$form::DeprecationWarning\")" 'getattr(warnings, "simplefilter")' \
       "@pytest.mark.filterwarnings(\"error::UserWarning\", \"$form::DeprecationWarning\")" 'def test_a(monkeypatch):' \
-      '    monkeypatch.setattr(warnings, "warn", print)' '@mock.patch("warnings.warn")' \
+      '    monkeypatch.setattr(warnings, "warn", print)' 'patched = mock.patch("warnings.warn")' \
       "warnings.simplefilter(\"error\" if STRICT else \"$form\")" 'warnings.warn = print' \
       'DOC = """Call warnings.simplefilter to quiet a run."""' 'warnings.warn("plain")' 'from warnings import filterwarnings'
   } >"$repo/quiet/test_quiet.py"
@@ -532,6 +532,8 @@ export const C = () => (
   </ul>
 );
 export const D = <T extends unknown>(v: T) => v; // flagged
+export const F = <T = string,>(v: T) => v; // flagged
+export const G = <const T,>(v: T) => v; // flagged
 export const E = <>frag // text</>;
 // flagged
 EOF
@@ -650,7 +652,10 @@ EOF
     '# flagged' "path = '''C:\\''' # flagged" 'str7 = """"This," she said, "is just a pointless statement.""""' \
     '# flagged' "str = ''''That,' she said, 'is still pointless.''''" '# flagged' >"$notes/t.toml"
   printf '%s\n' 'url: http://x#y' 'key: "a # b"' '# flagged' 'c: d # flagged' "name: Ben's app" 'e: f # flagged' \
-    'notice: |' '  Order #1 shipped' '  # body text' '' '  more' 'list:' '  - >-' '    item #2' 'g: h # flagged' >"$notes/y.yml"
+    'notice: |' '  Order #1 shipped' '  # body text' '' '  more' 'list:' '  - >-' '    item #2' 'g: h # flagged' \
+    'steps:' '  - run: |' '      echo hi' '    name: x # flagged' '  - run: >' '      fold' '    env: y # flagged' \
+    'tagged: !!str |' '  Order #2 shipped' 'anchored: &a |' '  Order #3 shipped' "title: 'it''s # not a comment'" \
+    "list2: ['a''b # not', 'c']" "real: 'x''y' # flagged" "flow: {k: 'it''s # not'}" >"$notes/y.yml"
   printf '%s\n' '// swift-tools-version: 6.0' 'import PackageDescription' '/// flagged' 'let s = "// no"' \
     'let doc = """' '  see http://example.com' '  """' '// flagged' >"$notes/Package.swift"
   printf '%s\n' '// swift-tools-version: 6.0 flagged outside Package.swift' 'export const b = 1;' >"$notes/b.ts"

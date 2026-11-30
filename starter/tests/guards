@@ -146,6 +146,135 @@ if [ "${#code[@]}" -gt 0 ]; then
   done <<<"$hits"
 fi
 
+ruby_sources=()
+if [ "${#code[@]}" -gt 0 ]; then
+  while IFS= read -r -d '' path; do
+    ruby_sources+=("$path")
+  done < <(printf '%s\0' "${code[@]}" | RUBY_FILES="$RUBY_FILES" perl -0 -lne '
+    if (/$ENV{RUBY_FILES}/) { print; next }
+    open my $fh, "<", $_ or die "$_: $!\n";
+    my $first = <$fh> // "";
+    print if $first =~ /\A#!.*\bruby\b/' 2>>"$scan_errors" || scan_ended "Ruby file")
+fi
+ruby_silencers() {
+  if ! command -v ruby >/dev/null 2>&1; then
+    echo "error ruby is not installed (brew install ruby)"
+    return 0
+  fi
+  ruby - "$@" <<'RB'
+require "ripper"
+
+GVARS = %w[$VERBOSE $-v $-w].freeze
+READS = %w[warn [] categories].freeze
+HELPERS = %w[silence_warnings with_warnings].freeze
+SHARED = %w[.spec .schema].freeze
+
+class Probe < Ripper
+  attr_reader :error
+
+  def on_parse_error(message)
+    @error ||= [lineno, message]
+  end
+
+  alias compile_error on_parse_error
+end
+
+def token_line(node)
+  return nil unless node.is_a?(Array)
+  return node[2][0] if node[0].is_a?(Symbol) && node[0].to_s.start_with?("@") && node[2].is_a?(Array)
+
+  node.each do |child|
+    line = token_line(child)
+    return line if line
+  end
+  nil
+end
+
+def literal_true?(node)
+  node.is_a?(Array) && node[0] == :var_ref && node[1].is_a?(Array) && node[1][0] == :@kw && node[1][1] == "true"
+end
+
+def warning?(node)
+  return false unless node.is_a?(Array) && %i[var_ref const_ref top_const_ref const_path_ref].include?(node[0])
+
+  const = node[0] == :const_path_ref ? node[2] : node[1]
+  const.is_a?(Array) && const[0] == :@const && const[1] == "Warning"
+end
+
+def target?(node)
+  return false unless node.is_a?(Array)
+  return node[1].is_a?(Array) && node[1][0] == :@gvar && GVARS.include?(node[1][1]) if node[0] == :var_field
+
+  node[0] == :aref_field && warning?(node[1])
+end
+
+def targets(node, found)
+  return found unless node.is_a?(Array)
+
+  if target?(node)
+    found << node
+  else
+    node.each { |child| targets(child, found) }
+  end
+  found
+end
+
+def walk(node, hits)
+  return unless node.is_a?(Array)
+
+  case node[0]
+  when :assign
+    hits << token_line(node) if target?(node[1]) && !literal_true?(node[2])
+  when :opassign
+    hits << token_line(node) if target?(node[1]) && !literal_true?(node[3])
+  when :massign
+    targets(node[1], []).each { |field| hits << token_line(field) }
+  when :call, :command_call
+    name = node[3]
+    hits << token_line(node) if warning?(node[1]) && !(name.is_a?(Array) && READS.include?(name[1]))
+  when :defs
+    hits << token_line(node) if warning?(node[1])
+  when :module
+    hits << token_line(node) if warning?(node[1])
+  when :var_alias
+    hits << token_line(node) if node[1..2].any? { |name| name.is_a?(Array) && GVARS.include?(name[1]) }
+  when :@ident
+    hits << node[2][0] if HELPERS.include?(node[1])
+  end
+  node.each { |child| walk(child, hits) }
+end
+
+ARGV.each do |path|
+  source = File.read(path, encoding: "UTF-8")
+  tree = Ripper.sexp(source, path)
+  next if tree.nil? && SHARED.include?(File.extname(path))
+  if tree.nil?
+    probe = Probe.new(source, path)
+    probe.parse
+    line, message = probe.error || [1, "syntax error"]
+    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} cannot parse it (#{message})"
+    next
+  end
+  hits = []
+  walk(tree, hits)
+  hits.compact.uniq.sort.each { |line| puts "hit #{path}:#{line}" }
+end
+RB
+}
+if [ "${#ruby_sources[@]}" -gt 0 ]; then
+  while IFS=' ' read -r kind hit; do
+    case "$kind" in
+      hit)
+        case "$suppressed" in
+          *$'\n'"$hit"$'\n'*) ;;
+          *) fail "$hit: suppression comment" ;;
+        esac
+        ;;
+      error) fail "$hit" ;;
+    esac
+  done < <(ruby_silencers "${ruby_sources[@]}" 2>>"$scan_errors" || scan_ended "Ruby warnings")
+fi
+
 BIOME_KEYS="[\"\$schema\", \"vcs\", \"files\", \"formatter\", \"assist\", \"linter\"]"
 BIOME_GROUPS='["a11y", "complexity", "correctness", "nursery", "performance", "security", "style", "suspicious"]'
 BIOME_FILES_KEYS='["maxSize", "ignoreUnknown"]'
@@ -537,17 +666,15 @@ if [ "${#rust_files[@]}" -gt 0 ]; then
 fi
 
 SKIP_JS="\\b(test|it|describe|suite)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)\\b|\\b(t|c|ctx|context)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)[[:space:]]*\\(|\\b(test|describe)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(fixme|fail)\\b|\\b(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\\("
-SKIP_PY='\bmark\.(skip|skipif|xfail)\b|\bpytest\.(skip|xfail|importorskip)[[:space:]]*\(|@unittest\.(skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest[[:space:]]*\(|\bcollect_ignore(_glob)?\b|\bSkipTest\b|^[[:space:]]*@(skip|skipIf|skipUnless|expectedFailure)\b'
 PYTEST_DESELECT='\bpytest_[a-z_]*collect[a-z_]*\b|\bpytest_(deselected|runtest_protocol|runtest_call|runtestloop|pyfunc_call)\b|\b(config\.option\.[a-z_]+|outcome|exitstatus|testsfailed|__test__)[[:space:]]*=([^=]|$)|\bforce_(result|exception)\b'
 SKIP_RUBY='^[[:space:]]*(skip|skip_until|pending|xit|xdescribe|xcontext|xspecify|xexample|fit|fdescribe|fcontext|fspecify|fexample|focus)([[:space:]]*\(|[[:space:]]+[^-=+*/%&|<>![:space:]]|[[:space:]]*$)|^[[:space:]]*(it|specify|example|scenario|describe|context|feature)\b.*(\b(skip|focus|pending)[[:space:]]*:[[:space:]]*(true\b|["'"'"'])|,[[:space:]]*:(skip|focus|pending)\b)'
 SKIP_RUST='#\[[[:space:]]*ignore[[:space:]]*[]=(]'
-SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|@(Test|Suite)\b.*\.(disabled|enabled)\b|\bXCTExpectFailure\b|\bwithKnownIssue\b|\bConditionTrait\b|\boverride[[:space:]]+(class[[:space:]]+)?(func[[:space:]]+(invokeTest|perform|record)|var[[:space:]]+defaultTestSuite)\b'
+SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|\bXCTExpectFailure\b|\bwithKnownIssue\b|\bConditionTrait\b|\boverride[[:space:]]+(class[[:space:]]+)?(func[[:space:]]+(invokeTest|perform|record)|var[[:space:]]+defaultTestSuite)\b'
 
 skip_pattern_of() {
   skip_pattern=""
   case "/$1" in
     *.rs) skip_pattern="$SKIP_RUST" ;;
-    *.py) skip_pattern="$SKIP_PY" ;;
     *_test.rb | *_spec.rb) skip_pattern="$SKIP_RUBY" ;;
     *Tests/*.swift | *Tests.swift) skip_pattern="$SKIP_SWIFT" ;;
     *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx | *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx) skip_pattern="$SKIP_JS" ;;
@@ -559,20 +686,39 @@ skip_pattern_of() {
 js_test_calls() { perl "$HERE/lib/js-test-calls.pl" "$@"; }
 
 swift_traits() {
-  perl -0777 -ne '
-    while (/@(?:Test|Suite)\s*\(/g) {
-      my ($open, $depth) = (pos, 1);
-      my $i = $open;
-      while ($depth && $i < length) {
-        my $c = substr($_, $i++, 1);
-        $depth++ if $c eq "(";
-        $depth-- if $c eq ")";
+  perl -e '
+    use strict;
+    use warnings;
+    require shift @ARGV;
+    for my $path (@ARGV) {
+      open my $fh, "<", $path or die "$path: $!\n";
+      my $text = do { local $/; <$fh> };
+      my (undef, $blank) = slash_scan($text, 0, $path);
+      my %seen;
+      while ($blank =~ /@(?:Test|Suite)\s*\(/g) {
+        my ($open, $depth) = (pos($blank), 1);
+        my $i = $open;
+        while ($depth && $i < length $blank) {
+          my $c = substr($blank, $i++, 1);
+          $depth++ if $c eq "(";
+          $depth-- if $c eq ")";
+        }
+        my ($from, $level) = ($open, 0);
+        for my $at ($open .. $i - 1) {
+          my $c = substr($blank, $at, 1);
+          $level++ if $c =~ /[(\[{]/;
+          $level-- if $c =~ /[)\]}]/;
+          next unless $level < 0 || ($level == 0 && $c eq ",");
+          my $arg = substr($blank, $from, $at - $from);
+          last if $arg =~ /\A\s*arguments\s*:/;
+          if ($arg =~ /\A\s*(?:(?:Testing\s*\.\s*)?ConditionTrait\s*)?\.\s*(?:disabled|enabled)\b/) {
+            my $line = (substr($blank, 0, $from + $+[0]) =~ tr/\n//) + 1;
+            print "$path:$line\n" unless $seen{$line}++;
+          }
+          $from = $at + 1;
+        }
       }
-      my $span = substr($_, $open, $i - $open);
-      while ($span =~ /\.(?:disabled|enabled)\b/g) {
-        print "$ARGV:", (substr($_, 0, $open + $-[0]) =~ tr/\n//) + 1, "\n";
-      }
-    }' "$@"
+    }' "$HERE/lib/slash-lex.pl" "$@"
 }
 
 test_files=()
@@ -589,7 +735,7 @@ done
 skip_candidates=$'\n'
 if [ "${#test_files[@]}" -gt 0 ]; then
   skip_candidates+="$(printf '%s\0' "${test_files[@]}" |
-    xargs -0 bash -c "$SCAN_EACH" "skip candidate" -lE "($SKIP_JS)|($SKIP_PY)|($SKIP_RUBY)|($SKIP_RUST)|($SKIP_SWIFT)" --)"$'\n'
+    xargs -0 bash -c "$SCAN_EACH" "skip candidate" -lE "($SKIP_JS)|($SKIP_RUBY)|($SKIP_RUST)|($SKIP_SWIFT)" --)"$'\n'
 fi
 
 skip_hits=$'\n'
@@ -690,7 +836,7 @@ non_number_limits() {
   while IFS=: read -r line value; do
     value="${value#*[:(]}"
     value="$(printf '%s' "$value" | tr -d '[:space:]')"
-    [[ "$value" =~ ^[0-9][0-9_]*$ ]] || printf '%s\n' "$line"
+    [[ "$value" =~ ^[1-9][0-9_]*$ ]] || printf '%s\n' "$line"
   done < <(grep_scan "time limit value" -noE "$1" "$2")
 }
 
@@ -737,12 +883,149 @@ for path in "${python_files[@]+"${python_files[@]}"}"; do
     *.py) py_sources+=("$path") ;;
   esac
 done
+python_marks() {
+  local python
+  if command -v uv >/dev/null 2>&1 && python="$(uv python find 2>/dev/null)" && [ -x "$python" ]; then
+    :
+  elif ! python="$(command -v python3)"; then
+    echo "error python3 is not installed (brew install python)"
+    return 0
+  fi
+  "$python" -I - "$@" <<'PY'
+import ast
+import sys
+import warnings
+
+SKIPS = ("pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "pytest.skip", "pytest.xfail",
+         "pytest.importorskip", "pytest.Skipped", "pytest.XFailed", "unittest.skip", "unittest.skipIf",
+         "unittest.skipUnless", "unittest.expectedFailure", "unittest.SkipTest")
+BARE = {"skip", "skipIf", "skipUnless", "expectedFailure"}
+CANON = (("_pytest.mark.structures.MARK_GEN", "pytest.mark"), ("_pytest.mark.MARK_GEN", "pytest.mark"),
+         ("_pytest.outcomes", "pytest"), ("_pytest.skipping", "pytest"), ("_pytest", "pytest"),
+         ("unittest.case", "unittest"))
+
+
+def canon(name):
+    for prefix, short in CANON:
+        if name == prefix or name.startswith(prefix + "."):
+            return short + name[len(prefix):]
+    return name
+
+
+def qual(node, names):
+    if isinstance(node, ast.Name):
+        return names.get(node.id, "pytest.mark" if node.id == "mark" else node.id)
+    if isinstance(node, ast.Attribute):
+        base = qual(node.value, names)
+        return base + "." + node.attr if base else None
+    return None
+
+
+def root(node):
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def bind(names, local, full):
+    if names.get(local) == full:
+        return False
+    names[local] = full
+    return True
+
+
+def resolve(tree):
+    names = {}
+    for _ in range(16):
+        changed = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    changed |= bind(names, alias.asname or top, alias.name if alias.asname else top)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                for alias in node.names:
+                    if alias.name != "*":
+                        changed |= bind(names, alias.asname or alias.name, node.module + "." + alias.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                full = canon(qual(node.value, names) or "")
+                if full.split(".")[0] not in ("pytest", "unittest"):
+                    continue
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for target in targets:
+                    if isinstance(target, ast.Name) and root(node.value) != target.id:
+                        changed |= bind(names, target.id, full)
+        if not changed:
+            return names
+    return names
+
+
+def plain(call):
+    return (len(call.args) == 1 and not call.keywords and isinstance(call.args[0], ast.Constant)
+            and type(call.args[0].value) is int and call.args[0].value > 0)
+
+
+def scan(path):
+    with open(path, "rb") as handle:
+        source = handle.read()
+    try:
+        with warnings.catch_warnings(record=True):
+            tree = ast.parse(source, path)
+    except (SyntaxError, ValueError) as error:
+        version = ".".join(map(str, sys.version_info[:3]))
+        line = getattr(error, "lineno", None) or 1
+        print(f"error {path}:{line}: Python {version} cannot parse it ({getattr(error, 'msg', error)})")
+        return
+    names = resolve(tree)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Name, ast.Attribute)):
+            full = canon(qual(node, names) or "")
+            if any(full == skip or full.startswith(skip + ".") for skip in SKIPS):
+                found.add(("skip", node.lineno))
+            if isinstance(node, ast.Attribute) and node.attr == "skipTest":
+                found.add(("skip", node.lineno))
+            if isinstance(node, ast.Name) and node.id in ("collect_ignore", "collect_ignore_glob", "SkipTest"):
+                found.add(("skip", node.lineno))
+            if full == "pytest.mark.timeout":
+                call = parents.get(node)
+                kept = False
+                if isinstance(call, ast.Call) and call.func is node and plain(call):
+                    above = parents.get(call)
+                    if isinstance(above, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        kept = call in above.decorator_list
+                    elif isinstance(above, (ast.List, ast.Tuple)):
+                        above = parents.get(above)
+                    if isinstance(above, ast.keyword) and above.arg == "marks":
+                        kept = True
+                if not kept:
+                    found.add(("limit", node.lineno))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for decorator in node.decorator_list:
+                target = decorator.func if isinstance(decorator, ast.Call) else decorator
+                if isinstance(target, ast.Name) and target.id in BARE and target.id not in names:
+                    found.add(("skip", decorator.lineno))
+    for kind, line in sorted(found, key=lambda hit: (hit[1], hit[0])):
+        print(f"{kind} {path}:{line}")
+
+
+for path in sys.argv[1:]:
+    scan(path)
+PY
+}
+
 if [ "${#py_sources[@]}" -gt 0 ]; then
-  while IFS= read -r hit; do
-    [ -n "$hit" ] || continue
-    limit_hits+="$hit"$'\n'
-    fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
-  done < <(perl "$HERE/lib/pytest-timeouts.pl" "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "pytest time limit")
+  while IFS=' ' read -r kind hit; do
+    case "$kind" in
+      skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
+      limit)
+        limit_hits+="$hit"$'\n'
+        fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
+        ;;
+      error) fail "$hit" ;;
+    esac
+  done < <(python_marks "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "Python test marks")
 fi
 
 while IFS= read -r path; do

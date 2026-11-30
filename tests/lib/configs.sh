@@ -53,6 +53,37 @@ plant_bad_configs() {
   printf '%s\n' "$rbtoken" >>"$repo/hush.rb"
   rbtoken='$'
   printf '%s\n' "$rbtoken-v = nil" "$rbtoken-w = false" >>"$repo/hush.rb"
+  mkdir -p "$repo/rbquiet/tools"
+  sed -e "s/@V@/\$VERB""OSE/g" >"$repo/rbquiet/quiet.rb" <<'EOF'
+@V@ &&= nil
+@V@, unused = nil, 1
+Warning.[]=(:deprecated, false)
+@V@ = (nil)
+Warning[:experimental] = !true
+silence_warnings { load "x.rb" }
+Warning.send(:[]=, :performance, false)
+::Warning[:deprecated] ||= false
+puts @V@ == true
+p(@V@, 1)
+@V@ = true
+Warning.extend(Module.new)
+Warning.ignore(:missing_ivar)
+def Warning.warn(*)
+end
+module Warning
+end
+alias $quiet @V@
+Warning.warn("visible")
+level = Warning[:deprecated]
+EOF
+  printf '%s\n' 'type Query {' '  users(first: Int!): [User!]!' '}' >"$repo/rbquiet/api.schema"
+  sed -e "s/@V@/\$VERB""OSE/g" >"$repo/rbquiet/Rakefile" <<'EOF'
+task :quiet do
+  @V@ &&= false
+end
+EOF
+  printf '%s\n' '#!/usr/bin/env ruby' "Kernel::Warning[:deprecated] = !true" >"$repo/rbquiet/tools/quiet"
+  printf 'def broken(\n' >"$repo/rbquiet/broken.rb"
   mkdir -p "$repo/skipmore/tests" "$repo/skipmore/test" "$repo/skipmore/ios/Tests"
   printf '%s\n' 'test.concurrent.skip("a", () => {});' 'test("b", { skip: "later" }, () => {});' >"$repo/skipmore/a.test.ts"
   printf '%s\n' 'import pytest' 'from pytest import mark' 'pytestmark = pytest.mark.skip' '' '' '@mark.xfail' 'def test_b():' \
@@ -196,6 +227,16 @@ check_bad_configs() {
   for msg in "configured.md:3" "unchecked.py:1" "hush.rb:1" "hush.rb:2" "hush.rb:3" "hush.rb:4"; do
     grep -qF "$msg: suppression comment" "${LAST_LOG}" || die "a suppression was not caught: $msg"
   done
+  for msg in quiet.rb:1 quiet.rb:2 quiet.rb:3 quiet.rb:4 quiet.rb:5 quiet.rb:6 quiet.rb:7 quiet.rb:8 quiet.rb:12 \
+    quiet.rb:13 quiet.rb:14 quiet.rb:16 quiet.rb:18 Rakefile:2 tools/quiet:2; do
+    grep -qF "rbquiet/$msg: suppression comment" "${LAST_LOG}" || die "a Ruby warning-off was not caught: $msg"
+  done
+  for msg in quiet.rb:9 quiet.rb:10 quiet.rb:11 quiet.rb:19 quiet.rb:20 api.schema; do
+    if grep -qF "rbquiet/$msg:" "${LAST_LOG}"; then
+      die "Ruby code that keeps warnings on was flagged: $msg"
+    fi
+  done
+  grep -qE "rbquiet/broken.rb:[0-9]+: Ruby [0-9.]+ cannot parse it" "${LAST_LOG}" || die "a Ruby file the guards cannot parse passed"
   for msg in a.test.ts:1 a.test.ts:2 tests/test_b.py:3 tests/test_b.py:6 tests/test_b.py:11 test/b_test.rb:3 \
     ios/Tests/BTests.swift:3 tests/test_c.py:5 tests/test_c.py:7 conftest.py:1 spec/c_spec.rb:1 spec/c_spec.rb:2 \
     spec/c_spec.rb:4 c.test.ts:2; do
