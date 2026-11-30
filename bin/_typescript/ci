@@ -101,7 +101,7 @@ if ! wait "$audit"; then
 fi
 [ "$red" -eq 0 ] || exit 1
 
-tally="$(awk '$1 == "Tests" && $3 == "passed" { n = $2 } END { if (n != "") print n " passed" }' "$log")"
+tally="$(awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$log")"
 
 mkdir -p "$(dirname "$sentinel")"
 printf '%s\n' "$pre_hash" >"$sentinel"

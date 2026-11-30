@@ -7,6 +7,15 @@ kit_plants() {
   [ "$2" != javascript ] || printf '{}\n' | tee "$1/.c8rc" >"$1/.nycrc"
 }
 
+green_tally() {
+  local app="$1" lang="$2" green="^bin/ci: gate green \([^)]*\) — [1-9][0-9]* passed — sentinel written\.$"
+  [ "$lang" != shell ] || return 0
+  grep -qE "$green" "${LAST_LOG}" || die "$lang did not count its passing tests on green"
+  [ "$lang" = typescript ] || return 0
+  FORCE_COLOR=1 expect_ok leaf "$app" "$lang" ci --force
+  grep -qE "$green" "${LAST_LOG}" || die "$lang did not count its passing tests when Vitest prints in colour"
+}
+
 kit_checked() {
   ! grep -qE "\.editorconfig|check\.pl|\.c8rc|\.nycrc" "${LAST_LOG}" || die "$2 failed a kit file or tool config"
   rm -rf "$1/.editorconfig" "$1/tests/lib" "$1/.c8rc" "$1/.nycrc"

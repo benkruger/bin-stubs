@@ -98,10 +98,7 @@ section_sentinels() {
   grep -q "bin/ci: \[1/4\] format" "${LAST_LOG}" || die "$lang did not print the format step"
   grep -q "bin/ci: \[4/4\] test" "${LAST_LOG}" || die "$lang did not print the test step"
   grep -q "sentinel written" "${LAST_LOG}" || die "$lang first run did not write a sentinel"
-  if [ "$lang" != shell ]; then
-    grep -qE "^bin/ci: gate green \([^)]*\) — [1-9][0-9]* passed — sentinel written\.$" "${LAST_LOG}" ||
-      die "$lang did not count its passing tests on green"
-  fi
+  green_tally "$app" "$lang"
   sent="$(sentinel_file "$app")"
   [ -f "$sent" ] || die "$lang sentinel missing"
   hash="$(cat "$sent")"

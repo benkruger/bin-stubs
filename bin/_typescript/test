@@ -76,7 +76,8 @@ done
 run=("$root/node_modules/.bin/vitest" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
   --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
   --exclude '**/.flow-states/**' --coverage --coverage.provider=v8
-  --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir")
+  --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir"
+  --reporter=default --reporter=json "--outputFile.json=$covdir/results.json")
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -260,3 +261,5 @@ if [ "$ratchet" -ne 0 ]; then
   exit 1
 fi
 echo "bin/test: coverage bar held on ${#required[@]} source(s)"
+passed="$(jq -r '.numPassedTests // empty' "$covdir/results.json" 2>/dev/null)" || passed=""
+[ -z "$passed" ] || echo "bin/test: $passed passed"
