@@ -6,18 +6,21 @@
   since the last commit, and requires 100% coverage of each changed source.
   One test file: `bin/test <file>`.
 - A formatting finding from the guards is fixed with `bin/format`.
-- Before every commit: `bin/ci`. Judge it by its PASS / FAIL / SKIP lines;
-  one FAIL fails the gate.
+- `bin/ci` runs the whole gate; judge it by its PASS / FAIL / SKIP lines,
+  and one FAIL fails it. `bin/commit` runs it, so there is no separate run
+  before a commit.
 - Commit only with `bin/commit <branch> <msgfile>`, the message written to a
   file from `mktemp /tmp/flow-commit-msg.XXXXXX`. It reviews changed rules,
-  runs `bin/ci`, then commits and pushes; read the JSON line it prints.
+  runs `bin/ci`, then commits and pushes; read the JSON line it prints. On
+  `"status":"error"`, fix what its `step` and `detail` name and run it again;
+  never commit another way.
 - Start work with `bin/start <branch>`, then `cd .worktrees/<branch>` and
   run every script and make every edit there. Land it from the worktree
   with `bin/complete <branch> <msgfile>`, which squashes it onto `main`
-  and deletes it.
+  and deletes it; then `cd` back to the repo root.
 - Run scripts by relative path (`bin/ci`), never an absolute one. Never call
-  the toolchain (bun, Biome, Ruff, RuboCop, cargo, swift) directly; call the
-  `bin/` script that wraps it.
+  the toolchain (npm, Biome, ESLint, Ruff, RuboCop, cargo, swift) directly;
+  call the `bin/` script that wraps it.
 - To see a web app running: `bin/open <app folder>`, or `bin/open` for an
   app at the repo root.
 - Search with `bin/scan`: `refs <string>` (matches and the commits that
