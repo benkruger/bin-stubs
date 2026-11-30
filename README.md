@@ -1,26 +1,146 @@
 # bin-stubs
 
-One `bin/` folder that gives every app in a repo the same gate: format, lint,
-build and test at full coverage. A coding agent runs the same few scripts in
-any repo, in any of seven languages, from its first edit to a landed commit.
+bin-stubs is a `bin/` folder, and the rules, hooks and guards around it, that
+you copy into a repo to make it ready for coding agents. Every app in the
+repo, in any of seven languages (TypeScript, JavaScript, Python, Rails, Rust,
+iOS and shell), gets the same scripts and the same strict gate, so an agent
+has exactly one way to format, lint, build, test and commit.
+
+## Why
+
+Left alone, a coding agent improvises differently in every repo. It calls
+tools however it likes, skips or silences whatever fails, lets coverage
+slide, leaves dead code and comments behind, and commits around the gate. The
+result is AI slop, and it differs from repo to repo.
+
+bin-stubs stops that in two ways:
+
+- **It prepares the repo for agentic development.** Every source has one
+  predictable test, every file is small enough to read whole, and every
+  standard is written down as a rule the agent loads. An agent always knows
+  where a thing goes and what good looks like.
+- **It eliminates slop.** The gate fails anything short of the bar, the
+  guards fail the usual escape hatches, and hooks keep the agent on the
+  `bin/` path. Passing means the code is right, not that a check was
+  dodged.
+
+It is built to run unchanged in hundreds to thousands of repos. A check that
+fails clean code is therefore treated as a worse bug than one that misses a
+rare violation.
+
+## How it works
+
+### One set of scripts for every app
+
+An app is the repo root, or a top-level folder, holding a `package.json`,
+`pyproject.toml`, `Gemfile`, `Cargo.toml`, `Package.swift`, an Xcode project
+or workspace, or an executable `test/run`. A folder that is a member of the
+root's Cargo workspace belongs to the root app.
+
+Each root script, such as `bin/test`, hands its work to `bin/_dispatch`. The
+dispatcher finds the apps that own the paths it is given, or the files
+changed since the last commit. It then runs the language's own script, such
+as `bin/_python/test`, in each of those apps, several apps at once.
+
+### The bar
+
+- **Coverage only goes up.** `bin/changed` holds every source it touches to
+  100% coverage, and `bin/ci` holds every source there. Untested code, dead
+  code included, cannot pile up.
+- **Mirrored tests.** Every source has one twin test at a path its language
+  fixes. `bin/changed` fails a changed source with no twin. For example:
+  - `src/a/b.ts` has `tests/a/b.test.ts`;
+  - `pkg/b.py` has `tests/pkg/test_b.py`;
+  - `app/models/b.rb` has `test/models/b_test.rb`.
+
+  Rust, iOS and shell apps run their whole suite instead.
+- **Every lint rule stays on.** A lint rule turned off is an exit an agent
+  will take, so a finding is fixed in the code, never silenced. The one
+  exception is a rule only a comment could satisfy, such as RuboCop's
+  `Style/Documentation`, since code carries no comments.
+  - Biome runs its `all` preset, ESLint every rule of its recommended sets,
+    RuboCop with new cops enabled, and swift-format every rule.
+  - Ruff, Clippy and ShellCheck run at their defaults or stricter.
+  - The guards fail a config that turns a rule off and every suppression
+    comment.
+- **Warnings fail.** Compiler, linter and test-run warnings count as
+  failures, so a warning fails the gate.
+- **Small files.** No authored file passes 65,536 bytes. A file that would is
+  split by responsibility, each part with its own twin test, so an agent can
+  always read a whole file and its test.
+- **No comments.** The code is its own account. Only lines a tool reads stay:
+  a shebang, a Ruby magic comment, a shellcheck `source=` line and Swift's
+  tools-version line.
+- **Every test runs.** The guards fail a test marked skipped, focused, todo
+  or expected to fail. They also fail a setting that leaves tests out of the
+  run, and a raised time limit.
+- **Pinned toolchains and packages.** Each app pins its toolchain:
+  `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
+  `.xcode-version`. Only `bin/dependencies` installs packages, and every other
+  script fails when they do not match the lockfile. A dependency held back
+  or patched needs a check in `checks/` that fails on its revisit date, at
+  most 30 days out.
+
+### Fast, so there is never a reason to skip it
+
+- `bin/ci` runs an app's four steps (format check, lint, build and test) at
+  once. It runs up to `--jobs N` apps at once, by default half the CPUs,
+  capped at 4.
+- **Sentinels.** Each step that passes writes a sentinel,
+  `.flow-states/<branch>/ci-<step>-sentinel` in the app's folder. It holds a
+  hash of everything the step reads:
+  - the app's files, its configs and its tool versions;
+  - the files outside the app that its tools say it reads, such as path
+    dependencies, lockfiles and `tsc`'s file list.
+
+  A later run whose hash matches skips the step and reports SKIP. `--force`
+  reruns it, and `--clean` deletes the sentinels. When a tool cannot say what
+  it reads, the hash never matches, so `bin/ci` never skips on a guess.
+- `bin/start` copies main's sentinels into a new worktree, and links or
+  clones its installed packages, so a fresh branch starts warm.
+- `bin/changed` works only on the files changed since the last commit.
+- `.ci-timeout` records each app's full-run time per machine and load. A run
+  more than 20% and 5 seconds slower fails, so the gate stays fast.
+
+### Guards and rules
+
+- `tests/guards` runs inside `bin/ci` and checks what no single tool covers:
+  file size, comments, suppressions, skipped tests, raised time limits, lint
+  configs that turn rules off, shell script standards, Markdown, and the
+  format of the rules themselves.
+- `.claude/rules/` holds one standard per file, each naming the check that
+  enforces it, and the agent loads them every session.
+- `bin/commit` has a separate Claude session review every edited rule and
+  stamp it. The guards fail a rule whose stamp no longer matches its text.
+
+### Staying on the path
+
+- `.claude/hooks/require-bin` blocks direct toolchain and package-manager
+  calls and the git commands that rewrite history. `.claude/settings.json`
+  denies them too, and denies editing the gate.
+- `bin/commit` is the only way to commit. It reviews edited rules, runs
+  `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
+  refuses any other commit; `bin/start` and `bin/commit` switch it on.
+- Each branch is worked in its own worktree and lands on `main` as one
+  squash.
+- In a cloud session, `.claude/hooks/session-start` runs `bin/ci` at
+  startup.
 
 ## Install
 
 Copy into the root of the target repo:
 
-- `bin/`
-- everything in `starter/`: `CLAUDE.md`, `.claude/`, `.githooks/` and `tests/`
-- `<language>/.claude/rules/` for each language an app uses: `typescript`,
-  `javascript`, `python`, `rails`, `rust`, `ios` or `shell`
+- `bin/`;
+- everything in `starter/`: `CLAUDE.md`, `.claude/` (settings, hooks, rules
+  and the `full-audit` skill), `.githooks/` and `tests/`;
+- for each language an app uses, the files in `<language>/.claude/rules/`,
+  into the repo's `.claude/rules/`.
 
-Then run `bin/dependencies` and `bin/ci`.
-
-An app is the repo root, or a top-level folder, holding a `package.json`,
-`pyproject.toml`, `Gemfile`, `Cargo.toml`, `Package.swift`, an Xcode project
-or an executable `test/run`. Each script runs the apps that own the paths it
-is given, or the files changed since the last commit. `bin/ci` also runs the
-repo suite, `tests/run`, which runs the guards in `tests/guards`, and every
-check in `checks/`.
+Merge into an existing `CLAUDE.md` or `.claude/settings.json` rather than
+replacing it. The guards fail a settings file whose hooks do not run
+`.claude/hooks/require-bin`, and a `CLAUDE.md` over 400 lines or 12,000
+characters. Then run
+`bin/dependencies` and `bin/ci`.
 
 ## The loop
 
@@ -31,22 +151,21 @@ check in `checks/`.
    run one test file: `bin/test <file>`.
 3. Write the commit message to a file from `mktemp /tmp/flow-commit-msg.XXXXXX`
    and run `bin/commit <branch> <msgfile>` (`--no-push` keeps it local). It
-   reviews any edited rule with `claude -p`, runs `bin/ci`, then commits and
-   pushes. It prints one JSON line: `{"status":"ok","sha":"…"}`, or
+   prints one JSON line: `{"status":"ok","sha":"…"}`, or
    `{"status":"error","step":"…","detail":"…"}` naming why it refused.
 4. `bin/complete <branch> <msgfile>`, from the worktree, squashes the branch
-   onto `main`, pushes it and deletes the worktree.
+   onto `main`, pushes it and deletes the worktree. Then `cd` back to the repo
+   root.
 
 ## Scripts
 
-- `bin/ci` runs format check, lint, build and test for every app, the four
-  steps at once, and prints PASS, FAIL or SKIP per app. One FAIL fails the
-  gate.
+- `bin/ci` runs the four steps for every app and prints PASS, FAIL or SKIP
+  per app. One FAIL fails the gate.
 - `bin/changed` formats, lints and tests what changed since the last commit;
   `--files` prints the list.
 - `bin/format` rewrites unformatted code; `--check` reports it and rewrites
   nothing.
-- `bin/lint` runs every linter with every rule on and fails on any warning.
+- `bin/lint` runs every linter and fails on any finding, warnings included.
 - `bin/build` compiles and type-checks.
 - `bin/test` runs the tests and fails any source below 100% coverage.
 - `bin/dependencies` is the only script that installs or updates packages.
@@ -68,13 +187,15 @@ check in `checks/`.
   apps by name. `--all`, with no path, runs every app on all of its files.
 - Options the app's own tools take pass through: `bin/test -k name`,
   `bin/test -p core`.
-- `bin/ci --force` reruns an app whose last green run matches the tree;
-  `--clean` clears those records; `--jobs N` caps how many apps run at once.
+- `bin/ci --force` reruns a step whose sentinel matches; `--clean` deletes the
+  sentinels; `--jobs N` caps how many apps run at once.
 
 ## Reading a failure
 
-- SKIP means the app's files, configs and tools are the same as on its last
-  green run.
+- On a terminal, `bin/ci` keeps one line of how many apps are done while it
+  runs.
+- SKIP means everything the app's steps read is the same as on its last green
+  run.
 - A failing step prints its tool's own output. Change the code it flags; each
   `.claude/rules/` file states what a check enforces.
 - "run bin/dependencies": packages are missing or do not match the lockfile.
@@ -84,20 +205,19 @@ check in `checks/`.
 ## What the agent never does
 
 - `git commit`, `checkout`, `reset`, `restore`, `stash`, `clean`, `rebase` or a
-  force push. `.claude/settings.json` and `.claude/hooks/require-bin` block
-  them, and `.githooks/pre-commit` refuses any commit `bin/commit` did not
-  make.
+  force push.
 - Run a toolchain or package manager directly (`npm test`, `npm install`,
-  `cargo`, `ruff`, `rubocop`, `swift` and so on). `require-bin` blocks it; the
-  `bin/` script that wraps the tool is the way in.
+  `cargo`, `ruff`, `rubocop`, `swift` and so on); the `bin/` script that wraps
+  the tool is the way in.
 - Edit `bin/`, `tests/guards`, `tests/run`, `tests/lib/`,
   `.claude/settings.json`, `.claude/hooks/` or `.githooks/` without the repo
   owner's go.
 
 ## Requirements
 
-`git`, `bash`, `perl`, `jq`, `shellcheck`, `shfmt`, `markdownlint-cli2`,
-`ripgrep` for `bin/scan`, the `claude` CLI for `bin/commit`, and each app's
-toolchain: Node and npm
-(TypeScript, JavaScript), uv (Python), Ruby and Bundler (Rails), Rust with
-`cargo-llvm-cov` (Rust), Xcode (iOS).
+- `git`, `bash`, `perl`, `jq`, `shellcheck`, `shfmt` and `markdownlint-cli2`;
+  `python3` when the repo holds Python files and `ruby` when it holds Ruby
+  files, which the guards parse; `ripgrep` for `bin/scan`; and the `claude`
+  CLI for `bin/commit`.
+- Each app's toolchain: Node and npm (TypeScript, JavaScript), uv (Python),
+  Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` (Rust), Xcode (iOS).
