@@ -1,0 +1,100 @@
+---
+name: full-audit
+description: Run a full code audit of the current repo with parallel auditors and adversarial verifiers, report a numbered findings table, then fix every finding by class with a reviewed diff. Use when Ben asks for an audit, another audit, or to fix an audit's findings.
+argument-hint: "[fix]"
+---
+
+# Full Audit
+
+An audit finds real defects with concrete failing cases; a fix closes the
+whole class a defect belongs to, never just the reported instance. Only
+serious findings are fixed, every fix uses a real parser rather than a
+pattern, and when serious findings stop dropping the audits stop for a
+redesign. Run the audit with no argument; run `fix` to fix the latest
+audit's serious findings.
+
+A finding is **serious** when it is one of:
+
+- a regression a recent fix caused;
+- a check that fails clean code the repo ships or a real repo would write;
+- an escape a person would plausibly write while working normally;
+- a rule claim the code does not hold.
+
+Everything else is **parked**: another spelling nobody would plausibly
+write, or a missing test for a check that works. Parked findings stay in
+the table and are never fixed in a fix round.
+
+## Audit
+
+1. **Freeze a copy.** Note the commit. Copy every tracked file, symlinks
+   kept, to `{scratchpad}/audit{N}/src`. Auditors read and experiment only
+   there; nothing touches the repo.
+2. **Split into areas.** Read the repo's file list and cut it into about
+   nine areas of comparable size by responsibility (for a gate kit: the
+   dispatcher, the workflow and hooks, the guard suite, one per language
+   family, and one per test suite). Every tracked script belongs to exactly
+   one area; a file over ~1,500 lines gets an area of its own.
+3. **Write the briefs.** Copy `auditor-brief.md` and `verifier-brief.md`
+   from this skill's folder into `audit{N}/`, filling in the repo, commit,
+   copy path and the previous audit's table path. The brief is the
+   auditor's whole context.
+4. **Launch one auditor per area, all at once**, in the background. Each
+   task names its file set, its experiment folder `audit{N}/{area}/` and
+   its findings file `audit{N}/{area}-findings.md`, and restates every
+   prohibited action.
+5. **Verify as findings land.** When an area's findings file exists, launch
+   its verifier at once (split an area with 15 or more findings across two
+   verifiers by number). Each verifier assumes every finding is wrong,
+   reproduces it with its own commands, and writes CONFIRMED, PARTIAL or
+   REFUTED plus a corrected fix to `audit{N}/{area}-verified.md`.
+6. **Hand check.** Re-check the most serious findings against the code
+   yourself before reporting them. Drop refuted findings; merge findings
+   that several auditors reported; keep a partial finding only as the part
+   the verifier proved.
+7. **Classify.** Mark each surviving finding serious or parked, with the
+   reason, by the definitions above. When unsure, it is parked.
+8. **Report.** Write `audit{N}/audit-{N}.md`: one line on counts, then a
+   numbered table `# | Group | Finding | Class | Verdict | Source`, grouped
+   by area, serious rows first in each group, one terse plain-English line
+   per finding. Give Ben the serious and parked counts and the worst few in
+   plain words; the table lives in the file.
+9. **Converge or stop.** Compare the serious count with the previous
+   audit's. When it is not lower, do not start a fix round: tell Ben, and
+   propose the redesign that removes the class (a real parser, the tool's
+   own output, enforcement at a boundary that cannot be talked around, or a
+   narrower claim), then wait for his go.
+
+While waiting on agents, poll with a foreground `until` loop on the files
+they write, so no turn ends with a status update.
+
+## Fix
+
+1. **Serious findings only. One worktree per group, one commit per
+   finding**, through the repo's own commit flow; land each group as one
+   squash before starting the next.
+2. **Fix the class.** Before writing a fix, name the class the finding
+   belongs to and close all of it:
+   - use a real parser or the tool's own answer (Python's `ast`, the
+     TypeScript compiler, a TOML library, `cargo metadata`, `git config`)
+     rather than a regex; a fix never adds or widens a regex scanner;
+   - when no parser exists, narrow what the check and its rule claim
+     rather than widen a pattern;
+   - allow a known-good list (options, forms, names) rather than ban a
+     list of bad ones;
+   - enforce at a boundary that cannot be talked around rather than by
+     matching command text.
+   Use the verifier's corrected fix, not the auditor's first proposal.
+3. **Prove it, both ways.** Every fix lands with a test that fails on the
+   old code and passes on the new, and a run on clean code (the repo's own
+   files and the clean cases the verifier names) that shows it fails
+   nothing that works; keep both outputs. A rule a fix makes untrue changes
+   in the same commit.
+4. **Review the diff before it lands.** Launch a fresh reviewer, with no
+   view of your reasoning, on the commit's diff and the finding: it tries to
+   break the fix with forms the test does not cover. Fold its findings into
+   the same commit, then commit.
+5. **Measure, don't guess.** A finding about speed lands only with a
+   before-and-after timing that shows the gain; a fix that cannot win is
+   reported as measured and left.
+6. When every group has landed, run a fresh audit, then apply step 9 of
+   the audit before any further fix round.

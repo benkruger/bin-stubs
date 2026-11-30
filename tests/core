@@ -40,6 +40,8 @@ link_findings() {
   local root="$1"
   [ "$(readlink "$root/.claude/hooks")" = ../starter/.claude/hooks ] ||
     echo "this repo's .claude/hooks is not a link to the starter's"
+  [ "$(readlink "$root/.claude/skills")" = ../starter/.claude/skills ] ||
+    echo "this repo's .claude/skills is not a link to the starter's"
   [ "$(readlink "$root/.claude/rules/rule-authoring.md")" = ../../starter/.claude/rules/rule-authoring.md ] ||
     echo "this repo's rule-authoring.md is not a link to the starter's"
 }
@@ -61,9 +63,10 @@ test_settings() {
     "starter settings that leave a worktree's gate editable"
   found="$(link_findings "$REPO")"
   [ -z "$found" ] || die "$found"
-  mkdir -p "$plant/.claude/hooks" "$plant/.claude/rules"
+  mkdir -p "$plant/.claude/hooks" "$plant/.claude/rules" "$plant/.claude/skills"
   printf '# Rule Authoring\n' >"$plant/.claude/rules/rule-authoring.md"
   want=$(printf '%s\n' "this repo's .claude/hooks is not a link to the starter's" \
+    "this repo's .claude/skills is not a link to the starter's" \
     "this repo's rule-authoring.md is not a link to the starter's")
   assert_eq "$(link_findings "$plant")" "$want" "planted copies in place of the links"
 }

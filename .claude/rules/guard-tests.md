@@ -8,14 +8,14 @@ check that fails when the standard breaks, and `bin/ci` runs it.
 - `starter/tests/guards` is the one guard suite, and
   `starter/.claude/rules/guard-tests.md` states that `tests/run` runs it
   and pins its caps; this repo runs it through `starter/tests/run`.
-  This repo's `.claude/hooks/` and `rule-authoring.md` are symlinks to
-  the starter's; `tests/run` fails either one that is not. Its
+  This repo's `.claude/hooks/`, `.claude/skills/` and `rule-authoring.md`
+  are symlinks to the starter's; `tests/run` fails any one that is not. Its
   `.claude/settings.json` is the starter's less the
   denies on editing the gate that `settings_findings` in `tests/core` lists;
   `tests/run` fails a starter settings file missing one of those
   denies, and this repo's settings file when it is not the starter's
   less them. Trigger: any change to either settings file, to
-  `.claude/hooks/` or to `rule-authoring.md`.
+  `.claude/hooks/`, `.claude/skills/` or `rule-authoring.md`.
 - `tests/run` feeds the `require-bin` hook commands it must block and
   commands it must allow, and drives `bin/commit` through every refusal
   with a stand-in `claude`.
@@ -26,4 +26,4 @@ check that fails when the standard breaks, and `bin/ci` runs it.
   the planted violation that proves it. Trigger: any change that adds a
   script, helper or check under `starter/` or `bin/`.
 - A check never contains a token it bans; it builds the token at run time.
-<!-- audited: 9b014d78675a -->
+<!-- audited: 995871675f3b -->
