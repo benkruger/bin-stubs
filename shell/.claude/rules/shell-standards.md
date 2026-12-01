@@ -5,8 +5,9 @@ A shell app, a folder no other language claims holding an executable
 
 ## The Rule
 
-- Each script outside `test/` has its twin `test/<path>_test.sh`, less a
-  `.sh` or `.bash` ending: `bin/ci` gets `test/bin/ci_test.sh`.
+- Each script outside `test/`, bar one a root app's `.gitattributes` marks
+  `linguist-vendored`, has its twin `test/<path>_test.sh`, less a `.sh`
+  or `.bash` ending: `bin/ci` gets `test/bin/ci_test.sh`.
 - `test/run` holds the checks no one script owns.
 - Write each twin to run in parallel, sharing files only in `BIN_TEST_SHARED`.
-<!-- audited: 0d1ad626015b -->
+<!-- audited: e2de62021c4c -->

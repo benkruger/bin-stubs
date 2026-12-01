@@ -8,8 +8,9 @@ functions, lines, branches and statements, with no warning printed.
 - Each source (`.js`, `.mjs`, `.cjs`, `.jsx`) has one twin test:
   `tests/<path>.test.<ext>` or `tests/<path>.spec.<ext>`, or beside it as
   `<name>.test.<ext>`, `<name>.spec.<ext>` or `test-<name>.<ext>`.
-- Biome formats and lints every JS, JSON and CSS file with zero warnings.
+- Biome formats and lints JS, JSON and CSS with zero warnings;
+  `bin/lint` fails a file Biome misses, bar Markdown and bash.
 - Keep `npm audit` clean; lift a vulnerable transitive package through
   `overrides`, a pin as `dependency-pins.md` states.
 - End-to-end specs live in `e2e/` and run only under `bin/qa`.
-<!-- audited: fe6d8225b91c -->
+<!-- audited: bd6b15c6b5fc -->
