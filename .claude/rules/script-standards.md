@@ -7,6 +7,5 @@ it runs unattended in other people's repos.
 
 - Every script starts with `#!/usr/bin/env bash`; `tests/run` fails any
   other shebang.
-- A script nothing calls is deleted, not shipped. Trigger: a change that
-  removes a script's last caller deletes the script in the same change.
-<!-- audited: a151f7b5215c -->
+- Delete a script nothing calls.
+<!-- audited: 50ad0499bba3 -->

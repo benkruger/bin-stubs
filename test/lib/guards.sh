@@ -4,12 +4,12 @@ plant_bad_rules() {
   local rules="$1/.claude/rules"
   {
     printf '# Wide\n\n'
-    head -c 8100 /dev/zero | tr '\0' 'a'
+    head -c 2100 /dev/zero | tr '\0' 'a'
     printf '\n'
   } >"$rules/wide.md"
   {
     printf '# Narrow\n\n'
-    for _ in $(seq 1 38); do printf '%80s\n' '' | sed 's/ /✓/g'; done
+    for _ in $(seq 1 16); do printf '%80s\n' '' | sed 's/ /✓/g'; done
   } >"$rules/narrow.md"
   {
     printf '# Wrap\n\n'
@@ -22,6 +22,8 @@ plant_bad_rules() {
   printf '# Moved\n\nThis rule was %s flow.\n' "ported from" >"$rules/moved.md"
   printf '# Present\n\nIt takes the port from \x60PORT\x60, which is %s pick it.\n' "used to" >"$rules/present.md"
   printf -- '---\nname: front\n---\n\n# Front\n' >"$rules/front.md"
+  printf -- '---\npaths:\n  - "src/**/*.ts"\n---\n\n# Scoped\n\nA rule for TypeScript files.\n' >"$rules/scoped.md"
+  printf -- '---\npaths:\n  - "src/**/*.ts"\nname: mixed\n---\n\n# Mixed\n' >"$rules/mixed.md"
   printf '# Story\n\n## %s\n\nText.\n' Why >"$rules/story.md"
   local heading n=0
   for heading in Rationale Background History Cross-references "How to apply" Cross-reference; do
@@ -55,12 +57,15 @@ plant_bad_rules() {
 }
 
 check_bad_rules() {
-  local msg missed=""
-  for msg in "wide.md: 8109 characters (cap 8000)" "wide.md:3: 8100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
+  local msg missed="" backward="backward-facing wording; state what is true now"
+  local narrative="narrative heading; an H2 is a constraint, a scope or ## The Rule"
+  for msg in "wide.md: 2109 characters (cap 2000)" "wide.md:3: 2100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
     "late.md: does not lead with an H1" "twice.md: 2 H1 headings (want 1)" \
-    "old.md: backward-facing wording" "moved.md: backward-facing wording" "front.md: frontmatter" "story.md: narrative heading" \
-    "story1.md: narrative heading" "story2.md: narrative heading" "story3.md: narrative heading" \
-    "story4.md: narrative heading" "story5.md: narrative heading" "story6.md: narrative heading" \
+    "old.md: $backward" "moved.md: $backward" \
+    "front.md: frontmatter other than a paths: list, the only frontmatter a rule takes" \
+    "mixed.md: frontmatter other than a paths: list, the only frontmatter a rule takes" "story.md: $narrative" \
+    "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
+    "story4.md: $narrative" "story5.md: $narrative" "story6.md: $narrative" \
     "cite.md: cites missing nowhere.md" "cite.md: cites missing starter/.claude/rules/gone.md" \
     "linked.md: links to a file outside every .claude/rules folder, which bin/commit never reviews or stamps"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
@@ -80,6 +85,7 @@ check_bad_rules() {
   ! grep -qF "web/api.md: cites missing" "${LAST_LOG}" || die "a nested rule citing its sibling or a top-level rule was failed"
   ! grep -qE "fenced\.md: [0-9]+ H1 headings" "${LAST_LOG}" || die "a # line inside a code fence counted as an H1"
   ! grep -qF "present.md: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
+  ! grep -qE "scoped\.md: (frontmatter|does not lead|0 H1)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"
 }
 
 plant_bad_claude() {
@@ -92,7 +98,7 @@ plant_bad_claude() {
 check_bad_claude() {
   local msg missed=""
   for msg in "402 lines (cap 400)" "13688 characters (cap 12000)" "does not lead with an H1" "0 H1 headings (want 1)" \
-    "backward-facing wording" "points at the rules directory" "names the rule probe.md"; do
+    "backward-facing wording; state what is true now" "points at the rules directory" "names the rule probe.md"; do
     grep -qxF "guards: CLAUDE.md: $msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "CLAUDE.md was not checked:$missed"
@@ -193,7 +199,7 @@ EOF
   failing_scans "$repo" "$WORK/failing" perl "byte cap" "file size"
   failing_scans "$repo" "$WORK/failing" perl "sh|bash" "bash script"
   failing_scans "$repo" "$WORK/failing" perl "entry point is not executable" "entry point"
-  failing_scans "$repo" "$WORK/failing" perl "audited:" rule
+  failing_scans "$repo" "$WORK/failing" perl "markdown-findings.pl" rule
   failing_scans "$repo" "$WORK/failing" perl "js-test-calls.pl" "JS test call"
   failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
   failing_scans "$repo" "$WORK/failing" perl "(?:Test|Suite)" "Swift trait"

@@ -12,10 +12,10 @@ case "$prompt" in
     files='[]'
     while IFS= read -r f; do
       case "${FAKE_FIX:-}" in
-        good) text="$(perl -pe 's/BAD/GOOD/' "$f")" ;;
-        arrow) text="$(perl -pe 's/BAD rule\./GOOD rule →./' "$f")" ;;
+        good) text="$(perl -pe 's/A BAD rule\./A GOOD rule/' "$f")" ;;
+        longer) text="$(perl -pe 's/A BAD rule\./A GOOD rule, said at length./' "$f")" ;;
         grow) text="$(cat "$f" && for _ in $(seq 1 50); do echo "- more"; done)" ;;
-        long) text="$(cat "$f" && printf -- '- %s\n' "$(printf 'wide%.0s' $(seq 1 30))")" ;;
+        long) text="$(perl -0pe 's/\n- y/ - y/' "$f")" ;;
         outside)
           f=notes.md
           text="replaced"
@@ -350,10 +350,10 @@ test_commit_fix() {
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
   commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
   assert_rc 0 "a fixed finding"
-  grep -q "A GOOD rule." "$rule" || die "the fixer's text was not written"
+  grep -q "A GOOD rule" "$rule" || die "the fixer's text was not written"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' || die "a fixed rule was not stamped"
   assert_eq "$(sessions)" "audit fix verify " "a fixed finding's sessions"
-  grep -qx "+A GOOD rule." "$CLAUDE_LOG.recheck" ||
+  grep -qx "+A GOOD rule" "$CLAUDE_LOG.recheck" ||
     die "the review after a fix did not see the lines the fix changed"
   grep -qF -- "- .claude/rules/probe.md: r — BAD → say GOOD" "$CLAUDE_LOG.recheck" ||
     die "the review after a fix did not check the prior findings"
@@ -378,18 +378,22 @@ test_commit_fix() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=longer -- main "$msg"
+  grep -qx "A BAD rule." "$rule" || die "bin/commit kept a fix that made a rule longer"
+
+  commit_case
+  printf '# Probe\n\n- BAD %s\n- %s\n' "$(printf 'x%.0s' $(seq 1 40))" "$(printf 'y%.0s' $(seq 1 40))" >"$rule"
   commit FAKE_AUDIT="$finding" FAKE_FIX=long -- main "$msg"
-  assert_rc 0 "a fix with a line over the line cap"
-  grep -q "widewide" "$rule" && die "a fix with a line over the line cap was kept"
+  [ "$(grep -c '^- ' "$rule")" -eq 2 ] || die "a fix with a line over the line cap was kept"
 
   commit_case
   {
     printf '# Probe\n\n'
-    for i in $(seq 1 40); do printf -- '- Line %s.\n' "$i"; done
+    for i in $(seq 1 20); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
   commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
   assert_rc 1 "a rule over the line count cap"
-  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 42 lines (cap 40)" \
+  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 22 lines (cap 20)" \
     "a rule over the line count cap"
   assert_eq "$(sessions)" "" "the sessions for a rule over a cap"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' && die "a rule over a cap was stamped"
@@ -403,19 +407,21 @@ test_commit_fix() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  sed 's/^MAX_RULE_CHARS=8000$/MAX_RULE_CHARS=21/' "$repo/tests/guards" >"$WORK/guards.capped"
+  sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=20/' "$repo/tests/guards" >"$WORK/guards.capped"
   cat "$WORK/guards.capped" >"$repo/tests/guards"
   commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
-  assert_rc 0 "a fix over the cap tests/guards sets"
-  grep -q "A GOOD rule." "$rule" &&
-    die "bin/commit kept a fix one character over the cap tests/guards sets, its final newline counted"
+  assert_rc 1 "a rule one character over the cap tests/guards sets"
+  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 characters (cap 20)" \
+    "a rule one character over the cap, its final newline counted"
 
   commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  sed 's/^MAX_RULE_CHARS=8000$/MAX_RULE_CHARS=24/' "$repo/tests/guards" >"$WORK/guards.capped"
+  printf '# Probe\n\nA BAD rule →.\n' >"$rule"
+  sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=23/' "$repo/tests/guards" >"$WORK/guards.capped"
   cat "$WORK/guards.capped" >"$repo/tests/guards"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=arrow -- main "$msg"
-  grep -q "A GOOD rule →." "$rule" || die "bin/commit dropped a fix within the cap, counting bytes not characters"
+  commit -- main "$msg"
+  assert_rc 0 "a rule within the cap in characters but over it in bytes"
+  tail -n 1 "$rule" | grep -qE '^<!-- audited: ' ||
+    die "bin/commit refused a rule within the cap, counting bytes not characters"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"

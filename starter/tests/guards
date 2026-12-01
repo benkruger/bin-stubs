@@ -4,9 +4,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 cd "$ROOT"
 
-MAX_RULE_LINES=40
-MAX_RULE_CHARS=8000
+MAX_RULE_LINES=20
+MAX_RULE_CHARS=2000
 MAX_RULE_LINE_CHARS=80
+MAX_LAUNCH_RULES_CHARS=12000
 MAX_CLAUDE_LINES=400
 MAX_CLAUDE_CHARS=12000
 MAX_AUTHORED_BYTES=65536
@@ -88,7 +89,7 @@ suppressed=$'\n'
 if [ "${#files[@]}" -gt 0 ]; then
   while IFS= read -r line; do
     suppressed+="$line"$'\n'
-    fail "$line: suppression comment"
+    fail "$line: suppression comment; fix what it silences and remove it"
   done < <(printf '%s\0' "${files[@]}" | xargs -0 bash -c "$SCAN_EACH" suppression -nIHE "$BANNED_SUPPRESSIONS" -- |
     cut -d: -f1,2)
 fi
@@ -116,7 +117,7 @@ if [ "${#python_files[@]}" -gt 0 ]; then
       *$'\n'"$line"$'\n'*) continue ;;
     esac
     [ -n "$line" ] || continue
-    fail "$line: suppression comment"
+    fail "$line: suppression comment; fix what it silences and remove it"
   done <<<"$silenced"
 fi
 
@@ -267,7 +268,7 @@ if [ "${#ruby_sources[@]}" -gt 0 ]; then
       hit)
         case "$suppressed" in
           *$'\n'"$hit"$'\n'*) ;;
-          *) fail "$hit: suppression comment" ;;
+          *) fail "$hit: suppression comment; fix what it silences and remove it" ;;
         esac
         ;;
       error) fail "$hit" ;;
@@ -661,7 +662,7 @@ if [ "${#rust_files[@]}" -gt 0 ]; then
   hits="$(rust_quiet_attrs "${rust_files[@]}")" || fail "the Rust attribute scan did not finish"
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
-    fail "$hit: a Rust attribute or cfg! that allows or expects a lint, ignores a test, skips rustfmt or hides code from coverage"
+    fail "$hit: a Rust attribute or cfg! that allows or expects a lint, ignores a test, skips rustfmt or hides code from coverage; fix the code and remove it"
   done <<<"$hits"
 fi
 
@@ -748,7 +749,7 @@ for path in "${test_files[@]+"${test_files[@]}"}"; do
   skip_pattern_of "$path"
   while IFS= read -r line; do
     skip_hits+="$path:$line"$'\n'
-    fail "$path:$line: a test that does not run (skipped, focused, todo or expected to fail)"
+    fail "$path:$line: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it"
   done < <(grep_scan skip -nE "$skip_pattern" "$path" | cut -d: -f1)
 done
 if [ "${#js_files[@]}" -gt 0 ]; then
@@ -758,7 +759,7 @@ if [ "${#js_files[@]}" -gt 0 ]; then
       skip)
         case "$skip_hits" in
           *$'\n'"$hit"$'\n'*) ;;
-          *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
+          *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
         esac
         ;;
       limit)
@@ -770,7 +771,7 @@ if [ "${#js_files[@]}" -gt 0 ]; then
 fi
 if [ "${#python_files[@]}" -gt 0 ]; then
   while IFS= read -r line; do
-    fail "$line: a test that does not run (skipped, focused, todo or expected to fail)"
+    fail "$line: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it"
   done < <(printf '%s\0' "${python_files[@]}" | xargs -0 bash -c "$SCAN_EACH" "pytest hook" -nHE "$PYTEST_DESELECT" -- |
     cut -d: -f1,2)
 fi
@@ -780,7 +781,7 @@ if [ "${#swift_tests[@]}" -gt 0 ]; then
     [ -n "$hit" ] || continue
     case "$skip_hits" in
       *$'\n'"$hit"$'\n'*) ;;
-      *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
+      *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
     esac
   done <<<"$hits"
 fi
@@ -1018,7 +1019,7 @@ PY
 if [ "${#py_sources[@]}" -gt 0 ]; then
   while IFS=' ' read -r kind hit; do
     case "$kind" in
-      skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail)" ;;
+      skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
       limit)
         limit_hits+="$hit"$'\n'
         fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
@@ -1049,11 +1050,11 @@ for path in "${files[@]}"; do
   esac
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    fail "$path:$line: leaves test files out of pytest's collection"
+    fail "$path:$line: leaves test files out of pytest's collection; remove the key"
   done < <(section_key_lines "$path" "$want" "$PYTEST_COLLECTION")
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    fail "$path:$line: sets which warnings pytest raises; bin/test runs it with -W error"
+    fail "$path:$line: sets which warnings pytest raises; bin/test runs it with -W error, so remove the key"
   done < <(section_key_lines "$path" "$want" "filterwarnings")
 done
 
@@ -1069,18 +1070,18 @@ for path in "${files[@]}"; do
     */vitest.config.* | */vite.config.* | */vitest.workspace.*) vitest_configs+=("$path") ;;
     */.npmrc)
       while IFS= read -r line; do
-        fail "$path:$line: node-options narrows which tests node --test runs"
+        fail "$path:$line: node-options narrows which tests node --test runs; remove the option"
       done < <(grep_scan "node test selection" -nE "^[[:space:]]*node-options[[:space:]]*=.*($NODE_TEST_SELECTION)" "$path" | cut -d: -f1)
       ;;
     */node.config.json)
       while IFS= read -r line; do
-        fail "$path:$line: narrows which tests node --test runs"
+        fail "$path:$line: narrows which tests node --test runs; remove the option"
       done < <(grep_scan "node test selection" -nE "$NODE_CONFIG_SELECTION" "$path" | cut -d: -f1)
       ;;
     */package.json)
       while IFS= read -r name; do
         [ -n "$name" ] || continue
-        fail "$path: the $name script narrows which tests node --test runs"
+        fail "$path: the $name script narrows which tests node --test runs; remove the option"
       done < <(jq -r --arg re "$NODE_TEST_SELECTION" '(.scripts // {}) | to_entries[] | select(.value | type == "string" and test($re)) | .key' \
         "$path" 2>>"$scan_errors" || scan_ended "node test selection")
       ;;
@@ -1089,7 +1090,7 @@ done
 if [ "${#vitest_configs[@]}" -gt 0 ]; then
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    fail "$line: leaves tests out of the Vitest run"
+    fail "$line: leaves tests out of the Vitest run; remove the key"
   done < <(vitest_collection "${vitest_configs[@]}" 2>>"$scan_errors" || scan_ended "Vitest collection")
 fi
 
@@ -1149,7 +1150,7 @@ for path in "${files[@]}"; do
   esac
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    fail "$path:$line: leaves tests out of the run"
+    fail "$path:$line: leaves tests out of the run; remove the setting"
   done <<<"$lines"
 done
 
@@ -1284,7 +1285,7 @@ for path in "${files[@]}"; do
       ;;
     *.xctestplan | *.xcscheme)
       while IFS= read -r line; do
-        fail "$path:$line: turns code coverage off or limits it to some targets"
+        fail "$path:$line: turns code coverage off or limits it to some targets; measure every target"
       done < <(matching_lines "$COVERAGE_NARROWED" "$path")
       ;;
     vitest.config.* | */vitest.config.* | vite.config.* | */vite.config.* | vitest.workspace.* | */vitest.workspace.*)
@@ -1299,7 +1300,7 @@ if [ "${#ruby_files[@]}" -gt 0 ]; then
     grep -qE '^[[:space:]]*minimum_coverage line: 100, branch: 100[[:space:]]*$' "$path" ||
       fail "$path: starts SimpleCov without minimum_coverage line: 100, branch: 100"
     while IFS= read -r line; do
-      fail "$path:$line: leaves files out of coverage (add_filter, skip or filters)"
+      fail "$path:$line: leaves files out of coverage (add_filter, skip or filters); remove it"
     done < <(matching_lines '\b(add_filter|skip|filters)\b' "$path")
   done < <(printf '%s\0' "${ruby_files[@]}" | xargs -0 bash -c "$SCAN_EACH" SimpleCov -l 'SimpleCov\.start' --)
 fi
@@ -1465,99 +1466,8 @@ fi
 
 markdown_findings() {
   RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
-    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" \
-    BACKWARD="$BACKWARD_FACING" NARRATIVE="$NARRATIVE_HEADING" perl - "$@" <<'PERL'
-use strict;
-use warnings;
-use Digest::SHA qw(sha256_hex);
-use Encode qw(decode);
-
-my $backward = qr/$ENV{BACKWARD}/i;
-my $narrative = qr/$ENV{NARRATIVE}/i;
-my $stamp_line = qr/\n<!-- audited: [0-9a-f]{12} -->\s*\z/;
-
-sub read_text {
-  my ($path) = @_;
-  open my $fh, '<', $path or return '';
-  local $/;
-  my $text = <$fh>;
-  return defined $text ? $text : '';
-}
-
-sub check_markdown {
-  my ($path, $text, $max_lines, $max_chars) = @_;
-  (my $body = $text) =~ s/$stamp_line/\n/;
-  my $lines = ($body =~ tr/\n//);
-  my $chars = length decode('UTF-8', $body);
-  my @lines = split /\n/, $text;
-  print "$path: $lines lines (cap $max_lines)\n" if $lines > $max_lines;
-  print "$path: $chars characters (cap $max_chars)\n" if $chars > $max_chars;
-  my ($lead) = grep { !/^[[:space:]]*$/ } @lines;
-  print "$path: does not lead with an H1\n"
-    unless defined $lead && substr($lead, 0, 2) eq '# ';
-  my ($fence, @prose) = ('');
-  for my $line (@lines) {
-    if ($fence ne '') {
-      $fence = '' if $line =~ /^\s{0,3}(`{3,}|~{3,})\s*$/
-        && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
-      next;
-    }
-    if ($line =~ /^\s{0,3}(`{3,}|~{3,})/) {
-      $fence = $1;
-      next;
-    }
-    push @prose, $line;
-  }
-  my $h1s = grep { /^# / } @prose;
-  print "$path: $h1s H1 headings (want 1)\n" unless $h1s == 1;
-  print "$path: backward-facing wording\n" if grep { /$backward/ } @lines;
-  return @lines;
-}
-
-my %dirs = map { m{\A(.*)/} ? ($1 => 1) : () } @ARGV;
-for my $path (@ARGV) {
-  my $text = read_text($path);
-  my @lines = check_markdown($path, $text, $ENV{RULE_LINES}, $ENV{RULE_CHARS});
-  my $n = 0;
-  for my $line (@lines) {
-    $n++;
-    my $len = length decode('UTF-8', $line);
-    print "$path:$n: $len characters (cap $ENV{RULE_LINE_CHARS})\n" if $len > $ENV{RULE_LINE_CHARS};
-  }
-  print "$path: frontmatter\n" if @lines && $lines[0] eq '---';
-  print "$path: narrative heading\n" if grep { /$narrative/ } @lines;
-  my ($last) = reverse grep { !/^[[:space:]]*$/ } @lines;
-  my ($stamp) = defined $last
-    ? $last =~ /^[[:space:]]*<!-- audited: ([0-9a-f]{12}) -->[[:space:]]*$/ : ();
-  if (!defined $stamp) {
-    print "$path: no audit stamp (commit it through bin/commit)\n";
-  } else {
-    (my $body = $text) =~ s/$stamp_line/\n/;
-    $body =~ s/\s*\z/\n/;
-    print "$path: audit stamp does not match its body (commit it through bin/commit)\n"
-      if $stamp ne substr(sha256_hex($body), 0, 12);
-  }
-  my $dir = $path =~ m{\A(.*)/} ? $1 : '.';
-  for my $line (@lines) {
-    while ($line =~ /`([A-Za-z0-9\/._-]+\.md)`/g) {
-      my $ref = $1;
-      my @files = index($ref, '/') >= 0 ? ($ref) : ("$dir/$ref", ".claude/rules/$ref", map { "$_/$ref" } sort keys %dirs);
-      print "$path: cites missing $ref\n"
-        unless (grep { -f } @files) || $ref eq 'CLAUDE.md' || $ref eq 'README.md';
-    }
-  }
-}
-
-if (-f 'CLAUDE.md') {
-  my $text = read_text('CLAUDE.md');
-  check_markdown('CLAUDE.md', $text, $ENV{CLAUDE_LINES}, $ENV{CLAUDE_CHARS});
-  print "CLAUDE.md: points at the rules directory\n" if index($text, '.claude/rules') >= 0;
-  for my $path (@ARGV) {
-    (my $name = $path) =~ s{.*/}{};
-    print "CLAUDE.md: names the rule $name\n" if index($text, $name) >= 0;
-  }
-}
-PERL
+    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" LAUNCH_CHARS="$MAX_LAUNCH_RULES_CHARS" \
+    BACKWARD="$BACKWARD_FACING" NARRATIVE="$NARRATIVE_HEADING" perl "$HERE/lib/markdown-findings.pl" "$@"
 }
 
 rules=()

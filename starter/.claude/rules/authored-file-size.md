@@ -1,14 +1,12 @@
 # Authored File Size
 
-Every authored text file is at most 65,536 bytes.
+Every authored text file stays at or under 65,536 bytes; `tests/guards`
+fails a larger one.
 
 ## The Rule
 
-- `tests/guards` fails any tracked or new text file over 65,536 bytes.
-- A file that would exceed the cap is split by responsibility into smaller
-  files, each with its own twin test. The cap never rises. Trigger: an edit
-  that takes a file past the cap.
-- Generated lockfiles are exempt by name in `GENERATED_NAMES`. Any other
-  exemption is an exact path in `EXEMPT_PATHS`, never a glob.
-- Binary files are not authored text and are not measured.
-<!-- audited: b99e8a25a5cc -->
+- Split a file nearing the cap by responsibility, each part with its own
+  twin test; never raise the cap.
+- Exempt only a generated lockfile, in `GENERATED_NAMES`, or an exact path
+  in `EXEMPT_PATHS`.
+<!-- audited: 7dd899c34a44 -->

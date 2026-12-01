@@ -1,20 +1,13 @@
 # Dependency Pins
 
-A dependency held back, overridden or patched is a dated exception, so it
-lasts only as long as its reason.
+A dependency held back, overridden, patched or installed from outside its
+registry is a pin, kept only as long as its reason.
 
 ## The Rule
 
-- A pin is a dependency held below its latest release, overridden to
-  another version, patched, or installed from outside its registry.
-- Every pin lands with its check in `checks/`: an executable script that
-  names the pin and its reason, holds a `revisit=YYYY-MM-DD` line at most
-  30 days out, and fails from that date. `bin/_root-tests` runs every
-  check on every `bin/ci` but `--clean`, with no app flag or with
-  `--suite`, so the date fires on an unchanged tree, and fails a check
-  with no such line or with a date more than 30 days out, and a file in
-  `checks/` that is not executable. Trigger: a new or changed pin, a new
-  or edited file in `checks/` or any change to `bin/_root-tests`.
-- On the revisit date the pin goes if its reason is gone; otherwise the
-  check gets a new date and states the reason as it stands then.
-<!-- audited: 687018a242d4 -->
+- Land every pin with an executable check in `checks/` that names the pin
+  and its reason and fails from its `revisit=YYYY-MM-DD` date, at most 30
+  days out; `bin/_root-tests` runs every check on `bin/ci`.
+- On the revisit date, drop the pin if its reason is gone, or set a new
+  date and restate the reason.
+<!-- audited: 0d2e5c8c7b62 -->

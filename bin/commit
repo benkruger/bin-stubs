@@ -163,6 +163,17 @@ over_bounds() {
   ' "$1"
 }
 
+body_chars() {
+  perl -MEncode=decode -e '
+    local $/;
+    my $body = <>;
+    $body = "" unless defined $body;
+    $body =~ s/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/;
+    $body =~ s/\s*\z/\n/;
+    print length decode("UTF-8", $body);
+  ' "$1"
+}
+
 corpus_files() {
   local roots=(.claude/rules) f root seen r e
   for f in "$@"; do
@@ -271,28 +282,27 @@ read this session; you have no conversation context.
 The rule-authoring authority and the overlap corpus you audit against are
 delivered as reference material above — read that material to audit against.
 
+Rules exist only for the agent: every rule is loaded into its context, so
+every word costs it in every session.
+
 Procedure:
-1. Audit each file against EVERY requirement the authority states. The
+1. Cut first. For each line, ask whether the agent would act differently
+   without it. Report as a defect every line that changes nothing the agent
+   does, that says how a check works (its code and its failure message say
+   that), that another rule already says, or that fewer words would say;
+   its fix deletes or shortens the line. A trigger the constraint already
+   implies is such a line.
+2. Then audit each file against the authority's other requirements. The
    mechanical suite already enforces shape (caps, headings, stamps), so your
-   value is what it cannot see: one rule, one topic (a statement on another
-   topic is cut), ONE OWNER (a
-   constraint's full statement lives in exactly one file; every other
-   mention cites, never restates); overlap extended or cited by filename,
-   never duplicated or contradicted; citation fidelity — a cross-reference
-   states only what the cited rule actually says (read it and compare); code
-   named by what it IS — a symbol, a command, an interface path like bin/ci
-   — never by source-file location or line number (addresses rot when files
-   split; names stay searchable), with a symbol-less whole-file artifact (a
-   meta-test, a bin/ script) named by path; a verbatim instruction uses the
-   form the repo's gates permit (bin/scan, bin/*), never a raw command a hook
-   blocks; positive-form claims (a membership check against the allowed set,
-   never a denylist); failure mode AND trigger named inline; imperative
-   instruction-to-self voice; forward-facing present tense; terse — every
-   line at or under 80 characters, hard-wrapped at a word boundary
-   (tests/guards fails the gate on a longer line; a suggested fix's
-   text obeys the same cap); a root rule stated service-neutrally with a
-   single service's mechanism only as its named example; correct scope
-   folder.
+   value is what it cannot see: one topic; one owner (every other mention
+   cites the owning file by name, never restates it); citation fidelity (a
+   cross-reference states only what the cited rule says; read it and
+   compare); a check named by what it is (a symbol, a command, a path),
+   never by line number; a verbatim command only in the form the hooks
+   allow (bin/*); positive form; imperative, forward-facing present tense;
+   every line at or under 80 characters; the scope folder the rule governs.
+3. A fix never adds words, except the fewest that name a constraint the
+   agent needs and the rule lacks.
 
 Rule files under audit:
 EOF
@@ -346,7 +356,8 @@ fix_prompt() {
   cat <<EOF
 You are the rule-fixer. A cognitively isolated auditor found the violations
 below in the rule files this commit adds or edits. Apply exactly the named
-fixes; touch nothing unflagged. Return the structured output exactly once:
+fixes by cutting or shortening; touch nothing unflagged. A file you make
+longer is discarded. Return the structured output exactly once:
 for each file you change, its path and its complete new text. Only the files
 listed under "Files you may change" can change; any other path, a new file
 included, is ignored. A file you leave out stays as it is.
@@ -431,7 +442,7 @@ fix_files() {
     snap="$WORK/snapshot.$i"
     i=$((i + 1))
     [ -f "$snap" ] && [ -f "$f" ] || continue
-    if over_bounds "$f" >/dev/null; then
+    if over_bounds "$f" >/dev/null || [ "$(body_chars "$f")" -gt "$(body_chars "$snap")" ]; then
       cp "$snap" "$f"
     fi
   done
@@ -458,10 +469,12 @@ checking a fix to the findings of the round before. Reason only from files
 you read this session; you have no conversation context.
 
 The rule-authoring authority is delivered as reference material above.
-Report each prior finding below that the current file still violates,
-verbatim. Report any other defect only in a line the fix below added or
-changed, judged against every requirement the authority states. Every fix
-you name is an edit inside the file it names; never ask for a new file.
+Rules exist only for the agent, so a line the agent does not need is a
+defect. Report each prior finding below that the current file still
+violates, verbatim. Report any other defect only in a line the fix below
+added or changed, judged against every requirement the authority states.
+Every fix you name cuts or shortens a line inside the file it names; never
+ask for a new file.
 
 Rule files under audit:
 EOF

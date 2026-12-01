@@ -832,7 +832,7 @@ EOF
   grep -qF "comment-plants/broken.sh: could not be read as bash, so its comments cannot be checked" "${LAST_LOG}" ||
     die "a script the parser cannot read passed the comment scan"
   grep -qF "comment-plants/hashless.sh: could not be read as bash" "${LAST_LOG}" && die "a script with no # was parsed for comments"
-  grep -q "long.md: 47 lines (cap 40)" "${LAST_LOG}" || die "rule cap not enforced"
+  grep -q "long.md: 47 lines (cap 20)" "${LAST_LOG}" || die "rule cap not enforced"
   grep -q "unstamped.md: no audit stamp" "${LAST_LOG}" || die "missing stamp not caught"
   grep -q "probe.md: audit stamp does not match its body" "${LAST_LOG}" || die "stale stamp not caught"
   check_bad_rules
@@ -867,7 +867,7 @@ EOF
   mv "$repo/tests/guards.raised" "$repo/tests/guards"
   chmod +x "$repo/tests/guards"
   expect_fail "$repo/tests/run"
-  grep -q "does not pin MAX_RULE_LINES=40 in its one assignment" "${LAST_LOG}" || die "an arithmetic cap assignment was not caught"
+  grep -q "does not pin MAX_RULE_LINES=20 in its one assignment" "${LAST_LOG}" || die "an arithmetic cap assignment was not caught"
   local raise
   for raise in '((MAX_RULE_LINES <<= 1))' '((MAX_CLAUDE_LINES |= 4096))' 'printf -v MAX_RULE_CHARS %s 99999'; do
     sed '$d' "$repo/tests/guards" >"$repo/tests/guards.raised"
@@ -887,7 +887,7 @@ EOF
   mv "$repo/tests/guards.raised" "$repo/tests/guards"
   chmod +x "$repo/tests/guards"
   expect_fail "$repo/tests/run"
-  grep -q "does not fail .claude/rules/long.md: 41 lines (cap 40)" "${LAST_LOG}" || die "a cap overridden past its hand-off was not caught"
+  grep -q "does not fail .claude/rules/long.md: 21 lines (cap 20)" "${LAST_LOG}" || die "a cap overridden past its hand-off was not caught"
   sed -e "s/^    RULE_LINES=999 BACKWARD=/    BACKWARD=/" "$repo/tests/guards" >"$repo/tests/guards.raised"
   mv "$repo/tests/guards.raised" "$repo/tests/guards"
   chmod +x "$repo/tests/guards"

@@ -1,14 +1,11 @@
 # CLAUDE.md
 
-`CLAUDE.md` holds how the agent works in this repo, short enough to read
-whole in every session.
+`CLAUDE.md` holds only how the agent works in this repo, short enough to
+read whole every session.
 
 ## The Rule
 
-- `CLAUDE.md` is at most 400 lines and 12,000 characters, leads with one
-  H1 and holds only how the agent works; rules load on their own and live
-  only in `.claude/rules/`. `tests/guards` fails a `CLAUDE.md` over either
-  bound, without that H1, with `BACKWARD_FACING` wording, or that
-  references that folder or a rule in it. Trigger: any edit to
-  `CLAUDE.md`.
-<!-- audited: 85d06309e2f3 -->
+- It leads with one H1, stays within 400 lines and 12,000 characters, and
+  never names `.claude/rules/` or a rule in it; `tests/guards` fails the
+  rest.
+<!-- audited: 44fb0a9df2d2 -->

@@ -2,7 +2,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-for cap in MAX_RULE_LINES=40 MAX_RULE_CHARS=8000 MAX_RULE_LINE_CHARS=80 MAX_CLAUDE_LINES=400 MAX_CLAUDE_CHARS=12000 MAX_AUTHORED_BYTES=65536; do
+CAPS=(MAX_RULE_LINES=20 MAX_RULE_CHARS=2000 MAX_RULE_LINE_CHARS=80 MAX_LAUNCH_RULES_CHARS=12000
+  MAX_CLAUDE_LINES=400 MAX_CLAUDE_CHARS=12000 MAX_AUTHORED_BYTES=65536)
+for cap in "${CAPS[@]}"; do
   name="${cap%%=*}"
   if [ "$(grep -cE "(^|[^A-Za-z0-9_\$])${name}[[:space:]]*([-+*/%]?=([^=]|\$)|\+\+|--)|(\+\+|--)${name}\b" "$HERE/guards")" != 1 ] ||
     ! grep -qx "$cap" "$HERE/guards"; then
@@ -22,7 +24,7 @@ fi
 rule_handoff="$(
   cat <<'EOF'
   RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
-    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" \
+    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" LAUNCH_CHARS="$MAX_LAUNCH_RULES_CHARS" \
 EOF
 )"
 while IFS= read -r line; do
@@ -31,7 +33,7 @@ while IFS= read -r line; do
     exit 1
   fi
 done <<<"$rule_handoff"
-for cap in MAX_RULE_LINES=40 MAX_RULE_CHARS=8000 MAX_RULE_LINE_CHARS=80 MAX_CLAUDE_LINES=400 MAX_CLAUDE_CHARS=12000 MAX_AUTHORED_BYTES=65536; do
+for cap in "${CAPS[@]}"; do
   uses="$(NAME="${cap%%=*}" perl -0777 -ne 'my $n = () = /(?<![A-Za-z0-9_])\Q$ENV{NAME}\E(?![A-Za-z0-9_])/g; print $n' "$HERE/guards")"
   if [ "$uses" != 2 ]; then
     echo "tests/run: tests/guards does not pin $cap in its one assignment" >&2
@@ -49,13 +51,19 @@ printf '/tests/\n' >"$probe/.gitignore"
 head -c 65537 /dev/zero | tr '\0' 'a' >"$probe/big.txt"
 {
   printf '# Long\n\n'
-  for _ in $(seq 1 39); do printf 'a\n'; done
+  for _ in $(seq 1 19); do printf 'a\n'; done
 } >"$probe/.claude/rules/long.md"
 {
   printf '# Wide\n\n'
-  head -c 8000 /dev/zero | tr '\0' 'a'
+  head -c 2000 /dev/zero | tr '\0' 'a'
   printf '\n'
 } >"$probe/.claude/rules/wide.md"
+for n in $(seq 1 9); do
+  {
+    printf '# Filler\n\n'
+    for _ in $(seq 1 18); do printf '%s\n' "$(head -c 79 /dev/zero | tr '\0' 'a')"; done
+  } >"$probe/.claude/rules/filler$n.md"
+done
 {
   printf '# Line\n\n'
   head -c 81 /dev/zero | tr '\0' 'a'
@@ -66,8 +74,9 @@ head -c 65537 /dev/zero | tr '\0' 'a' >"$probe/big.txt"
   for _ in $(seq 1 399); do printf '%s\n' 'Each line here is thirty-one ch'; done
 } >"$probe/CLAUDE.md"
 found="$(cd "$probe" && ./tests/guards 2>&1)" || true
-for finding in "big.txt: 65537 bytes, over the 65536-byte cap" ".claude/rules/long.md: 41 lines (cap 40)" \
-  ".claude/rules/wide.md: 8009 characters (cap 8000)" ".claude/rules/line.md:3: 81 characters (cap 80)" \
+for finding in "big.txt: 65537 bytes, over the 65536-byte cap" ".claude/rules/long.md: 21 lines (cap 20)" \
+  ".claude/rules/wide.md: 2009 characters (cap 2000)" ".claude/rules/line.md:3: 81 characters (cap 80)" \
+  ".claude/rules: 15195 characters in rules loaded at launch (cap 12000)" \
   "CLAUDE.md: 401 lines (cap 400)" "CLAUDE.md: 12779 characters (cap 12000)"; do
   case "$found" in
     *"guards: $finding"*) ;;
