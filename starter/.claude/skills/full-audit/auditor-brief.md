@@ -24,7 +24,11 @@ Real defects only, each with a concrete failing case:
 - code that does the wrong thing, or a check that passes a violation or
   fails clean code;
 - a rule claim the code does not hold, or a "fails X" claim with no
-  planted violation proving it;
+  planted violation proving it. Rules name their checks instead of
+  describing them: confirm every check a rule names (a symbol, a variable,
+  a path) exists and fails what the rule says;
+- a constraint the code enforces that neither a rule nor the check's
+  failure message tells the agent before it breaks it;
 - a file or rule that breaks a rule;
 - parity gaps the rules say must not exist;
 - dead code, repeated work, temp files that leak, races, quoting bugs;
@@ -37,7 +41,8 @@ no concrete failing input.
 
 Mark each finding **serious** or **parked**, with one line of reason.
 Serious: a regression a recent fix caused; a check that fails clean code a
-real repo would write; an escape a person would plausibly write while
+real repo would write, including on a machine under ordinary load or with
+a cold cache; an escape a person would plausibly write while
 working normally; a rule claim the code does not hold. Parked: another
 spelling nobody would plausibly write, or a missing test for a check that
 works. When unsure, mark it parked. Look hardest for serious ones; a fix
@@ -57,7 +62,8 @@ so when it is. Code added by the last round of fixes has never been audited.
 ## Experiments
 
 - Work only in your own folder under {scratchpad}/audit{N}/ (named in your
-  task). Copy what you need there.
+  task). Copy what you need there, and change files there with the Edit or
+  Write tool; the hooks refuse `sed -i` and `perl -i`.
 - Never create, edit or delete anything in the repo, and never run its gate
   or suites there. Other auditors run in parallel.
 - Git: never run git commit, checkout, reset, stash or rebase in any form,

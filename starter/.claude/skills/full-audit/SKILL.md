@@ -1,6 +1,6 @@
 ---
 name: full-audit
-description: Run a full code audit of the current repo with parallel auditors and adversarial verifiers, report a numbered findings table, then fix every finding by class with a reviewed diff. Use when Ben asks for an audit, another audit, or to fix an audit's findings.
+description: Run a full code audit of the current repo with parallel auditors and adversarial verifiers, report a numbered findings table, then fix every finding by class with a reviewed diff. Use when the user asks for an audit, another audit, or to fix an audit's findings.
 argument-hint: "[fix]"
 ---
 
@@ -16,7 +16,8 @@ audit's serious findings.
 A finding is **serious** when it is one of:
 
 - a regression a recent fix caused;
-- a check that fails clean code the repo ships or a real repo would write;
+- a check that fails clean code the repo ships or a real repo would write,
+  including on a machine under ordinary load or with a cold cache;
 - an escape a person would plausibly write while working normally;
 - a rule claim the code does not hold.
 
@@ -32,8 +33,9 @@ the table and are never fixed in a fix round.
 2. **Split into areas.** Read the repo's file list and cut it into about
    nine areas of comparable size by responsibility (for a gate kit: the
    dispatcher, the workflow and hooks, the guard suite, one per language
-   family, and one per test suite). Every tracked script belongs to exactly
-   one area; a file over ~1,500 lines gets an area of its own.
+   family, and the shared test harness). Every tracked script belongs to
+   exactly one area, and its twin test belongs to the same area; a file over
+   ~1,500 lines gets an area of its own.
 3. **Write the briefs.** Copy `auditor-brief.md` and `verifier-brief.md`
    from this skill's folder into `audit{N}/`, filling in the repo, commit,
    copy path and the previous audit's table path. The brief is the
@@ -56,13 +58,14 @@ the table and are never fixed in a fix round.
 8. **Report.** Write `audit{N}/audit-{N}.md`: one line on counts, then a
    numbered table `# | Group | Finding | Class | Verdict | Source`, grouped
    by area, serious rows first in each group, one terse plain-English line
-   per finding. Give Ben the serious and parked counts and the worst few in
-   plain words; the table lives in the file.
+   per finding. Give the user the serious and parked counts and the worst
+   few in plain words; the table lives in the file.
 9. **Converge or stop.** Compare the serious count with the previous
-   audit's. When it is not lower, do not start a fix round: tell Ben, and
-   propose the redesign that removes the class (a real parser, the tool's
-   own output, enforcement at a boundary that cannot be talked around, or a
-   narrower claim), then wait for his go.
+   audit's; an audit whose predecessor has no serious count sets the
+   baseline. When it is not lower, do not start a fix round: tell the user,
+   and propose the redesign that removes the class (a real parser, the
+   tool's own output, enforcement at a boundary that cannot be talked
+   around, or a narrower claim), then wait for their go.
 
 While waiting on agents, poll with a foreground `until` loop on the files
 they write, so no turn ends with a status update.

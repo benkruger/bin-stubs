@@ -28,7 +28,8 @@ break each finding. Assume each one is wrong until the code proves it right.
 
 ## Limits
 
-- Work only in your own folder (named in your task).
+- Work only in your own folder (named in your task), and change files there
+  with the Edit or Write tool; the hooks refuse `sed -i` and `perl -i`.
 - Never create, edit or delete anything in the repo, and never run its gate
   or suites there. Other agents run in parallel.
 - Git: never run git commit, checkout, reset, stash or rebase in any form,
