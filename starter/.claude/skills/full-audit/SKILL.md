@@ -55,11 +55,14 @@ the table and are never fixed in a fix round.
    the verifier proved.
 7. **Classify.** Mark each surviving finding serious or parked, with the
    reason, by the definitions above. When unsure, it is parked.
-8. **Report.** Write `audit{N}/audit-{N}.md`: one line on counts, then a
-   numbered table `# | Group | Finding | Class | Verdict | Source`, grouped
-   by area, serious rows first in each group, one terse plain-English line
-   per finding. Give the user the serious and parked counts and the worst
-   few in plain words; the table lives in the file.
+8. **Report.** Number the findings once across the whole audit, so a
+   number names one finding. Write `audit{N}/audit-{N}.md`, and give the
+   user the same report, in two parts:
+   1. An enumerated summary, one entry per group: its name, what it covers
+      in plain words, and how many findings it holds, serious and parked.
+   2. Then one table per group, in a code block so it renders,
+      `# | Finding | Class | Verdict`, serious rows first, one terse
+      plain-English line per finding.
 9. **Converge or stop.** Compare the serious count with the previous
    audit's; an audit whose predecessor has no serious count sets the
    baseline. When it is not lower, do not start a fix round: tell the user,
