@@ -27,9 +27,11 @@ the table and are never fixed in a fix round.
 
 ## Audit
 
-1. **Freeze a copy.** Note the commit. Copy every tracked file, symlinks
-   kept, to `{scratchpad}/audit{N}/src`. Auditors read and experiment only
-   there; nothing touches the repo.
+1. **Freeze a copy.** Note the commit and the last audit's serious count,
+   then delete every earlier `{scratchpad}/audit*` folder; old audit data
+   is never kept. Copy every tracked file, symlinks kept, to
+   `{scratchpad}/audit{N}/src`. Auditors read and experiment only there;
+   nothing touches the repo.
 2. **Split into areas.** Read the repo's file list and cut it into about
    nine areas of comparable size by responsibility (for a gate kit: the
    dispatcher, the workflow and hooks, the guard suite, one per language
@@ -63,12 +65,12 @@ the table and are never fixed in a fix round.
    2. Then one table per group, in a code block so it renders,
       `# | Finding | Class | Verdict`, serious rows first, one terse
       plain-English line per finding.
-9. **Converge or stop.** Compare the serious count with the previous
-   audit's; an audit whose predecessor has no serious count sets the
-   baseline. When it is not lower, do not start a fix round: tell the user,
-   and propose the redesign that removes the class (a real parser, the
-   tool's own output, enforcement at a boundary that cannot be talked
-   around, or a narrower claim), then wait for their go.
+9. **Converge or stop.** Compare the serious count with the one noted in
+   step 1; an audit with none noted sets the baseline. When it is not
+   lower, do not start a fix round: tell the user, and propose the redesign
+   that removes the class (a real parser, the tool's own output,
+   enforcement at a boundary that cannot be talked around, or a narrower
+   claim), then wait for their go.
 
 While waiting on agents, poll with a foreground `until` loop on the files
 they write, so no turn ends with a status update.
