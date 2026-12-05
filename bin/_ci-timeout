@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-host="$(hostname -s 2>/dev/null || hostname)"
-host="$(printf '%s\n' "$host" | sed -E 's/-[0-9]+$//')"
-if [ -z "$host" ]; then
-  echo "bin/_ci-timeout: no hostname" >&2
-  exit 2
+machine_id() {
+  local raw="" PATH="$PATH:/usr/sbin"
+  if command -v ioreg >/dev/null 2>&1; then
+    raw="$(ioreg -rd1 -c IOPlatformExpertDevice -a 2>/dev/null | plutil -extract 0.IOPlatformUUID raw - 2>/dev/null || true)"
+  elif [ -r /etc/machine-id ]; then
+    raw="$(cat /etc/machine-id)"
+  fi
+  [ -n "$raw" ] || return 0
+  if command -v shasum >/dev/null 2>&1; then
+    printf 'bin/_ci-timeout:%s' "$raw" | shasum -a 256 | cut -c1-12
+  else
+    printf 'bin/_ci-timeout:%s' "$raw" | sha256sum | cut -c1-12
+  fi
+}
+
+host="$(machine_id)"
+
+if [ "${1:-}" = --machine ]; then
+  [ -z "$host" ] || printf '%s\n' "$host"
+  exit 0
 fi
 
 if [ "${1:-}" = --limit ]; then
+  [ -n "$host" ] || exit 0
   awk -v h="$host" 'NF == 3 && $1 == h && $3 ~ /^[0-9]+$/ && $3 > max { max = $3 } END { if (max != "") print max }' \
     "${2:?time file required}"
   exit 0
@@ -26,6 +42,11 @@ for value in "$took" "$load"; do
       ;;
   esac
 done
+
+if [ -z "$host" ]; then
+  echo "bin/ci: $app took ${took}s (this machine has no id, so the time is neither judged nor recorded)"
+  exit 0
+fi
 
 line=""
 if [ -f "$file" ]; then
@@ -53,6 +74,7 @@ trap 'rm -f "$next"' EXIT
 if [ -f "$file" ]; then
   awk -v h="$host" -v n="$load" -v s="$took" '
     $1 == h && (NF != 3 || $2 == n) { if (!done) print h " " n " " s; done = 1; next }
+    $1 !~ /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ { next }
     { print }
     END { if (!done) print h " " n " " s }' "$file" >"$next"
 else

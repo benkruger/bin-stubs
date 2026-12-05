@@ -659,19 +659,24 @@ EOF
 
 test_ci_time() {
   say "bin/ci records each app's time and fails a slower run"
-  local repo host limits file sum row limit took want name
-  host="$(hostname -s 2>/dev/null || hostname)"
-  host="$(printf '%s\n' "$host" | sed -E 's/-[0-9]+$//')"
+  local repo host limits file sum row limit took want name id
+  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
   limits="$WORK/limits"
+  run_log env PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" "$HERE/../bin/_ci-timeout" --machine
+  assert_eq "$(cat "${LAST_LOG}")" "$host" "this machine's id with /usr/sbin off PATH"
   for row in "100 125 1" "100 120 0" "10 15 1" "1 5 0"; do
     read -r limit took want <<<"$row"
-    printf 'elsewhere 1 1\n%s 1 %s\n' "$host" "$limit" >"$limits"
+    printf '000000000000 1 1\n%s 1 %s\n' "$host" "$limit" >"$limits"
     run_log "$HERE/../bin/_ci-timeout" app "$limits" "$took" 1
     assert_rc "$want" "a ${took}s run against a ${limit}s line"
     [ "$want" = 0 ] || grep -qx "$host 1 $limit" "$limits" || die "a ${took}s run that failed rewrote its ${limit}s line"
   done
   grep -qx "$host 1 5" "$limits" || die "a passing run did not record its time"
-  grep -qx "elsewhere 1 1" "$limits" || die "a passing run changed another machine's line"
+  grep -qx "000000000000 1 1" "$limits" || die "a passing run changed another machine's line"
+  printf 'Old-Hostname 1 40\n%s 1 10\n' "$host" >"$limits"
+  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 9 1
+  assert_eq "$(cat "$limits")" "$host 1 9" "a line keyed on a hostname after a pass"
   printf '%s 1 10\n' "$host" >"$limits"
   expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 30 3
   grep -qx "$host 3 30" "$limits" || die "a run beside two other apps did not record its own time"
@@ -702,18 +707,34 @@ test_ci_time() {
   assert_rc 2 "a load that is not a whole number"
   grep -qxF "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '1.5'" "${LAST_LOG}" ||
     die "a load that is not a whole number was not named"
-  mkdir -p "$WORK/no-host"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$WORK/no-host/hostname"
-  chmod +x "$WORK/no-host/hostname"
-  run_log env PATH="$WORK/no-host:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 5 1
-  assert_rc 2 "a machine with no hostname"
-  grep -qxF "bin/_ci-timeout: no hostname" "${LAST_LOG}" || die "a machine with no hostname was not named"
-  mkdir -p "$WORK/numbered-host"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo box-12' >"$WORK/numbered-host/hostname"
-  chmod +x "$WORK/numbered-host/hostname"
-  printf 'elsewhere 1 1\n' >"$limits"
-  expect_ok env PATH="$WORK/numbered-host:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 5 1
-  grep -qx "box 1 5" "$limits" || die "a host's numbered suffix stayed in its time line"
+  for row in "box AAAA" "box-2 AAAA" "box-2 BBBB" "box NONE"; do
+    read -r name id <<<"$row"
+    mkdir -p "$WORK/machine-$name-$id"
+    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$WORK/machine-$name-$id/hostname"
+    if [ "$id" = NONE ]; then
+      printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$WORK/machine-$name-$id/ioreg"
+    else
+      printf '%s\n' '#!/usr/bin/env bash' \
+        "printf '%s\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<plist version=\"1.0\"><array><dict><key>IOPlatformUUID</key><string>$id</string></dict></array></plist>'" \
+        >"$WORK/machine-$name-$id/ioreg"
+    fi
+    chmod +x "$WORK/machine-$name-$id/hostname" "$WORK/machine-$name-$id/ioreg"
+  done
+  : >"$limits"
+  expect_ok env PATH="$WORK/machine-box-AAAA:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 5 1
+  expect_ok env PATH="$WORK/machine-box-2-AAAA:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 7 1
+  assert_eq "$(wc -l <"$limits" | tr -d ' ')" "1" "one machine whose hostname gained a -2 suffix"
+  expect_ok env PATH="$WORK/machine-box-2-BBBB:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 30 1
+  assert_eq "$(wc -l <"$limits" | tr -d ' ')" "2" "two machines whose hostnames differ only by -2"
+  grep -q " 1 30$" "$limits" || die "a second machine's run was not recorded on its own line"
+  grep -qF "$host" "$limits" && die "a stubbed machine id matched this machine's"
+  cp "$limits" "$WORK/limits-before"
+  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 500 1
+  assert_rc 0 "a machine with no id"
+  grep -q "neither judged nor recorded" "${LAST_LOG}" || die "a machine with no id did not say its time was left alone"
+  cmp -s "$limits" "$WORK/limits-before" || die "a machine with no id changed the time file"
+  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$HERE/../bin/_ci-timeout" --limit "$limits"
+  assert_eq "$(cat "${LAST_LOG}")" "" "the bound bin/commit takes on a machine with no id"
   repo="$(new_repo)"
   printf '%s 1 10\n' "$host" >"$repo/.ci-timeout"
   expect_ok "$HERE/../bin/_ci-timeout" app "$repo/.ci-timeout" 3 1
