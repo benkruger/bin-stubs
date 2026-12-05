@@ -8,8 +8,8 @@ kept).
 ## How to read
 
 - Read only the copy and your own folder. Never open the repo, its git
-  history, or any other audit's folder, findings or report; this audit
-  knows nothing of earlier ones.
+  history, the audit log, or any other audit's folder, findings or report;
+  this audit knows nothing of earlier ones.
 - Read every file IN FULL with the Read tool, top to bottom. No scanning:
   never use grep, rg, find or partial reads to decide what to look at, or in
   place of reading. You may grep only to locate a definition in a file you

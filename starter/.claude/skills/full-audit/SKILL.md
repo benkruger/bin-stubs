@@ -27,11 +27,10 @@ the table and are never fixed in a fix round.
 
 ## Audit
 
-1. **Freeze a copy.** Note the commit and the last audit's serious count,
-   then delete every earlier `{scratchpad}/audit*` folder; old audit data
-   is never kept. Copy every tracked file, symlinks kept, to
-   `{scratchpad}/audit{N}/src`. Auditors read and experiment only there;
-   nothing touches the repo.
+1. **Freeze a copy.** Note the commit, then delete every earlier
+   `{scratchpad}/audit*` folder; only the audit log outlives an audit.
+   Copy every tracked file, symlinks kept, to `{scratchpad}/audit{N}/src`.
+   Auditors read and experiment only there; nothing touches the repo.
 2. **Split into areas.** Read the repo's file list and cut it into about
    nine areas of comparable size by responsibility (for a gate kit: the
    dispatcher, the workflow and hooks, the guard suite, one per language
@@ -59,18 +58,24 @@ the table and are never fixed in a fix round.
    reason, by the definitions above. When unsure, it is parked.
 8. **Report.** Number the findings once across the whole audit, so a
    number names one finding. Write `audit{N}/audit-{N}.md`, and give the
-   user the same report, in two parts:
-   1. An enumerated summary, one entry per group: its name, what it covers
-      in plain words, and how many findings it holds, serious and parked.
-   2. Then one table per group, in a code block so it renders,
-      `# | Finding | Class | Verdict`, serious rows first, one terse
-      plain-English line per finding.
-9. **Converge or stop.** Compare the serious count with the one noted in
-   step 1; an audit with none noted sets the baseline. When it is not
-   lower, do not start a fix round: tell the user, and propose the redesign
-   that removes the class (a real parser, the tool's own output,
-   enforcement at a boundary that cannot be talked around, or a narrower
-   claim), then wait for their go.
+   user the same report as markdown tables, never in a code block:
+   1. A summary table with columns #, Group, What it covers, Serious,
+      Parked and Total: one row per group, its plain-words scope and
+      counts, then a total row.
+   2. Then one table per group, `# | Finding | Class | Verdict`, serious
+      rows first, one terse plain-English line per finding.
+9. **Log it.** The audit log is `~/.claude/projects/{project}/audit-log.md`,
+   `{project}` being the repo's absolute path with each `/` as `-`. Read
+   its last entry's serious count, then append a heading
+   `## Audit {N} — {date} — commit {sha}`, a line `Serious: {count}`
+   ending `(baseline)` when the log had no entry, else `down from`,
+   `up from` or `same as` the last count, and the summary table. Auditors
+   and verifiers never see the log.
+10. **Converge or stop.** When the serious count is not lower than the last
+    entry's, do not start a fix round: tell the user, and propose the
+    redesign that removes the class (a real parser, the tool's own output,
+    enforcement at a boundary that cannot be talked around, or a narrower
+    claim), then wait for their go.
 
 While waiting on agents, poll with a foreground `until` loop on the files
 they write, so no turn ends with a status update.
@@ -104,5 +109,5 @@ they write, so no turn ends with a status update.
 5. **Measure, don't guess.** A finding about speed lands only with a
    before-and-after timing that shows the gain; a fix that cannot win is
    reported as measured and left.
-6. When every group has landed, run a fresh audit, then apply step 9 of
+6. When every group has landed, run a fresh audit, then apply step 10 of
    the audit before any further fix round.

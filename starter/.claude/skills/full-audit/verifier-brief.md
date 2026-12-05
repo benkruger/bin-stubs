@@ -29,7 +29,8 @@ break each finding. Assume each one is wrong until the code proves it right.
 ## Limits
 
 - Read only the copy, the findings file and your own folder. Never open the
-  repo, its git history, or any other audit's folder, findings or report.
+  repo, its git history, the audit log, or any other audit's folder,
+  findings or report.
 - Work only in your own folder (named in your task), and change files there
   with the Edit or Write tool; the hooks refuse `sed -i` and `perl -i`.
 - Never create, edit or delete anything in the repo, and never run its gate
