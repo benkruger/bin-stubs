@@ -549,7 +549,13 @@ test_hooks() {
     "git fetch . feature:main" "git push . abc:refs/heads/main" "git symbolic-ref refs/heads/main refs/heads/feature" \
     "git ls-remote --upload-pack='cargo test' ." "git -c core.fsmonitor='cargo test' status" "git bisect run cargo test" \
     "git submodule foreach 'cargo test'" "git difftool -x 'cargo test'" "GIT_EXTERNAL_DIFF=x git diff" \
-    "git --exec-path=/tmp x" "git config core.fsmonitor 'cargo test'"; do
+    "git --exec-path=/tmp x" "git config core.fsmonitor 'cargo test'" "git config core.hooksPath list" \
+    "git config core.fsmonitor get" "git config set core.hooksPath x" "git config --add alias.zz 'commit --no-verify'" \
+    "git config edit" "git config --type bool core.hooksPath x" "git config --comm user.name core.hooksPath x" \
+    "git config --comm --get core.hooksPath x" "git config -zf user.d/../.git/config core.fsmonitor x" \
+    "git config --ed" "git config -ze" "git config --remove core" "git config rename-section user.x core" \
+    "git config --rename-section user.x alias" "git config --fil .git/config core.fsmonitor x" \
+    'git config -f {.git/config,core.fsmonitor,cargo}' "f='.git/config core.fsmonitor cargo'; git config -f \$f"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "^Blocked: " "${LAST_LOG}" || die "no block message for: $cmd"
@@ -557,6 +563,12 @@ test_hooks() {
   for cmd in "git -c alias.l=log l --oneline" "git -C $WORK/aliased status" "git -c color.ui=never log" \
     "git cherry-pick --abort" "git revert --abort" "git am --abort" "GIT_CONFIG_NOSYSTEM=1 git status" \
     "git -c alias.l='log --format=%h(%an)' l" "git config user.name" "git config --get alias.ci" "git branch -d old" \
+    "git config remote.origin.url" "git config --show-origin core.hooksPath" "git config --local core.hooksPath" \
+    "git config --type=bool core.bare" "git config --file .gitmodules submodule.x.url" \
+    "git config --blob HEAD:.gitmodules submodule.x.url" "git config --get-urlmatch http https://x" \
+    "git config get core.hooksPath" "git config user.name 'A Person'" "git config -t bool core.bare" \
+    "git config user.email \"\$EMAIL\"" "git config --get \"remote.\$r.url\"" "git config --help" \
+    "git config --no-includes --get user.name" "git config rename-section user.x user.y" \
     "git switch main" "git fetch origin" "git merge main" "git pull" "git log --oneline -3"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"

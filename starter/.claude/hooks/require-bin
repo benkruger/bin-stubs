@@ -66,6 +66,17 @@ if ! blocked="$(perl -e '
   my %GIT_SAFE_SECTIONS = map { $_ => 1 } qw(user color advice log column i18n status format init fetch);
   my %GIT_SAFE_KEYS = map { $_ => 1 } qw(core.quotepath core.abbrev core.autocrlf core.safecrlf protocol.version
     push.default safe.directory);
+  my %GIT_CONFIG_OPTIONS = (
+    (map { $_ => 0 } qw(global system local worktree get get-all get-regexp get-urlmatch replace-all add append unset
+      unset-all rename-section remove-section list edit get-color get-colorbool null name-only show-origin show-scope
+      show-names bool int bool-or-int bool-or-str path expiry-date fixed-value includes all regexp help)),
+    (map { $_ => 1 } qw(file blob type default comment value url)),
+  );
+  my %GIT_CONFIG_NEGATABLE = map { $_ => 0 } qw(global system local worktree file blob null name-only show-origin
+    show-scope show-names type default comment fixed-value includes);
+  my %GIT_CONFIG_SHORT = (f => "file", t => "type", l => "list", e => "edit", z => "null", h => "help");
+  my %GIT_CONFIG_READS = map { $_ => 1 } qw(get get-all get-regexp get-urlmatch get-color get-colorbool list help);
+  my %GIT_CONFIG_WRITES = map { $_ => 1 } qw(add append replace-all unset unset-all rename-section remove-section);
   my %GIT_COMMIT_MAKERS = map { $_ => 1 } qw(commit-tree update-ref cherry-pick revert am rebase history replay
     filter-branch filter-repo fast-import replace reset);
   my %FIND_EXECS = map { $_ => 1 } qw(-exec -execdir -ok -okdir);
@@ -406,6 +417,16 @@ if ! blocked="$(perl -e '
     return defined $section && $GIT_SAFE_SECTIONS{$section} && $key !~ /\.(?:textconv|command|program|cmd|helper)\z/;
   }
 
+  sub git_config_long {
+    my ($word) = @_;
+    my ($name, $attached) = $word =~ /\A--([^=]*)(=.*)?\z/s;
+    my $negated = $name =~ s/\Ano-(?=.)//;
+    my $table = $negated ? \%GIT_CONFIG_NEGATABLE : \%GIT_CONFIG_OPTIONS;
+    my @hits = exists $table->{$name} ? ($name) : grep { index($_, $name) == 0 } keys %$table;
+    block("git-config") unless @hits == 1;
+    return ($negated ? "no-$hits[0]" : $hits[0], !defined $attached && $table->{ $hits[0] });
+  }
+
   sub git_subcommand {
     my ($args, $j, $config, $dirs) = @_;
     while ($j < @$args) {
@@ -538,14 +559,55 @@ if ! blocked="$(perl -e '
     block("discard") if $sub eq "worktree" && @texts && $texts[0] eq "remove" && grep { /\A-[a-zA-Z]*f|\A--force\z/ } @texts;
     block("commit") if ($sub eq "push" || $sub eq "fetch") && (grep { !/\A-/ } @texts)[0] && (grep { !/\A-/ } @texts)[0] eq ".";
     if ($sub eq "config") {
-      return if grep { /\A(?:--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|get|list)\z/ } @texts;
-      block("git-config") if grep { /\A(?:-e|--edit)\z/ } @texts;
-      for my $w (@rest) {
-        block("expansion") unless $w->{lit};
-        next if $w->{t} =~ /\A-/ || $w->{t} =~ /\A(?:set|unset|rename-section|remove-section)\z/;
-        block("git-config") unless git_config_ok($w->{t});
-        last;
+      my %subs = map { $_ => 1 } qw(get list set unset rename-section remove-section edit);
+      my ($action, @pos, @lits, %seen);
+      my $options = 1;
+      for (my $k = 0; $k < @rest; $k++) {
+        my $w = $rest[$k];
+        my $t = $w->{t};
+        if (@pos) {
+          push @pos, $t;
+          push @lits, $w->{lit};
+        } elsif ($options && $w->{lit} && ($t eq "--" || $t eq "--end-of-options")) {
+          $options = 0;
+        } elsif ($options && $t =~ /\A-/) {
+          block("expansion") unless $w->{lit};
+          my $needs = 0;
+          if ($t =~ /\A--/) {
+            my $name;
+            ($name, $needs) = git_config_long($t);
+            $seen{$name} = 1;
+          } else {
+            my @letters = split //, substr($t, 1);
+            block("git-config") unless @letters;
+            while (defined(my $c = shift @letters)) {
+              my $name = $GIT_CONFIG_SHORT{$c};
+              block("git-config") unless $name;
+              $seen{$name} = 1;
+              if ($GIT_CONFIG_OPTIONS{$name}) {
+                $needs = !@letters;
+                last;
+              }
+            }
+          }
+          if ($needs) {
+            $k++;
+            block("expansion") if $k < @rest && $rest[$k]{unq};
+          }
+        } elsif (!defined $action && $w->{lit} && $subs{$t}) {
+          $action = $t;
+        } else {
+          block("expansion") if $w->{unq};
+          push @pos, $t;
+          push @lits, $w->{lit};
+        }
       }
+      $action //= "";
+      block("git-config") if $seen{edit} || $action eq "edit";
+      my $write = (grep { $GIT_CONFIG_WRITES{$_} } keys %seen) || $action =~ /\A(?:set|unset|rename-section|remove-section)\z/;
+      return if !$write && ((grep { $GIT_CONFIG_READS{$_} } keys %seen) || $action ne "" || @pos < 2);
+      block("git-config") unless @pos && $lits[0] && git_config_ok($pos[0]);
+      block("git-config") if ($seen{"rename-section"} || $action eq "rename-section") && !(@pos > 1 && $lits[1] && git_config_ok($pos[1]));
     }
     for my $k (0 .. $#rest) {
       my $value = option_value(\@rest, $k, ["--upload-pack", "--receive-pack", "--exec", "--extcmd"])
