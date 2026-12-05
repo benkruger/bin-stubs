@@ -222,6 +222,73 @@ EOF
   failing_scans "$repo" "$WORK/failing" awk "keys=" shellcheckrc
 }
 
+test_guards_pins() {
+  say "guards parse each Python and Ruby file with the interpreter its nearest pin picks"
+  local repo stubs="$WORK/pin-stubs" log="$WORK/pin-log" python
+  repo="$(bare_guards)"
+  keep "$repo"
+  mkdir -p "$repo/api/app" "$repo/web/app" "$repo/tool" "$repo/-x" "$repo/legacy" "$repo/missing" "$stubs"
+  python="$(command -v python3)"
+  printf '3.11\n' >"$repo/.python-version"
+  "$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' >"$repo/api/.python-version"
+  cp "$repo/api/.python-version" "$repo/-x/.python-version"
+  printf '3.0\n' >"$repo/legacy/.python-version"
+  printf '9.9\n' >"$repo/missing/.python-version"
+  printf 'x = 1\n' >"$repo/api/app/names.py"
+  printf 'y = 1\n' >"$repo/tool/run.py"
+  printf 'z = 1\n' >"$repo/-x/dash.py"
+  printf 'w = 1\n' >"$repo/missing/gone.py"
+  ruby -e 'puts RUBY_VERSION' >"$repo/web/.ruby-version"
+  cp "$repo/web/.ruby-version" "$repo/-x/.ruby-version"
+  printf 'class Point\nend\n' >"$repo/web/app/point.rb"
+  printf 'class Report\nend\n' >"$repo/tool/report.rb"
+  printf 'class Dash\nend\n' >"$repo/-x/dash.rb"
+  cat >"$stubs/uv" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-} \${2:-}" = "python find" ]; then
+  dir=default
+  [ "\${3:-}" != --directory ] || dir="\$4"
+  [ "\$dir" != ./missing ] || exit 1
+  wrapper="$stubs/python-\$(printf '%s' "\$dir" | tr '/.' '__')"
+  printf '%s\n' '#!/usr/bin/env bash' "echo \"python \$dir \\\$*\" >>'$log'" "exec '$python' \"\\\$@\"" >"\$wrapper"
+  chmod +x "\$wrapper"
+  printf '%s\n' "\$wrapper"
+  exit 0
+fi
+exec "$(command -v uv)" "\$@"
+EOF
+  cat >"$stubs/ruby" <<EOF
+#!/usr/bin/env bash
+echo "ruby \$PWD \$*" >>'$log'
+exec "$(command -v ruby)" "\$@"
+EOF
+  chmod +x "$stubs/uv" "$stubs/ruby"
+  : >"$log"
+  run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
+  grep -qE "^python \./(api|-x) .*api/app/names\.py" "$log" ||
+    die "a Python file was not parsed with its folder's pinned Python"
+  grep -qE "^python \./(api|-x) .*tool/run\.py" "$log" && die "a Python file outside the pinned folder was parsed with its Python"
+  grep -qE "^python \./\. .*tool/run\.py" "$log" || die "a Python file with no nearer pin was not parsed with the root's Python"
+  grep -qE "^python \./(api|-x) .*-x/dash\.py" "$log" || die "a Python file in a folder named -x was not parsed with its pin"
+  grep -qE "^ruby [^ ]*/(web|-x) - .*/web/app/point\.rb" "$log" || die "a Ruby file was not parsed from its pinned folder"
+  grep -qE "^ruby [^ ]*/(web|-x) - .*/tool/report\.rb" "$log" && die "a Ruby file outside the pinned folder was parsed from it"
+  grep -qE "^ruby [^ ]* - .*/tool/report\.rb" "$log" || die "a Ruby file with no nearer pin was not parsed"
+  grep -qE "^ruby [^ ]*/(web|-x) - .*/-x/dash\.rb" "$log" || die "a Ruby file in a folder named -x was not parsed with its pin"
+  grep -qxF "guards: missing/.python-version: no installed Python matches 9.9; install it with: uv python install 9.9" \
+    "${LAST_LOG}" || die "a pinned Python that is not installed was not named"
+  printf 'def a(:\n' >"$repo/api/app/names.py"
+  printf 'def a(:\n' >"$repo/legacy/old.py"
+  printf 'def a(\n' >"$repo/web/app/point.rb"
+  run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
+  grep -qE "api/app/names\.py:1: Python [0-9.]+ \(picked by api/\.python-version\) cannot parse it" "${LAST_LOG}" ||
+    die "a Python parse failure did not name the pin that picked its Python"
+  grep -qE "legacy/old\.py:1: Python [0-9.]+ \(though legacy/\.python-version pins 3\.0\) cannot parse it" "${LAST_LOG}" ||
+    die "a Python parse failure under another version than its pin did not say so"
+  grep -qE "web/app/point\.rb:[0-9]+: Ruby [0-9.]+ \(picked by web/\.ruby-version\) cannot parse it" "${LAST_LOG}" ||
+    die "a Ruby parse failure did not name the pin that picked its Ruby"
+  return 0
+}
+
 test_guards_tools() {
   say "guards fail when a tool they run is not installed"
   local repo bin="$WORK/system-bin" msg missed=""
@@ -295,7 +362,10 @@ failing_tool_stubs() {
   real="$(command -v uv)"
   cat >"$stubs/uv" <<EOF
 #!/usr/bin/env bash
-[ "\${FAIL_TOOL:-}" != python3 ] || exit 1
+if [ "\${FAIL_TOOL:-}" = python3 ] && [ "\${1:-} \${2:-}" = "python find" ]; then
+  echo "$stubs/python3"
+  exit 0
+fi
 exec "$real" "\$@"
 EOF
   chmod +x "$stubs/uv"
@@ -1035,6 +1105,19 @@ plant_timeouts() {
   printf '%s\n' 'test("c", () => {}, 10 * 60_000);' 'test("d", () => {}, 5_000);' 'test("e", { retry: 1 }, handler);' \
     'test("f", async () => {' '  await run();' '}, LIMIT);' >"$slow/b.test.ts"
   printf 'import pytest\n\n\n@pytest.mark.timeout(10)\ndef test_a():\n    pass\n\n\n@pytest.mark.timeout(LIMIT)\ndef test_b():\n    pass\n' >"$slow/tests/test_slow.py"
+  printf '%s\n' 'import pytest' '' '' '@pytest.mark.timeout(0.5)' 'def test_half():' '    pass' '' '' \
+    '@pytest.mark.timeout(timeout=2)' 'def test_keyword():' '    pass' '' '' '@pytest.mark.timeout(1e309)' \
+    'def test_endless():' '    pass' '' '' '@pytest.mark.timeout(2.5, method="thread")' 'def test_method():' '    pass' \
+    '' '' '@pytest.mark.timeout(0.0)' 'def test_zero():' '    pass' '' '' '@pytest.mark.timeout(True)' \
+    'def test_bool():' '    pass' '' '' "@pytest.mark.timeout(1$(printf '0%.0s' {1..400}))" 'def test_huge():' \
+    '    pass' >"$slow/tests/test_float.py"
+  printf '%s\n' 'import pytest' '' \
+    'pytestmark = pytest.mark.parametrize("x", [pytest.param(1, marks=pytest.mark.timeout(0.5))])' '' '' \
+    '@pytest.mark.parametrize("y", [pytest.param(1, marks=[pytest.mark.timeout(timeout=0.5)])])' 'class TestGroup:' \
+    '    def test_a(self, x, y):' '        pass' '' '' \
+    '@pytest.fixture(autouse=True, params=[pytest.param(None, marks=pytest.mark.timeout(0.5))])' 'def slow(request):' \
+    '    return request.param' '' '' '@pytest.mark.parametrize("z", [pytest.param(1, marks=pytest.mark.timeout(0.5))])' \
+    'def test_b(z):' '    pass' >"$slow/tests/test_reach.py"
   printf 'final class SlowTests: XCTestCase {\n  override func setUp() { executionTimeAllowance = 600 }\n}\n' >"$slow/ios/Tests/SlowTests.swift"
   printf '%s\n' 'import pytest' 'from pytest import mark' 'LIMIT = 600' 'pytestmark = pytest.mark.timeout(LIMIT)' \
     'pytestmark = [pytest.mark.timeout(600)]' '' '' '@mark.timeout(LIMIT)' 'def test_a():' '    pass' '' '' \
@@ -1090,16 +1173,19 @@ check_timeouts() {
     e2e/fixtures.ts:5 vitest.shared.ts:1 bun.test.ts:1 tests/test_alias.py:3 tests/test_alias.py:24 alias.test.ts:3 \
     alias.test.ts:4 alias.test.ts:5 alias.test.ts:6 alias.test.ts:7 e2e/limits.spec.ts:1 e2e/limits.spec.ts:3 \
     e2e/limits.spec.ts:5 e2e/limits.spec.ts:6 e2e/limits.spec.ts:7 tests/test_marks.py:9 tests/test_marks.py:13 \
-    tests/test_marks.py:18 tests/test_marks.py:28 e2e/declared.spec.ts:6 e2e/declared.spec.ts:8 e2e/declared.spec.ts:9; do
+    tests/test_marks.py:18 tests/test_marks.py:28 e2e/declared.spec.ts:6 e2e/declared.spec.ts:8 e2e/declared.spec.ts:9 \
+    tests/test_float.py:14 tests/test_float.py:19 tests/test_float.py:24 tests/test_float.py:29 \
+    tests/test_reach.py:3 tests/test_reach.py:6 tests/test_reach.py:12; do
     grep -qF "timeouts/$msg: raises the test time limit" "${LAST_LOG}" || die "a raised time limit was not caught: $msg"
   done
-  grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ cannot parse it" "${LAST_LOG}" ||
+  grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ \([^)]*\) cannot parse it" "${LAST_LOG}" ||
     die "a Python file the guards cannot parse passed"
   [ "$(grep -cF "timeouts/e2e/slow.spec.ts:3: raises" "${LAST_LOG}")" -eq 1 ] ||
     die "a time limit both scans catch was not reported once"
   for msg in a.test.ts:1 tests/test_slow.py:4 b.test.ts:2 b.test.ts:3 e2e/slow.spec.ts:4 tests/test_group.py:19 group.test.ts:4 \
     src/scraper.ts:1 tests/test_alias.py:6 tests/test_alias.py:15 alias.test.ts:2 alias.test.ts:8 e2e/limits.spec.ts:2 \
-    e2e/limits.spec.ts:8 tests/test_marks.py:6 tests/test_marks.py:23 tests/test_marks.py:25 e2e/declared.spec.ts:2; do
+    e2e/limits.spec.ts:8 tests/test_marks.py:6 tests/test_marks.py:23 tests/test_marks.py:25 e2e/declared.spec.ts:2 \
+    tests/test_float.py:4 tests/test_float.py:9 tests/test_float.py:34 tests/test_reach.py:17; do
     if grep -qF "timeouts/$msg:" "${LAST_LOG}"; then
       die "a fixed time limit on one test was flagged: $msg"
     fi

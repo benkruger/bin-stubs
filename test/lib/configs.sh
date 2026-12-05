@@ -236,7 +236,7 @@ check_bad_configs() {
       die "Ruby code that keeps warnings on was flagged: $msg"
     fi
   done
-  grep -qE "rbquiet/broken.rb:[0-9]+: Ruby [0-9.]+ cannot parse it" "${LAST_LOG}" || die "a Ruby file the guards cannot parse passed"
+  grep -qE "rbquiet/broken.rb:[0-9]+: Ruby [0-9.]+ \([^)]*\) cannot parse it" "${LAST_LOG}" || die "a Ruby file the guards cannot parse passed"
   for msg in a.test.ts:1 a.test.ts:2 tests/test_b.py:3 tests/test_b.py:6 tests/test_b.py:11 test/b_test.rb:3 \
     ios/Tests/BTests.swift:3 tests/test_c.py:5 tests/test_c.py:7 conftest.py:1 spec/c_spec.rb:1 spec/c_spec.rb:2 \
     spec/c_spec.rb:4 c.test.ts:2; do

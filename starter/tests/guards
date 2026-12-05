@@ -157,18 +157,80 @@ if [ "${#code[@]}" -gt 0 ]; then
     my $first = <$fh> // "";
     print if $first =~ /\A#!.*\bruby\b/' 2>>"$scan_errors" || scan_ended "Ruby file")
 fi
-ruby_silencers() {
-  if ! command -v ruby >/dev/null 2>&1; then
-    echo "error ruby is not installed (brew install ruby)"
-    return 0
+pin_dir() {
+  pin_found="$2"
+  while :; do
+    case "$pin_found" in
+      */*) pin_found="${pin_found%/*}" ;;
+      *) pin_found=. ;;
+    esac
+    if [ "$pin_found" = . ] || [ -f "$pin_found/$1" ]; then
+      return 0
+    fi
+  done
+}
+
+pin_keys() {
+  local pin="$1" path text
+  shift
+  for path in "$@"; do
+    pin_dir "$pin" "$path"
+    text=""
+    if [ -f "$pin_found/$pin" ]; then
+      read -r text <"$pin_found/$pin" || true
+    fi
+    printf 'pin:%s\t%s\t%s\n' "$text" "$pin_found" "$path"
+  done
+}
+
+each_pin_group() {
+  local pin="$1" run="$2" key dir path prev="" first="" group=() rc=0
+  shift 2
+  while IFS=$'\t' read -r key dir path; do
+    if [ "$key" != "$prev" ] && [ "${#group[@]}" -gt 0 ]; then
+      "$run" "$first" "${group[@]}" || rc=1
+      group=()
+    fi
+    [ "${#group[@]}" -gt 0 ] || first="$dir"
+    prev="$key"
+    group+=("$path")
+  done < <(pin_keys "$pin" "$@" | LC_ALL=C sort -t $'\t' -k1,1 -s)
+  if [ "${#group[@]}" -gt 0 ]; then
+    "$run" "$first" "${group[@]}" || rc=1
   fi
-  ruby - "$@" <<'RB'
+  return "$rc"
+}
+
+ruby_silencers() {
+  local dir="$1" path full=()
+  shift
+  for path in "$@"; do
+    full+=("$ROOT/$path")
+  done
+  (cd "./$dir" && GUARDS_ROOT="$ROOT" ruby - "${full[@]}") <<'RB'
 require "ripper"
 
 GVARS = %w[$VERBOSE $-v $-w].freeze
 READS = %w[warn [] categories].freeze
 HELPERS = %w[silence_warnings with_warnings].freeze
 SHARED = %w[.spec .schema].freeze
+ROOT = ENV.fetch("GUARDS_ROOT")
+
+def pin_note(path)
+  dir = File.dirname(path)
+  pin = nil
+  loop do
+    pin = dir == "." ? ".ruby-version" : File.join(dir, ".ruby-version")
+    break if File.file?(File.join(ROOT, pin))
+    return "no .ruby-version in this repo" if dir == "."
+
+    dir = File.dirname(dir)
+  end
+  text = File.read(File.join(ROOT, pin)).strip.delete_prefix("ruby-")
+  return "picked by #{pin}" if text == "system" || RUBY_VERSION == text || RUBY_VERSION.start_with?("#{text}.")
+
+  "though #{pin} pins #{text}"
+end
 
 class Probe < Ripper
   attr_reader :error
@@ -245,15 +307,16 @@ def walk(node, hits)
   node.each { |child| walk(child, hits) }
 end
 
-ARGV.each do |path|
-  source = File.read(path, encoding: "UTF-8")
+ARGV.each do |full|
+  path = full.delete_prefix("#{ROOT}/")
+  source = File.read(full, encoding: "UTF-8")
   tree = Ripper.sexp(source, path)
   next if tree.nil? && SHARED.include?(File.extname(path))
   if tree.nil?
     probe = Probe.new(source, path)
     probe.parse
     line, message = probe.error || [1, "syntax error"]
-    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} cannot parse it (#{message})"
+    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} (#{pin_note(path)}) cannot parse it (#{message})"
     next
   end
   hits = []
@@ -262,7 +325,9 @@ ARGV.each do |path|
 end
 RB
 }
-if [ "${#ruby_sources[@]}" -gt 0 ]; then
+if [ "${#ruby_sources[@]}" -gt 0 ] && ! command -v ruby >/dev/null 2>&1; then
+  fail "ruby is not installed (brew install ruby)"
+elif [ "${#ruby_sources[@]}" -gt 0 ]; then
   while IFS=' ' read -r kind hit; do
     case "$kind" in
       hit)
@@ -273,7 +338,7 @@ if [ "${#ruby_sources[@]}" -gt 0 ]; then
         ;;
       error) fail "$hit" ;;
     esac
-  done < <(ruby_silencers "${ruby_sources[@]}" 2>>"$scan_errors" || scan_ended "Ruby warnings")
+  done < <(each_pin_group .ruby-version ruby_silencers "${ruby_sources[@]}" 2>>"$scan_errors" || scan_ended "Ruby warnings")
 fi
 
 BIOME_KEYS="[\"\$schema\", \"vcs\", \"files\", \"formatter\", \"assist\", \"linter\"]"
@@ -489,58 +554,7 @@ PERL
 RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
 
 rust_quiet_attrs() {
-  ATTRS="$RUST_QUIET_ATTRS" perl - "$@" <<'PERL'
-use strict;
-use warnings;
-
-my $quiet = qr/$ENV{ATTRS}/;
-for my $path (@ARGV) {
-  open my $fh, '<', $path or next;
-  my $text = do { local $/; <$fh> };
-  close $fh;
-  while ($text =~ /#!?\s*\[/g) {
-    my ($start, $at, $depth, $quoted, $body) = ($-[0], pos $text, 1, 0, '');
-    while ($depth > 0 && $at < length $text) {
-      my $c = substr($text, $at++, 1);
-      if ($quoted) {
-        if ($c eq '\\') {
-          $at++;
-        } elsif ($c eq '"') {
-          $quoted = 0;
-        }
-        next;
-      }
-      if ($c eq '"') {
-        $quoted = 1;
-        next;
-      }
-      $depth++ if $c eq '[';
-      $depth-- if $c eq ']';
-      $body .= $c;
-    }
-    my $gate = 0;
-    if ($body =~ /\A\s*cfg_attr\s*\(/) {
-      my ($inner, $level, @parts) = (substr($body, $+[0]), 0, '');
-      for my $c (split //, $inner) {
-        $level++ if $c eq '(';
-        last if $c eq ')' && $level-- == 0;
-        if ($c eq ',' && $level == 0) {
-          push @parts, '';
-        } else {
-          $parts[-1] .= $c;
-        }
-      }
-      $gate = @parts == 2 && $parts[1] =~ /\A\s*feature\s*\(\s*[\w\s,]*\)\s*\z/;
-    }
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $body =~ $quiet && !$gate;
-    pos($text) = $at;
-  }
-  while ($text =~ /\bcfg!\s*\(([^)]*)/g) {
-    my ($start, $args) = ($-[0], $1);
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\w*/;
-  }
-}
-PERL
+  ATTRS="$RUST_QUIET_ATTRS" perl "$HERE/lib/rust-quiet-attrs.pl" "$@"
 }
 
 mypy_plugins_ok() {
@@ -885,17 +899,46 @@ for path in "${python_files[@]+"${python_files[@]}"}"; do
   esac
 done
 python_marks() {
-  local python
-  if command -v uv >/dev/null 2>&1 && python="$(uv python find 2>/dev/null)" && [ -x "$python" ]; then
-    :
-  elif ! python="$(command -v python3)"; then
-    echo "error python3 is not installed (brew install python)"
+  local dir="$1" python pin text=""
+  shift
+  if ! command -v uv >/dev/null 2>&1; then
+    python="$(command -v python3)"
+  elif ! python="$(uv python find --directory "./$dir" 2>/dev/null)" || [ ! -x "$python" ]; then
+    pin="$dir/.python-version"
+    pin="${pin#./}"
+    if [ -f "$pin" ]; then
+      read -r text <"$pin" || true
+      echo "error $pin: no installed Python matches $text; install it with: uv python install $text"
+    else
+      echo "error uv python find found no Python; install one with: uv python install"
+    fi
     return 0
   fi
   "$python" -I - "$@" <<'PY'
 import ast
+import math
+import os
 import sys
 import warnings
+
+
+def pin_note(path):
+    folder = os.path.dirname(path)
+    while True:
+        pin = os.path.join(folder, ".python-version")
+        if os.path.isfile(pin):
+            break
+        if not folder:
+            return "no .python-version in this repo"
+        folder = os.path.dirname(folder)
+    with open(pin, encoding="utf-8") as handle:
+        lines = [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    text = lines[0].split()[0] if lines else ""
+    version = ".".join(map(str, sys.version_info[:3]))
+    bare = text[len("cpython-"):] if text.startswith("cpython-") else text
+    if version == bare or version.startswith(bare + "."):
+        return f"picked by {pin}"
+    return f"though {pin} pins {text}"
 
 SKIPS = ("pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "pytest.skip", "pytest.xfail",
          "pytest.importorskip", "pytest.Skipped", "pytest.XFailed", "unittest.skip", "unittest.skipIf",
@@ -962,8 +1005,31 @@ def resolve(tree):
 
 
 def plain(call):
-    return (len(call.args) == 1 and not call.keywords and isinstance(call.args[0], ast.Constant)
-            and type(call.args[0].value) is int and call.args[0].value > 0)
+    if len(call.args) + len(call.keywords) != 1:
+        return False
+    node = call.args[0] if call.args else call.keywords[0].value if call.keywords[0].arg == "timeout" else None
+    if not isinstance(node, ast.Constant):
+        return False
+    value = node.value
+    return (type(value) is int or (type(value) is float and math.isfinite(value))) and value > 0
+
+
+def group_reach(parents, param):
+    up = parents.get(param)
+    while isinstance(up, (ast.List, ast.Tuple)):
+        up = parents.get(up)
+    if isinstance(up, ast.keyword):
+        if up.arg == "params":
+            return True
+        up = parents.get(up)
+    if not isinstance(up, ast.Call):
+        return False
+    owner = parents.get(up)
+    while isinstance(owner, (ast.List, ast.Tuple)):
+        owner = parents.get(owner)
+    if isinstance(owner, ast.ClassDef):
+        return up in owner.decorator_list
+    return isinstance(owner, (ast.Assign, ast.AnnAssign))
 
 
 def scan(path):
@@ -975,7 +1041,7 @@ def scan(path):
     except (SyntaxError, ValueError) as error:
         version = ".".join(map(str, sys.version_info[:3]))
         line = getattr(error, "lineno", None) or 1
-        print(f"error {path}:{line}: Python {version} cannot parse it ({getattr(error, 'msg', error)})")
+        print(f"error {path}:{line}: Python {version} ({pin_note(path)}) cannot parse it ({getattr(error, 'msg', error)})")
         return
     names = resolve(tree)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -999,7 +1065,7 @@ def scan(path):
                     elif isinstance(above, (ast.List, ast.Tuple)):
                         above = parents.get(above)
                     if isinstance(above, ast.keyword) and above.arg == "marks":
-                        kept = True
+                        kept = not group_reach(parents, parents.get(above))
                 if not kept:
                     found.add(("limit", node.lineno))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -1016,7 +1082,9 @@ for path in sys.argv[1:]:
 PY
 }
 
-if [ "${#py_sources[@]}" -gt 0 ]; then
+if [ "${#py_sources[@]}" -gt 0 ] && ! command -v uv >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  fail "python3 is not installed (brew install python)"
+elif [ "${#py_sources[@]}" -gt 0 ]; then
   while IFS=' ' read -r kind hit; do
     case "$kind" in
       skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
@@ -1026,7 +1094,7 @@ if [ "${#py_sources[@]}" -gt 0 ]; then
         ;;
       error) fail "$hit" ;;
     esac
-  done < <(python_marks "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "Python test marks")
+  done < <(each_pin_group .python-version python_marks "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "Python test marks")
 fi
 
 while IFS= read -r path; do
