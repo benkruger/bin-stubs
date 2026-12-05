@@ -53,9 +53,11 @@ parser or the tool's own answer exists.
 
 ## Prove each finding before you report it
 
-Reproduce it where you can, otherwise cite the exact lines that prove it.
-Drop anything you cannot prove. Mark each one "tested" (with the command
-and its output) or "read" (with the lines and the reasoning).
+Reproduce each claim with a command and keep its output; reading the code
+or knowing a tool is never proof. When a hook blocks a tool, run it through
+the copy's own unedited `bin/` scripts on a scratch app. A claim you still
+cannot run goes in as BLOCKED, with the command you needed and what stopped
+it; never drop it and never argue it from the code.
 
 ## Experiments
 
@@ -66,9 +68,10 @@ and its output) or "read" (with the lines and the reasoning).
   or suites there. Other auditors run in parallel.
 - Git: never run git commit, checkout, reset, stash or rebase in any form,
   anywhere, scratch repos included. If a repro needs a commit, mark the
-  finding "read".
+  claim BLOCKED.
 - If a command is denied or blocked by a hook, never work around it (no
-  wrapper script, heredoc or other tool): mark the finding "read".
+  wrapper script, heredoc, edited copy or other tool): use the copy's
+  `bin/` scripts, or mark the claim BLOCKED.
 - Run one command per Bash call.
 - Never use ScheduleWakeup or Workflow, and never spawn agents.
 
@@ -82,7 +85,8 @@ Each finding in the file:
     ### {n}. {one-line claim}
     - Where: path:line(s)
     - Failure: concrete input or state -> wrong result
-    - Evidence: tested (command + output) | read (lines + reasoning)
+    - Evidence: for each claim, the command and its output, or BLOCKED with
+      the command and what stopped it
     - Class: serious | parked, and why
     - Fix: the smallest change that closes the whole class, using a real
       parser or the tool's own answer rather than a pattern

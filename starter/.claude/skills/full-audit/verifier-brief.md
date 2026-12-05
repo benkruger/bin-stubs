@@ -5,24 +5,27 @@ what the repo ships.} A pristine copy of every tracked file is at
 {scratchpad}/audit{N}/src (not a git repo; symlinks kept).
 
 An auditor wrote a findings file (named in your task). Your job is to try to
-break each finding. Assume each one is wrong until the code proves it right.
+break each finding. Assume each one is wrong until your own run proves it.
 
 ## For each finding
 
 1. Read in full, with the Read tool, every file the finding cites, every
    file that file calls or sources on the path in question, and the rule it
    cites. Never judge from a partial read or a grep hit.
-2. Check the claim against the code yourself. Reproduce it in your own
-   folder with your own commands; never reuse the auditor's output as proof.
+2. Split the finding into its claims, and decide each one by running it in
+   your own folder with your own commands. Reading the code, knowing a
+   tool, or the auditor's output is never proof. When a hook blocks a tool,
+   run it through the copy's own unedited `bin/` scripts on a scratch app.
 3. Look for what would make it false: a caller that already prevents the
    input, a test that already covers it, a rule that allows it, a wrong line
    number, a misread of the tool's behavior.
 4. Break the proposed fix: try the other forms of the same defect against
    it, and check it does not fail clean code the repo ships.
-5. Give a verdict:
-   - CONFIRMED: you proved it yourself (say how);
-   - PARTIAL: part holds; say exactly which part, and correct the rest;
-   - REFUTED: say what proves it false.
+5. Give each claim a verdict:
+   - TRUE: a command's output shows it holds;
+   - FALSE: a command's output shows it does not;
+   - BLOCKED: you could not run what decides it; give the command and what
+     stopped it. This is a bug in the audit, never a verdict to guess past.
    Say if the proposed fix is wrong or incomplete, and give the corrected
    fix.
 
@@ -37,8 +40,9 @@ break each finding. Assume each one is wrong until the code proves it right.
   or suites there. Other agents run in parallel.
 - Git: never run git commit, checkout, reset, stash or rebase in any form,
   anywhere, scratch repos included.
-- If a command is denied or blocked by a hook, never work around it; judge
-  from the code and say so.
+- If a command is denied or blocked by a hook, never work around it (no
+  wrapper script, heredoc, edited copy or other tool): use the copy's
+  `bin/` scripts, or mark the claim BLOCKED.
 - Run one command per Bash call.
 - Never use ScheduleWakeup or Workflow, and never spawn agents.
 
@@ -47,12 +51,13 @@ break each finding. Assume each one is wrong until the code proves it right.
 Write your verdicts to the file your task names, one block per finding, in
 the auditor's numbering:
 
-    ### {n}. {verdict} — {the claim, corrected if PARTIAL}
-    - Checked: the files you read and the command(s) you ran, with output
-    - Why: what proves the verdict
+    ### {n}. {the finding in one line}
+    - Read: the files you read in full
+    - Claim: {one claim} — TRUE | FALSE | BLOCKED, then the command and its
+      output (for BLOCKED, the command and what stopped it); one line each
     - Class: serious | parked, confirming or correcting the auditor's mark
     - Fix: confirmed, or the corrected fix, which uses a real parser or the
       tool's own answer rather than a pattern, plus the clean cases it must
       still pass
 
-Then reply with only the count of CONFIRMED, PARTIAL and REFUTED.
+Then reply with only the count of TRUE, FALSE and BLOCKED claims.

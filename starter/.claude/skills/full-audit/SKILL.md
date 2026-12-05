@@ -15,7 +15,6 @@ audit's serious findings.
 
 A finding is **serious** when it is one of:
 
-- a regression a recent fix caused;
 - a check that fails clean code the repo ships or a real repo would write,
   including on a machine under ordinary load or with a cold cache;
 - an escape a person would plausibly write while working normally;
@@ -48,30 +47,38 @@ the table and are never fixed in a fix round.
 5. **Verify as findings land.** When an area's findings file exists, launch
    its verifier at once (split an area with 15 or more findings across two
    verifiers by number). Each verifier assumes every finding is wrong,
-   reproduces it with its own commands, and writes CONFIRMED, PARTIAL or
-   REFUTED plus a corrected fix to `audit{N}/{area}-verified.md`.
-6. **Hand check.** Re-check the most serious findings against the code
-   yourself before reporting them. Drop refuted findings; merge findings
-   that several auditors reported; keep a partial finding only as the part
-   the verifier proved.
-7. **Classify.** Mark each surviving finding serious or parked, with the
+   decides each claim in it TRUE or FALSE from the output of its own
+   commands, and writes them plus a corrected fix to
+   `audit{N}/{area}-verified.md`. Reading the code or knowing a tool is
+   never proof.
+6. **Unblock.** A claim marked BLOCKED, one no verifier could decide, is a
+   bug in this skill. Fix the skill and the audit's briefs so the check
+   can run (the route to the tool, a fixture, or a tool the user installs
+   from a `! <command>` you give them), then re-run that verifier. Nothing
+   is reported while any claim is BLOCKED.
+7. **Hand check.** Re-run the proof of every serious finding yourself; a
+   proof whose output differs goes back to its verifier. Drop each FALSE
+   claim and every finding left with no TRUE claim; merge findings that
+   several auditors reported.
+8. **Classify.** Mark each surviving finding serious or parked, with the
    reason, by the definitions above. When unsure, it is parked.
-8. **Report.** Number the findings once across the whole audit, so a
+9. **Report.** Number the findings once across the whole audit, so a
    number names one finding. Write `audit{N}/audit-{N}.md`, and give the
    user the same report as markdown tables, never in a code block:
    1. A summary table with columns #, Group, What it covers, Serious,
       Parked and Total: one row per group, its plain-words scope and
       counts, then a total row.
-   2. Then one table per group, `# | Finding | Class | Verdict`, serious
-      rows first, one terse plain-English line per finding.
-9. **Log it.** The audit log is `~/.claude/projects/{project}/audit-log.md`,
-   `{project}` being the repo's absolute path with each `/` as `-`. Read
-   its last entry's serious count, then append a heading
-   `## Audit {N} — {date} — commit {sha}`, a line `Serious: {count}`
-   ending `(baseline)` when the log had no entry, else `down from`,
-   `up from` or `same as` the last count, and the summary table. Auditors
-   and verifiers never see the log.
-10. **Converge or stop.** When the serious count is not lower than the last
+   2. Then one table per group, `# | Finding | Class`, serious rows first,
+      one terse plain-English line per finding holding only its TRUE
+      claims.
+10. **Log it.** The audit log is `~/.claude/projects/{project}/audit-log.md`,
+    `{project}` being the repo's absolute path with each `/` as `-`. Read
+    its last entry's serious count, then append a heading
+    `## Audit {N} — {date} — commit {sha}`, a line `Serious: {count}`
+    ending `(baseline)` when the log had no entry, else `down from`,
+    `up from` or `same as` the last count, and the summary table. Auditors
+    and verifiers never see the log.
+11. **Converge or stop.** When the serious count is not lower than the last
     entry's, do not start a fix round: tell the user, and propose the
     redesign that removes the class (a real parser, the tool's own output,
     enforcement at a boundary that cannot be talked around, or a narrower
@@ -109,5 +116,5 @@ they write, so no turn ends with a status update.
 5. **Measure, don't guess.** A finding about speed lands only with a
    before-and-after timing that shows the gain; a fix that cannot win is
    reported as measured and left.
-6. When every group has landed, run a fresh audit, then apply step 10 of
+6. When every group has landed, run a fresh audit, then apply step 11 of
    the audit before any further fix round.
