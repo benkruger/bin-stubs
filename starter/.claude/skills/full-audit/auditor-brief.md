@@ -7,6 +7,9 @@ kept).
 
 ## How to read
 
+- Read only the copy and your own folder. Never open the repo, its git
+  history, or any other audit's folder, findings or report; this audit
+  knows nothing of earlier ones.
 - Read every file IN FULL with the Read tool, top to bottom. No scanning:
   never use grep, rg, find or partial reads to decide what to look at, or in
   place of reading. You may grep only to locate a definition in a file you
@@ -40,24 +43,19 @@ Not: style preferences, "could be clearer", or speculative hardening with
 no concrete failing input.
 
 Mark each finding **serious** or **parked**, with one line of reason.
-Serious: a regression a recent fix caused; a check that fails clean code a
-real repo would write, including on a machine under ordinary load or with
-a cold cache; an escape a person would plausibly write while
-working normally; a rule claim the code does not hold. Parked: another
-spelling nobody would plausibly write, or a missing test for a check that
-works. When unsure, mark it parked. Look hardest for serious ones; a fix
-that adds or widens a regex is itself a finding when a real parser or the
-tool's own answer exists.
+Serious: a check that fails clean code a real repo would write, including
+on a machine under ordinary load or with a cold cache; an escape a person
+would plausibly write while working normally; a rule claim the code does
+not hold. Parked: another spelling nobody would plausibly write, or a
+missing test for a check that works. When unsure, mark it parked. Look
+hardest for serious ones; a regex check is itself a finding when a real
+parser or the tool's own answer exists.
 
 ## Prove each finding before you report it
 
 Reproduce it where you can, otherwise cite the exact lines that prove it.
 Drop anything you cannot prove. Mark each one "tested" (with the command
 and its output) or "read" (with the lines and the reasoning).
-
-When your own read is done, read the previous audit's table at {path}. Do
-not re-report a finding unless its fix is incomplete or broke something; say
-so when it is. Code added by the last round of fixes has never been audited.
 
 ## Experiments
 

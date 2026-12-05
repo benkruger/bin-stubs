@@ -37,9 +37,9 @@ the table and are never fixed in a fix round.
    exactly one area, and its twin test belongs to the same area; a file over
    ~1,500 lines gets an area of its own.
 3. **Write the briefs.** Copy `auditor-brief.md` and `verifier-brief.md`
-   from this skill's folder into `audit{N}/`, filling in the repo, commit,
-   copy path and the previous audit's table path. The brief is the
-   auditor's whole context.
+   from this skill's folder into `audit{N}/`, filling in the repo, commit
+   and copy path. The brief is the auditor's whole context and names no
+   earlier audit, finding or fix, so every audit is blind.
 4. **Launch one auditor per area, all at once**, in the background. Each
    task names its file set, its experiment folder `audit{N}/{area}/` and
    its findings file `audit{N}/{area}-findings.md`, and restates every
