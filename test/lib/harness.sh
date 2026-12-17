@@ -162,6 +162,44 @@ expect_fail() {
   [ "${LAST_RC}" -ne 0 ] || die "expected failure: $*"
 }
 
+on_mac() { [ "$(uname -s)" = Darwin ]; }
+
+mac_only() {
+  on_mac && return 0
+  printf '%s: skipped, the computer is not a Mac\n' "$1"
+  return 1
+}
+
+fake_uname() {
+  local fake="$WORK/uname-$1"
+  mkdir -p "$fake"
+  printf '%s\n' '#!/usr/bin/env bash' "echo $1" >"$fake/uname"
+  chmod +x "$fake/uname"
+  printf '%s\n' "$fake"
+}
+
+mac_only_case() {
+  local fake script="$WORK/mac-only-$1"
+  fake="$(fake_uname "$1")"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'mac_only test_named' >"$script"
+  chmod +x "$script"
+  run_log env PATH="$fake:$PATH" "$script"
+}
+
+test_mac_only_on_mac() {
+  say "on a Mac a Mac-only test runs and prints nothing"
+  mac_only_case Darwin
+  assert_rc 0 "mac_only on a Mac"
+  assert_eq "$(cat "${LAST_LOG}")" "" "what mac_only prints on a Mac"
+}
+
+test_mac_only_off_mac() {
+  say "off a Mac a Mac-only test prints one skip line"
+  mac_only_case Linux
+  assert_rc 1 "mac_only on Linux"
+  assert_eq "$(cat "${LAST_LOG}")" "test_named: skipped, the computer is not a Mac" "what mac_only prints on Linux"
+}
+
 summary() { tail -n 20 "${LAST_LOG}"; }
 
 run_all() {

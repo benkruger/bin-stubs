@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+LIB="$(dirname "$(perl -MCwd=abs_path -e 'print abs_path(shift)' "${BASH_SOURCE[0]}")")/lib"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 cd "$ROOT"
 
@@ -94,7 +95,7 @@ if [ "${#files[@]}" -gt 0 ]; then
     cut -d: -f1,2)
 fi
 
-python_silencers() { perl "$HERE/lib/python-silencers.pl" "$@"; }
+python_silencers() { perl "$LIB/python-silencers.pl" "$@"; }
 
 python_files=()
 for path in "${text_files[@]+"${text_files[@]}"}"; do
@@ -124,7 +125,7 @@ fi
 RUBY_FILES='(?:\.(?:rb|arb|axlsx|builder|gemfile|gemspec|jb|jbuilder|mspec|opal|pluginspec|podspec|rabl|rake|rbw|ru|ruby|schema|spec|thor)|(?:\A|/)(?:\.irbrc|\.pryrc|\.simplecov|buildfile|Appraisals|Berksfile|Brewfile|Buildfile|Capfile|Dangerfile|Deliverfile|[^/]*Fastfile|Gemfile|Guardfile|Jarfile|Mavenfile|Podfile|Puppetfile|Rakefile|rakefile|Schemafile|Snapfile|Steepfile|Thorfile|Vagrantfile))\z'
 
 comment_lines() {
-  RUBY_FILES="$RUBY_FILES" perl "$HERE/lib/comment-lines.pl" "$@"
+  RUBY_FILES="$RUBY_FILES" perl "$LIB/comment-lines.pl" "$@"
 }
 
 code=()
@@ -554,7 +555,7 @@ PERL
 RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
 
 rust_quiet_attrs() {
-  ATTRS="$RUST_QUIET_ATTRS" perl "$HERE/lib/rust-quiet-attrs.pl" "$@"
+  ATTRS="$RUST_QUIET_ATTRS" perl "$LIB/rust-quiet-attrs.pl" "$@"
 }
 
 mypy_plugins_ok() {
@@ -698,7 +699,7 @@ skip_pattern_of() {
   esac
 }
 
-js_test_calls() { perl "$HERE/lib/js-test-calls.pl" "$@"; }
+js_test_calls() { perl "$LIB/js-test-calls.pl" "$@"; }
 
 swift_traits() {
   perl -e '
@@ -733,7 +734,7 @@ swift_traits() {
           $from = $at + 1;
         }
       }
-    }' "$HERE/lib/slash-lex.pl" "$@"
+    }' "$LIB/slash-lex.pl" "$@"
 }
 
 test_files=()
@@ -1130,7 +1131,7 @@ VITEST_COLLECTION='include|exclude|dir|root|testNamePattern|projects|workspace'
 NODE_TEST_SELECTION='--test-(name-pattern|skip-pattern|only|shard|rerun-failures)\b|--(experimental-)?config-file\b'
 NODE_CONFIG_SELECTION='"(test-)?(name-pattern|skip-pattern|only|shard|rerun-failures)"[[:space:]]*:'
 
-vitest_collection() { KEYS="$VITEST_COLLECTION" perl "$HERE/lib/vitest-collection.pl" "$@"; }
+vitest_collection() { KEYS="$VITEST_COLLECTION" perl "$LIB/vitest-collection.pl" "$@"; }
 
 vitest_configs=()
 for path in "${files[@]}"; do
@@ -1535,7 +1536,7 @@ fi
 markdown_findings() {
   RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
     CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" LAUNCH_CHARS="$MAX_LAUNCH_RULES_CHARS" \
-    BACKWARD="$BACKWARD_FACING" NARRATIVE="$NARRATIVE_HEADING" perl "$HERE/lib/markdown-findings.pl" "$@"
+    BACKWARD="$BACKWARD_FACING" NARRATIVE="$NARRATIVE_HEADING" perl "$LIB/markdown-findings.pl" "$@"
 }
 
 rules=()

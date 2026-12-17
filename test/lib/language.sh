@@ -444,9 +444,15 @@ run_section() {
 }
 
 language_sections() {
-  local leaked
+  local leaked section
   lang="$1"
   shift
+  if [ "$lang" = ios ] && ! on_mac; then
+    for section in "$@"; do
+      mac_only "ios: $section" || true
+    done
+    return 0
+  fi
   say "$lang: $*"
   PICOMATCH_DIR="${BIN_TEST_SHARED:-$WORK}/picomatch"
   [ "$lang" != typescript ] || shared_picomatch
@@ -454,4 +460,41 @@ language_sections() {
   leaked="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 \( -name 'bin-*' -o -name 'run-quiet.*' \))"
   [ -z "$leaked" ] || die "$lang scripts left temp files behind: $leaked"
   stop_spin "✓"
+}
+
+sections_case() {
+  local fake script="$WORK/sections-$1-$2"
+  fake="$(fake_uname "$1")"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" \
+    'section_probe() { echo "probe ran"; }' 'section_other() { echo "other ran"; }' \
+    "language_sections $2 probe other" >"$script"
+  chmod +x "$script"
+  run_log env PATH="$fake:$PATH" "$script"
+}
+
+test_sections_ios_on_mac() {
+  say "on a Mac the ios sections run and print no skip line"
+  sections_case Darwin ios
+  assert_rc 0 "ios sections on a Mac"
+  grep -qx "probe ran" "${LAST_LOG}" || die "the ios probe section did not run on a Mac"
+  grep -qx "other ran" "${LAST_LOG}" || die "the other ios section did not run on a Mac"
+  ! grep -q "not a Mac" "${LAST_LOG}" || die "ios sections printed a skip line on a Mac"
+}
+
+test_sections_ios_off_mac() {
+  say "off a Mac the ios sections skip, one line each, and pass"
+  sections_case Linux ios
+  assert_rc 0 "ios sections on Linux"
+  ! grep -q " ran$" "${LAST_LOG}" || die "an ios section ran on Linux"
+  grep -qx "ios: probe: skipped, the computer is not a Mac" "${LAST_LOG}" || die "no skip line for the probe section"
+  grep -qx "ios: other: skipped, the computer is not a Mac" "${LAST_LOG}" || die "no skip line for the other section"
+  assert_eq "$(grep -c "not a Mac" "${LAST_LOG}")" 2 "skip lines for two ios sections"
+}
+
+test_sections_shell_off_mac() {
+  say "off a Mac the shell sections still run"
+  sections_case Linux shell
+  assert_rc 0 "shell sections on Linux"
+  grep -qx "probe ran" "${LAST_LOG}" || die "the shell probe section did not run on Linux"
+  grep -qx "other ran" "${LAST_LOG}" || die "the other shell section did not run on Linux"
 }

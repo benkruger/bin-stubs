@@ -540,6 +540,7 @@ EOF
 }
 
 test_jobs() {
+  mac_only test_jobs || return 0
   say "the dispatcher caps how many apps run at once"
   local repo name cap
   repo="$(new_repo)"
@@ -658,6 +659,7 @@ EOF
 }
 
 test_ci_time() {
+  mac_only test_ci_time || return 0
   say "bin/ci records each app's time and fails a slower run"
   local repo host limits file sum row limit took want name id
   host="$("$HERE/../bin/_ci-timeout" --machine)"
