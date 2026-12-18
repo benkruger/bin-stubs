@@ -2,6 +2,8 @@
 
 # shellcheck source=../../lib/apps.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
+# shellcheck source=../../lib/deletions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
 
 SHELL_ROOT_APP=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null)" ]; then
@@ -32,7 +34,7 @@ shell_listing() {
   elif [ "${#paths[@]}" -gt 0 ]; then
     named_files "${paths[@]}"
   else
-    "$(dirname "${BASH_SOURCE[0]}")/../changed" --files
+    changed_files --
   fi
 }
 

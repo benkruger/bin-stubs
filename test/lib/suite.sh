@@ -44,6 +44,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/ci_plants.sh"
 # shellcheck source=changed_plants.sh
 . "$HERE/lib/changed_plants.sh"
+# shellcheck source=changed_ci.sh
+. "$HERE/lib/changed_ci.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"

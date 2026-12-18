@@ -44,11 +44,11 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
 ### The bar
 
-- **Coverage only goes up.** `bin/changed` holds every source it touches to
+- **Coverage only goes up.** `bin/ci --changed` holds every source it touches to
   100% coverage, and `bin/ci` holds every source there. Untested code, dead
   code included, cannot pile up.
 - **Mirrored tests.** Every source has one twin test at a path its language
-  fixes. `bin/changed` fails a changed source with no twin. For example:
+  fixes. `bin/ci --changed` fails a changed source with no twin. For example:
   - `src/a/b.ts` has `tests/a/b.test.ts`;
   - `pkg/b.py` has `tests/pkg/test_b.py`;
   - `app/models/b.rb` has `test/models/b_test.rb`;
@@ -99,7 +99,7 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   it reads, the hash never matches, so `bin/ci` never skips on a guess.
 - `bin/start` copies main's sentinels into a new worktree, and links or
   clones its installed packages, so a fresh branch starts warm.
-- `bin/changed` works only on the files changed since the last commit.
+- `bin/ci --changed` works only on the files changed since the last commit.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast.
 
@@ -148,8 +148,9 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 
 1. `bin/start <branch>`, then `cd .worktrees/<branch>`. Make every edit and run
    every script there.
-2. Edit, then run `bin/changed`. It formats, lints and tests the files changed
-   since the last commit and holds each changed source to 100% coverage. To
+2. Edit, then run `bin/ci --changed`. It checks formatting, lints, builds and
+   tests the files changed since the last commit and holds each changed source
+   to 100% coverage. To
    run one test file: `bin/test <file>`.
 3. Write the commit message to a file from `mktemp /tmp/flow-commit-msg.XXXXXX`
    and run `bin/commit <branch> <msgfile>` (`--no-push` keeps it local). It
@@ -163,7 +164,7 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 
 - `bin/ci` runs the four steps for every app and prints PASS, FAIL or SKIP
   per app. One FAIL fails the gate.
-- `bin/changed` formats, lints and tests what changed since the last commit;
+- `bin/ci --changed` runs the four steps on what changed since the last commit;
   `--files` prints the list.
 - `bin/format` rewrites unformatted code; `--check` reports it and rewrites
   nothing.

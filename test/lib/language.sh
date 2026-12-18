@@ -97,7 +97,7 @@ section_sentinels() {
       grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang ci ran without its packages"
       expect_fail leaf "$app" "$lang" test
       grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang test ran without its packages"
-      expect_ok leaf "$app" "$lang" changed --files
+      expect_ok leaf "$app" "$lang" ci --changed --files
       ;;
   esac
   [ "$lang" != javascript ] || old_biome "$app/biome.json"
@@ -189,19 +189,22 @@ section_changed() {
   committed_app
   deleted_change "$app" "$lang"
   unformat "$app" "$lang"
-  expect_ok leaf "$app" "$lang" changed --files
-  assert_eq "$(cat "${LAST_LOG}")" "$(source_of "$lang")" "$lang changed --files"
+  expect_ok leaf "$app" "$lang" ci --changed --files
+  assert_eq "$(cat "${LAST_LOG}")" "$(source_of "$lang")" "$lang ci --changed --files"
   expect_fail leaf "$app" "$lang" format --check "$(dirname "$(source_of "$lang")")"
   formatted "$app" "$lang" && die "$lang format --check rewrote a file in the folder it was given"
   expect_ok leaf "$app" "$lang" format
   formatted "$app" "$lang" || die "$lang format skipped an edited tracked file"
   unformat "$app" "$lang"
-  expect_ok leaf "$app" "$lang" changed
-  formatted "$app" "$lang" || die "$lang changed did not format the edited file"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci --changed passed an unformatted file"
+  formatted "$app" "$lang" && die "$lang ci --changed rewrote the edited file"
+  expect_ok leaf "$app" "$lang" format --all
   : >"$WORK/listings"
-  unformat "$app" "$lang"
-  PATH="$(listing_counter):$PATH" LISTING_LOG="$WORK/listings" expect_ok leaf "$app" "$lang" changed
-  assert_eq "$(sort "$WORK/listings" | tr '\n' ' ')" "diff others " "the times $lang changed listed the changed files"
+  formatted_edit "$app" "$lang"
+  PATH="$(listing_counter):$PATH" LISTING_LOG="$WORK/listings" expect_ok leaf "$app" "$lang" ci --changed
+  assert_eq "$(sort "$WORK/listings" | tr '\n' ' ')" "diff others " "the times $lang ci --changed listed the changed files"
+  formatted_edit "$app" "$lang"
   changed_readers "$app" "$lang"
   changed_checks "$app" "$lang"
   twinless "$app" "$lang"
@@ -238,7 +241,9 @@ section_toolchain() {
     grep -q "toolchain: " "${LAST_LOG}" || die "$lang did not enforce its toolchain pin"
     case "$lang" in
       typescript | javascript)
-        for script in changed format lint build test dependencies open qa; do
+        CI="" expect_fail leaf "$app" "$lang" ci --changed
+        grep -q "toolchain: " "${LAST_LOG}" || die "$lang bin/ci --changed did not enforce its toolchain pin"
+        for script in format lint build test dependencies open qa; do
           CI="" expect_fail leaf "$app" "$lang" "$script"
           grep -q "toolchain: " "${LAST_LOG}" || die "$lang bin/$script did not enforce its toolchain pin"
         done

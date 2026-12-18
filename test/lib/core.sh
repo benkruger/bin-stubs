@@ -901,7 +901,7 @@ EOF
 copies_findings() {
   local bin="$1" lang script
   for lang in ios rails typescript javascript python rust shell; do
-    for script in ci changed format lint build test dependencies; do
+    for script in ci format lint build test dependencies; do
       [ -x "$bin/_$lang/$script" ] || echo "$lang bin/$script is not executable"
     done
     grep -q '^finish_steps || ' "$bin/_$lang/ci" || echo "$lang ci does not run its steps through bin/lib/steps.sh"
@@ -911,10 +911,8 @@ copies_findings() {
     [ -x "$bin/_$lang/qa" ] || echo "$lang bin/qa is not executable"
   done
   for lang in typescript javascript python rails; do
-    for script in changed test; do
-      grep -q '/lib/sources\.sh"$' "$bin/_$lang/$script" || echo "$lang $script does not source lib/sources.sh"
-      ! grep -q '^is_source() {' "$bin/_$lang/$script" || echo "$lang $script keeps its own is_source"
-    done
+    grep -q '/lib/sources\.sh"$' "$bin/_$lang/test" || echo "$lang test does not source lib/sources.sh"
+    ! grep -q '^is_source() {' "$bin/_$lang/test" || echo "$lang test keeps its own is_source"
   done
 }
 
@@ -926,11 +924,10 @@ test_copies_match() {
   copy_dir "$BIN_STUBS/bin" "$plant"
   chmod -x "$plant/_rust/lint" "$plant/_rails/qa" "$plant/_typescript/open"
   grep -v '^finish_steps || ' "$BIN_STUBS/bin/_shell/ci" >"$plant/_shell/ci"
-  printf '%s\n' 'is_source() {' '  return 0' '}' >>"$plant/_javascript/changed"
   grep -v '/lib/sources\.sh"$' "$BIN_STUBS/bin/_python/test" >"$plant/_python/test"
   want=$(printf '%s\n' "rust bin/lint is not executable" "shell ci does not run its steps through bin/lib/steps.sh" \
     "typescript bin/open is not executable" "rails bin/qa is not executable" \
-    "javascript changed keeps its own is_source" "python test does not source lib/sources.sh")
+    "python test does not source lib/sources.sh")
   assert_eq "$(copies_findings "$plant")" "$want" "planted copies"
 }
 
@@ -957,20 +954,20 @@ test_ci_timeout_failed_write() {
 }
 
 test_changed_empty() {
-  say "changed on a clean tree"
+  say "bin/ci --changed on a clean tree"
   local repo
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$BIN_STUBS/bin" "$repo/bin"
   git -C "$repo" add bin
   git -C "$repo" commit -q -m "bin"
-  expect_ok "$repo/bin/changed"
+  expect_ok "$repo/bin/ci" --changed
   grep -q "nothing dirty" "${LAST_LOG}" || die "missing nothing-dirty line"
   mkdir -p "$repo/app"
   printf 'host 5\n' >"$repo/app/.ci-timeout"
   printf 'host 5\n' >"$repo/.ci-timeout"
-  expect_ok "$repo/bin/changed"
-  grep -q "nothing dirty" "${LAST_LOG}" || die "bin/changed counted a .ci-timeout as a change"
+  expect_ok "$repo/bin/ci" --changed
+  grep -q "nothing dirty" "${LAST_LOG}" || die "bin/ci --changed counted a .ci-timeout as a change"
   run_log "$repo/bin/lint"
   assert_rc 1 "bin/lint with no app"
   grep -qx "bin/lint: no app or suite to run" "${LAST_LOG}" || die "bin/lint ran with no app or suite"
@@ -1191,7 +1188,7 @@ test_rails_dependencies_once() {
 
 checked_once() {
   local lang="$1" app="$WORK/no-app"
-  say "$lang's steps skip the toolchain and package checks its bin/ci or bin/changed ran"
+  say "$lang's steps skip the toolchain and package checks its bin/ci ran"
   mkdir -p "$app"
   printf '%s\n' '.package(url: "https://example.com/dep.git", from: "1.0.0")' >"$app/Package.swift"
   (
@@ -1215,8 +1212,6 @@ checked_once() {
     die "$lang skipped a package check nothing ran"
   fi
   grep -qxF "export FLOW_CHECKED_APP=\"\$root\"" "$BIN_STUBS/bin/_$lang/ci" || die "$lang ci does not pass its checks to its steps"
-  grep -qxF "export FLOW_CHECKED_APP=\"\$PWD\"" "$BIN_STUBS/bin/_$lang/changed" ||
-    die "$lang changed does not pass its checks to its steps"
 }
 
 test_typescript_checked_once() { checked_once typescript; }

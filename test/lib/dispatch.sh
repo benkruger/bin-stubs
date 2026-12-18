@@ -81,11 +81,11 @@ test_dispatch_select() {
   sum="$(summary)"
   assert_eq "$(row_of suite "$sum")" "PASS" "corpus selects the suite"
   echo "corpus edit" >"$repo/CLAUDE.md"
-  expect_ok "$repo/bin/changed"
+  expect_ok "$repo/bin/ci" --changed
   sum="$(summary)"
-  assert_eq "$(row_of suite "$sum")" "PASS" "a corpus edit under bin/changed selects the suite"
-  printf '%s\n' "$sum" | grep -qE '^  python +: SKIP$' || die "a corpus edit under bin/changed ran python"
-  printf '%s\n' "$sum" | grep -qE '^  shell +: SKIP$' || die "a corpus edit under bin/changed ran shell"
+  assert_eq "$(row_of suite "$sum")" "PASS" "a corpus edit under bin/ci --changed selects the suite"
+  printf '%s\n' "$sum" | grep -qE '^  python +: SKIP$' || die "a corpus edit under bin/ci --changed ran python"
+  printf '%s\n' "$sum" | grep -qE '^  shell +: SKIP$' || die "a corpus edit under bin/ci --changed ran shell"
   git -C "$repo" add CLAUDE.md
   git -C "$repo" commit -q -m "corpus"
   expect_ok "$repo/bin/ci"
@@ -95,19 +95,18 @@ test_dispatch_select() {
   assert_eq "$(row_of shell "$sum")" "PASS" "edited shell script"
   assert_eq "$(row_of python "$sum")" "SKIP" "shell script left python"
   mkdir -p "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo "tests/guards ran"' \
-    '! grep -q "if true;then" shell/add' >"$repo/tests/guards"
-  chmod +x "$repo/tests/guards"
-  git -C "$repo" add tests/guards
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo "tests/run ran"' >"$repo/tests/run"
+  chmod +x "$repo/tests/run"
+  git -C "$repo" add tests/run
   git -C "$repo" commit -q -a -m "shell script"
   expect_ok "$repo/bin/ci"
-  printf '%s\n' 'if true;then' '  true' 'fi' >>"$repo/shell/add"
-  expect_ok "$repo/bin/changed"
+  formatted_edit "$repo/shell" shell
+  expect_ok "$repo/bin/ci" --changed
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "PASS" "changed shell"
   assert_eq "$(row_of python "$sum")" "SKIP" "changed leaves python"
-  assert_eq "$(row_of suite "$sum")" "PASS" "changed runs the guards"
-  grep -q "tests/guards ran" "${LAST_LOG}" || die "bin/changed on an app edit did not run tests/guards"
+  assert_eq "$(row_of suite "$sum")" "PASS" "changed runs the suite"
+  grep -q "tests/run ran" "${LAST_LOG}" || die "bin/ci --changed on an app edit did not run tests/run"
   expect_ok "$repo/bin/lint" --all
   assert_eq "$(row_of python "$(summary)")" "PASS" "bin/lint --all beside one dirty app ran every app"
   printf '#Heading\n' >"$repo/loose.md"
@@ -115,13 +114,13 @@ test_dispatch_select() {
   grep -qx "#Heading" "$repo/loose.md" || die "bin/format --all beside a named app rewrote a file outside it"
   rm "$repo/loose.md"
   printf '# Notes\n' >"$repo/notes.md"
-  expect_ok "$repo/bin/changed" --files
-  assert_eq "$(cat "${LAST_LOG}")" "$(printf '%s\n' notes.md shell/add)" "bin/changed --files at the root"
-  expect_ok "$repo/bin/changed" --shell --files
-  assert_eq "$(cat "${LAST_LOG}")" "shell/add" "bin/changed --shell --files"
+  expect_ok "$repo/bin/ci" --changed --files
+  assert_eq "$(cat "${LAST_LOG}")" "$(printf '%s\n' notes.md shell/add)" "bin/ci --changed --files at the root"
+  expect_ok "$repo/bin/ci" --changed --shell --files
+  assert_eq "$(cat "${LAST_LOG}")" "shell/add" "bin/ci --changed --shell --files"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/extra"
-  expect_ok "$repo/bin/changed" --suite --files
-  assert_eq "$(cat "${LAST_LOG}")" "$(printf '%s\n' bin/extra notes.md)" "bin/changed --suite --files with no root app"
+  expect_ok "$repo/bin/ci" --changed --suite --files
+  assert_eq "$(cat "${LAST_LOG}")" "$(printf '%s\n' bin/extra notes.md)" "bin/ci --changed --suite --files with no root app"
   rm "$repo/notes.md" "$repo/bin/extra"
   expect_ok "$repo/bin/test" shell/test/add
   sum="$(summary)"
@@ -325,9 +324,9 @@ done
 exec "$real" "\$@"
 EOF
   chmod +x "$stubs/git"
-  run_log env PATH="$stubs:$PATH" "$repo/bin/changed"
-  assert_rc 1 "bin/changed whose git listing fails"
-  grep -qx "bin/changed: git could not list the changed files" "${LAST_LOG}" || die "the dispatcher passed a git listing that failed"
+  run_log env PATH="$stubs:$PATH" "$repo/bin/ci" --changed
+  assert_rc 1 "bin/ci --changed whose git listing fails"
+  grep -qx "bin/ci: git could not list the changed files" "${LAST_LOG}" || die "the dispatcher passed a git listing that failed"
   run_log env PATH="$stubs:$PATH" "$repo/bin/_root-format" --check
   assert_rc 128 "the repo-level format whose git listing fails"
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint" --all
@@ -339,8 +338,8 @@ EOF
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/ios" "$repo/bin/_ios/lint" --all
   assert_rc 1 "iOS lint whose git listing fails"
   for lang in typescript javascript python rails rust ios shell; do
-    run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/changed" --files
-    [ "${LAST_RC}" -ne 0 ] || die "$lang changed --files passed a git listing that failed"
+    run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
+    [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed a git listing that failed"
   done
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint"
   [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed a git listing that failed"
@@ -356,16 +355,16 @@ exec "$real" "\$@"
 EOF
   chmod +x "$stubs/untracked/git"
   for lang in typescript javascript python rails rust ios shell; do
-    run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/changed" --files
-    [ "${LAST_RC}" -ne 0 ] || die "$lang changed --files passed an untracked listing that failed"
+    run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
+    [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed an untracked listing that failed"
   done
   run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint"
   [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed an untracked listing that failed"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "apps"
   rm "$repo/shell/test/run"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/changed"
-  [ "${LAST_RC}" -ne 0 ] || die "shell changed on a deletion passed a git listing that failed"
+  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/ci" --changed
+  [ "${LAST_RC}" -ne 0 ] || die "shell ci --changed on a deletion passed a git listing that failed"
   mkdir -p "$repo/python"
   printf '[project]\nname = "app"\n' >"$repo/python/pyproject.toml"
   run_log env PATH="$stubs:$PATH" FLOW_CHECKED_APP="$(cd "$repo/python" && pwd)" APP_DIR="$repo/python" \
@@ -418,18 +417,17 @@ test_unborn() {
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "SKIP" "shell's second run on an unborn branch"
   assert_eq "$(row_of suite "$sum")" "SKIP" "the suite's second run on an unborn branch"
-  printf '%s\n' '#!/usr/bin/env bash' 'if true;then' 'echo   "staged"' 'fi' >"$repo/shell/staged.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'if true; then' '  echo "staged"' 'fi' >"$repo/shell/staged.sh"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/shell/test/staged_test.sh"
-  chmod +x "$repo/shell/test/staged_test.sh"
+  chmod +x "$repo/shell/staged.sh" "$repo/shell/test/staged_test.sh"
   git -C "$repo" add -A
-  expect_ok "$repo/bin/changed"
+  expect_ok "$repo/bin/ci" --changed
   sum="$(summary)"
-  assert_eq "$(row_of shell "$sum")" "PASS" "bin/changed on the staged files of an unborn branch"
-  grep -qx "if true; then" "$repo/shell/staged.sh" || die "shell bin/changed missed a file staged on an unborn branch"
+  assert_eq "$(row_of shell "$sum")" "PASS" "bin/ci --changed on the staged files of an unborn branch"
 }
 
 test_suite_missing() {
-  say "bin/ci and bin/changed fail a repo with no suite"
+  say "bin/ci and bin/ci --changed fail a repo with no suite"
   local repo sum
   repo="$(new_repo)"
   keep "$repo"
@@ -441,8 +439,8 @@ test_suite_missing() {
   grep -q "root-suite: no executable tests/run" "${LAST_LOG}" || die "bin/ci passed a repo with no tests/run"
   sum="$(summary)"
   assert_eq "$(row_of suite "$sum")" "FAIL" "the suite with no tests/run"
-  expect_fail "$repo/bin/changed"
-  grep -q "root-suite: no executable tests/guards" "${LAST_LOG}" || die "bin/changed passed a repo with no tests/guards"
+  expect_fail "$repo/bin/ci" --changed
+  grep -q "root-suite: no executable tests/run" "${LAST_LOG}" || die "bin/ci --changed passed a repo with no tests/run"
 }
 
 test_root_check() {
@@ -884,12 +882,12 @@ test_root_paths() {
     expect_ok "$repo/bin/format" "$path"
     assert_eq "$(row_of root "$(summary)")" "PASS" "the root app given its folder $path to format"
   done
-  expect_ok "$repo/bin/changed" --root --files
-  grep -qx "tests/x.sh" "${LAST_LOG}" || die "bin/changed --root --files left out the root app's tests folder"
-  grep -qx "docs/x.md" "${LAST_LOG}" || die "bin/changed --root --files left out the root app's own file"
-  expect_ok "$repo/bin/changed" --suite --files
-  grep -qx "tests/x.sh" "${LAST_LOG}" || die "bin/changed --suite --files left out the tests folder"
-  grep -qx "docs/x.md" "${LAST_LOG}" && die "bin/changed --suite --files listed a root app's own file"
+  expect_ok "$repo/bin/ci" --changed --root --files
+  grep -qx "tests/x.sh" "${LAST_LOG}" || die "bin/ci --changed --root --files left out the root app's tests folder"
+  grep -qx "docs/x.md" "${LAST_LOG}" || die "bin/ci --changed --root --files left out the root app's own file"
+  expect_ok "$repo/bin/ci" --changed --suite --files
+  grep -qx "tests/x.sh" "${LAST_LOG}" || die "bin/ci --changed --suite --files left out the tests folder"
+  grep -qx "docs/x.md" "${LAST_LOG}" && die "bin/ci --changed --suite --files listed a root app's own file"
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' "revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)" >"$repo/checks/pass"
   chmod +x "$repo/checks/pass"
@@ -1156,7 +1154,7 @@ EOF
 }
 
 test_changed_ci_timeout() {
-  say "bin/changed never counts an app's .ci-timeout as a change"
+  say "bin/ci --changed never counts an app's .ci-timeout as a change"
   local repo lang
   repo="$(new_repo)"
   keep "$repo"
@@ -1172,20 +1170,20 @@ test_changed_ci_timeout() {
   mkdir -p "$repo/sh/sub"
   printf 'host 1 6\n' >"$repo/sh/sub/.ci-timeout"
   for lang in typescript javascript python rails rust ios shell; do
-    run_log env APP_DIR="$repo/sh" "$repo/bin/_$lang/changed" --files
-    assert_rc 0 "$lang changed --files with only a .ci-timeout edited"
-    [ ! -s "${LAST_LOG}" ] || die "$lang changed --files listed a .ci-timeout"
+    run_log env APP_DIR="$repo/sh" "$repo/bin/_$lang/ci" --changed --files
+    assert_rc 0 "$lang ci --changed --files with only a .ci-timeout edited"
+    [ ! -s "${LAST_LOG}" ] || die "$lang ci --changed --files listed a .ci-timeout"
   done
-  expect_ok "$repo/bin/changed" --sh
-  grep -q shell-suite-ran "${LAST_LOG}" && die "bin/changed --sh ran the suite for an edited .ci-timeout"
+  expect_ok "$repo/bin/ci" --changed --sh
+  grep -q shell-suite-ran "${LAST_LOG}" && die "bin/ci --changed --sh ran the suite for an edited .ci-timeout"
   rm -r "$repo/sh/sub" "$repo/sh/.ci-timeout"
-  expect_ok "$repo/bin/changed" --sh
-  grep -q shell-suite-ran "${LAST_LOG}" && die "bin/changed --sh ran the suite for a deleted .ci-timeout"
+  expect_ok "$repo/bin/ci" --changed --sh
+  grep -q shell-suite-ran "${LAST_LOG}" && die "bin/ci --changed --sh ran the suite for a deleted .ci-timeout"
   return 0
 }
 
 test_ios_changed_link() {
-  say "iOS bin/changed counts a symlinked source as a change"
+  say "iOS bin/ci --changed counts a symlinked source as a change"
   local repo
   repo="$(new_repo)"
   keep "$repo"
@@ -1193,9 +1191,9 @@ test_ios_changed_link() {
   mkdir -p "$repo/ios/Sources/App" "$repo/lib"
   printf 'public let extra = 1\n' >"$repo/lib/Extra.swift"
   ln -s ../../../lib/Extra.swift "$repo/ios/Sources/App/Extra.swift"
-  run_log env APP_DIR="$repo/ios" "$repo/bin/_ios/changed" --files
-  assert_rc 0 "iOS changed --files with a symlinked source"
-  grep -qx "Sources/App/Extra.swift" "${LAST_LOG}" || die "iOS changed --files left out a symlinked source"
+  run_log env APP_DIR="$repo/ios" "$repo/bin/_ios/ci" --changed --files
+  assert_rc 0 "iOS ci --changed --files with a symlinked source"
+  grep -qx "Sources/App/Extra.swift" "${LAST_LOG}" || die "iOS ci --changed --files left out a symlinked source"
 }
 
 test_ios_dependencies_restore() {

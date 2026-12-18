@@ -1354,7 +1354,7 @@ case "$blocked" in
     echo "Blocked: npm, pnpm, yarn, uv and bundle run tests, scripts and installs only through bin/ (bin/test, bin/ci, bin/dependencies); read-only subcommands such as view, ls and outdated stay open." >&2
     ;;
   *)
-    echo "Blocked: call the bin/ script that wraps $blocked (bin/changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
+    echo "Blocked: call the bin/ script that wraps $blocked (bin/ci --changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
     ;;
 esac
 exit 2

@@ -1247,7 +1247,7 @@ fi
 
 for path in "${files[@]}"; do
   case "$path" in
-    */bin/ci | */bin/changed | */bin/format | */bin/lint | */bin/build | */bin/test | */bin/dependencies | */bin/open | */bin/qa)
+    */bin/ci | */bin/format | */bin/lint | */bin/build | */bin/test | */bin/dependencies | */bin/open | */bin/qa)
       fail "$path: a gate script inside an app; the root bin/ runs every app"
       ;;
     bin/_root/*)
@@ -1333,7 +1333,7 @@ gate_scripts=()
 for path in "${files[@]}"; do
   case "$path" in
     bin/_*/*/*) continue ;;
-    bin/_*/ci | bin/_*/changed | bin/_*/format | bin/_*/lint | bin/_*/build | bin/_*/test | bin/_*/open | bin/_*/qa) gate_scripts+=("$path") ;;
+    bin/_*/ci | bin/_*/format | bin/_*/lint | bin/_*/build | bin/_*/test | bin/_*/open | bin/_*/qa) gate_scripts+=("$path") ;;
   esac
 done
 if [ "${#gate_scripts[@]}" -gt 0 ]; then

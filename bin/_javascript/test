@@ -6,6 +6,8 @@ cd "$root"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
+# shellcheck source=../lib/deletions.sh
+. "$here/../lib/deletions.sh"
 if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
@@ -129,7 +131,7 @@ else
   if [ "$all" -eq 1 ]; then
     listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
   else
-    listing="$("$here/changed" --files)"
+    listing="$(lang_changed_files)"
   fi
   while IFS= read -r path; do
     [ -z "$path" ] && continue

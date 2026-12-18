@@ -12,28 +12,11 @@ wrapper_case() {
 }
 
 test_wrapper_build() { wrapper_case build; }
-test_wrapper_changed() { wrapper_case changed; }
 test_wrapper_ci() { wrapper_case ci; }
 test_wrapper_dependencies() { wrapper_case dependencies; }
 test_wrapper_format() { wrapper_case format; }
 test_wrapper_lint() { wrapper_case lint; }
 test_wrapper_test() { wrapper_case test; }
-
-test_root_changed_guards() {
-  say "bin/_root-changed runs the repo's guards"
-  local repo
-  repo="$(new_repo)"
-  keep "$repo"
-  mkdir -p "$repo/bin" "$repo/tests"
-  cp "$BIN_STUBS/bin/_root-changed" "$repo/bin/_root-changed"
-  run_log "$repo/bin/_root-changed"
-  assert_rc 1 "bin/_root-changed with no guards"
-  grep -qx "root-suite: no executable tests/guards" "${LAST_LOG}" || die "bin/_root-changed ran with no guards"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "guards ran"' >"$repo/tests/guards"
-  chmod +x "$repo/tests/guards"
-  expect_ok "$repo/bin/_root-changed"
-  grep -qx "guards ran" "${LAST_LOG}" || die "bin/_root-changed did not run the guards"
-}
 
 test_stamp_rules() {
   say "bin/stamp-rules stamps a rule with the hash of its body"

@@ -1,5 +1,4 @@
 bin/build linguist-vendored
-bin/changed linguist-vendored
 bin/ci linguist-vendored
 bin/cleanup linguist-vendored
 bin/commit linguist-vendored

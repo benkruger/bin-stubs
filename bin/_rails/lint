@@ -6,6 +6,8 @@ REPO_ROOT="$(cd "${APP_DIR:-$HERE/../..}" && pwd)"
 cd "$REPO_ROOT"
 # shellcheck source=lib/toolchain.sh
 . "$HERE/lib/toolchain.sh"
+# shellcheck source=../lib/deletions.sh
+. "$HERE/../lib/deletions.sh"
 packages_check "$PWD" || exit 1
 # shellcheck source=lib/sources.sh
 . "$HERE/lib/sources.sh"
@@ -35,7 +37,7 @@ if [ "$all" -eq 0 ]; then
   if [ "${#paths[@]}" -gt 0 ]; then
     listing="$(named_files "${paths[@]}")"
   else
-    listing="$("$HERE/changed" --files)"
+    listing="$(lang_changed_files)"
   fi
   while IFS= read -r path; do
     [ -f "$path" ] || continue

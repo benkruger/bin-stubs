@@ -6,6 +6,10 @@ cd "$root"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+# shellcheck source=../lib/deletions.sh
+. "$here/../lib/deletions.sh"
 if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
@@ -41,7 +45,7 @@ if [ "$all" -eq 1 ]; then
 elif [ "${#paths[@]}" -gt 0 ]; then
   listing="$(named_files "${paths[@]}")"
 else
-  listing="$("$here/changed" --files)"
+  listing="$(lang_changed_files)"
 fi
 files=()
 while IFS= read -r path; do

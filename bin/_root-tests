@@ -5,11 +5,13 @@ cd "$ROOT"
 
 force=0
 clean=0
+changed=0
 named=()
 for arg in "$@"; do
   case "$arg" in
     --force) force=1 ;;
     --clean) clean=1 ;;
+    --changed) changed=1 ;;
     checks/*) named+=("$arg") ;;
     *)
       echo "root-suite: unknown argument: $arg" >&2
@@ -45,19 +47,21 @@ if [ "${#named[@]}" -gt 0 ]; then
   exit "$failed"
 fi
 
-branch="$(git symbolic-ref -q --short HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
-case "$branch" in
-  "" | "." | "..")
-    echo "root-suite: refusing to build a sentinel path for unsafe branch: '$branch'" >&2
-    exit 2
-    ;;
-esac
-sentinel="$ROOT/.flow-states/$branch/root-suite-sentinel"
+if [ "$changed" -eq 0 ]; then
+  branch="$(git symbolic-ref -q --short HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+  case "$branch" in
+    "" | "." | "..")
+      echo "root-suite: refusing to build a sentinel path for unsafe branch: '$branch'" >&2
+      exit 2
+      ;;
+  esac
+  sentinel="$ROOT/.flow-states/$branch/root-suite-sentinel"
 
-if [ "$clean" -eq 1 ]; then
-  rm -f "$sentinel"
-  echo "root-suite: cleaned sentinel for $branch"
-  exit 0
+  if [ "$clean" -eq 1 ]; then
+    rm -f "$sentinel"
+    echo "root-suite: cleaned sentinel for $branch"
+    exit 0
+  fi
 fi
 
 failed=0
@@ -78,11 +82,13 @@ if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 
-# shellcheck source=lib/tree-sentinel.sh
-. "$ROOT/bin/lib/tree-sentinel.sh"
-pre_hash="$(tree_hash)"
-if [ "$force" -eq 0 ] && [ -f "$sentinel" ] && [ "$(cat "$sentinel")" = "$pre_hash" ]; then
-  exit 0
+if [ "$changed" -eq 0 ]; then
+  # shellcheck source=lib/tree-sentinel.sh
+  . "$ROOT/bin/lib/tree-sentinel.sh"
+  pre_hash="$(tree_hash)"
+  if [ "$force" -eq 0 ] && [ -f "$sentinel" ] && [ "$(cat "$sentinel")" = "$pre_hash" ]; then
+    exit 0
+  fi
 fi
 
 if [ ! -x "$ROOT/tests/run" ]; then
@@ -95,5 +101,7 @@ else
   "$ROOT/tests/run"
 fi
 
-mkdir -p "$(dirname "$sentinel")"
-printf '%s\n' "$pre_hash" >"$sentinel"
+if [ "$changed" -eq 0 ]; then
+  mkdir -p "$(dirname "$sentinel")"
+  printf '%s\n' "$pre_hash" >"$sentinel"
+fi

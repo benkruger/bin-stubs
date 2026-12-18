@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PHASE="${1:?phase required (ci|format|lint|build|test|changed|dependencies)}"
+PHASE="${1:?phase required (ci|format|lint|build|test|dependencies)}"
 shift
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 case "$PHASE" in
-  ci | format | lint | build | test | changed | dependencies) ;;
+  ci | format | lint | build | test | dependencies) ;;
   *)
     echo "bin/_dispatch: unknown phase: $PHASE" >&2
     exit 2
@@ -16,11 +16,13 @@ case "$PHASE" in
 esac
 
 force=0
+changed_mode=0
 jobs=""
 rest=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --force) force=1 ;;
+    --changed) changed_mode=1 ;;
     --jobs)
       if [ "$#" -lt 2 ] || ! [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
         echo "bin/$PHASE: --jobs takes a whole number of at least 1" >&2
@@ -33,6 +35,10 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+if [ "$changed_mode" -eq 1 ] && [ "$PHASE" != "ci" ]; then
+  echo "bin/$PHASE: --changed is only for bin/ci" >&2
+  exit 2
+fi
 if [ -z "$jobs" ]; then
   jobs=$(($(getconf _NPROCESSORS_ONLN) / 2))
   [ "$jobs" -ge 1 ] || jobs=1
@@ -90,7 +96,6 @@ fi
 suite_leaf=""
 case "$PHASE" in
   ci | test) [ -x "$REPO_ROOT/bin/_root-tests" ] && suite_leaf="bin/_root-tests" ;;
-  changed) [ -x "$REPO_ROOT/bin/_root-changed" ] && suite_leaf="bin/_root-changed" ;;
   format) [ -x "$REPO_ROOT/bin/_root-format" ] && suite_leaf="bin/_root-format" ;;
 esac
 
@@ -299,9 +304,9 @@ picked_path() {
   fi
 }
 
-if [ "$PHASE" = changed ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; then
+if [ "$changed_mode" -eq 1 ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; then
   if ! listing="$(collect_changed | sort -zu | tr '\0' '\n')"; then
-    echo "bin/changed: git could not list the changed files" >&2
+    echo "bin/ci: git could not list the changed files" >&2
     exit 1
   fi
   while IFS= read -r path; do
@@ -329,7 +334,7 @@ if [ "${#picks[@]}" -gt 0 ]; then
   fi
 elif [ "$PHASE" = "dependencies" ]; then
   select_all=1
-elif [ "$PHASE" != changed ] && named_paths; then
+elif [ "$changed_mode" -eq 0 ] && named_paths; then
   from_paths=1
   for a in "${leaf_args[@]}"; do
     case "$a" in
@@ -369,7 +374,7 @@ elif [ "$PHASE" != changed ] && named_paths; then
       pins_only=1
     fi
   fi
-elif [ "$force" -eq 1 ] || [ "$PHASE" = ci ] ||
+elif [ "$force" -eq 1 ] || { [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; } ||
   [[ " format lint build test " == *" $PHASE "* && " ${leaf_args[*]-} " == *" --all "* ]]; then
   select_all=1
 else
@@ -389,8 +394,8 @@ else
   done <"$changed_list"
   rm -f "$changed_list"
   if [ "${#changed[@]}" -eq 0 ]; then
-    if [ "$PHASE" = "changed" ]; then
-      echo "bin/changed: nothing dirty"
+    if [ "$changed_mode" -eq 1 ]; then
+      echo "bin/ci: nothing dirty"
       exit 0
     fi
     select_all=1
@@ -438,7 +443,7 @@ if [ "${#picks[@]}" -eq 0 ] && [ "$from_paths" -eq 0 ]; then
       fi
     fi
   fi
-  if { [ "$PHASE" = "format" ] || [ "$PHASE" = "changed" ]; } && [ -n "$suite_leaf" ]; then
+  if { [ "$PHASE" = "format" ] || [ "$changed_mode" -eq 1 ]; } && [ -n "$suite_leaf" ]; then
     run_suite=1
   fi
 fi
@@ -533,6 +538,9 @@ run_suite_leaf() {
   if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
     args+=(--force)
   fi
+  if [ "$changed_mode" -eq 1 ]; then
+    args+=(--changed)
+  fi
   if [ "$PHASE" = "test" ]; then
     args+=(--force)
   fi
@@ -552,7 +560,7 @@ run_suite_leaf() {
     done
     [ "$only_checks" -eq 0 ] || args+=("${suite_paths[@]}")
   fi
-  if [ "$PHASE" = "ci" ] && [ -n "$BRANCH" ] && [ "$pins_only" -eq 0 ]; then
+  if [ "$PHASE" = "ci" ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ] && [ "$pins_only" -eq 0 ]; then
     sentinel="$REPO_ROOT/.flow-states/$BRANCH/root-suite-sentinel"
     if [ -f "$sentinel" ]; then
       mt_before="$(mtime_of "$sentinel")"
@@ -585,7 +593,7 @@ trap 'kill -TERM -- ${BG_GROUP[@]+"${BG_GROUP[@]}"} 2>/dev/null || true
   for log in ${BG_LOG[@]+"${BG_LOG[@]}"}; do rm -f "$log" "$log.rc"; done
   exit 130' INT TERM HUP
 
-if [ "$run_suite" -eq 1 ] && [ "$PHASE" != changed ]; then
+if [ "$run_suite" -eq 1 ]; then
   run_suite_leaf
 fi
 
@@ -616,7 +624,7 @@ steps_snapshot() {
 
 ran_every_step() {
   local before="$1" after="$2" was now
-  [ "$PHASE" = ci ] && [ -n "$BRANCH" ] || return 1
+  [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ] || return 1
   while IFS= read -r now && IFS= read -r was <&3; do
     [ "$now" != missing ] && [ "$now" != "$was" ] || return 1
   done < <(printf '%s\n' "$after") 3< <(printf '%s\n' "$before")
@@ -642,8 +650,11 @@ queue_one() {
   if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
     args+=(--force)
   fi
+  if [ "$changed_mode" -eq 1 ]; then
+    args+=(--changed)
+  fi
   args+=("${FILTERED[@]+"${FILTERED[@]}"}")
-  if [ "$PHASE" = "ci" ] && [ -n "$BRANCH" ]; then
+  if [ "$PHASE" = "ci" ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ]; then
     sentinel="$folder/.flow-states/$BRANCH/ci-sentinel"
     if [ -f "$sentinel" ]; then
       mt_before="$(mtime_of "$sentinel")"
@@ -770,10 +781,6 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
   TIMES+=("${BG_SECS[$i]}")
   i=$((i + 1))
 done
-
-if [ "$run_suite" -eq 1 ] && [ "$PHASE" = changed ]; then
-  run_suite_leaf
-fi
 
 duration() {
   local secs="$1"

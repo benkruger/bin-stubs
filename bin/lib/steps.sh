@@ -4,20 +4,38 @@ STEP_NAMES=()
 STEP_PIDS=()
 STEP_LOGS=()
 
+steps_stop() {
+  local pid
+  for pid in "${STEP_PIDS[@]+"${STEP_PIDS[@]}"}"; do
+    [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in "${STEP_PIDS[@]+"${STEP_PIDS[@]}"}"; do
+    [ -z "$pid" ] || wait "$pid" 2>/dev/null || true
+  done
+  rm -f "$STEPS_LOG" "$STEPS_LOG".*
+  exit 130
+}
+
 steps_init() {
+  STEP_NAMES=()
+  STEP_PIDS=()
+  STEP_LOGS=()
   STEPS_DIR="$1"
   STEPS_FORCE="$2"
   STEPS_HASH="$3"
   STEPS_LOG="$4"
   STEPS_BRANCH="$5"
   STEPS_WARNINGS="$6"
+  STEPS_NO_RECORD=0
+  [ "${7:-}" != "--no-record" ] || STEPS_NO_RECORD=1
+  trap steps_stop INT TERM HUP
 }
 
 start_step() {
   local name="$1" step_log
   shift
   STEP_NAMES+=("$name")
-  if [ "$STEPS_FORCE" -eq 0 ] && [ -f "$STEPS_DIR/ci-$name-sentinel" ] &&
+  if [ "$STEPS_NO_RECORD" -eq 0 ] && [ "$STEPS_FORCE" -eq 0 ] && [ -f "$STEPS_DIR/ci-$name-sentinel" ] &&
     [ "$(cat "$STEPS_DIR/ci-$name-sentinel")" = "$STEPS_HASH" ]; then
     STEP_PIDS+=("")
     STEP_LOGS+=("")
@@ -66,8 +84,10 @@ finish_steps() {
     rm -f "${STEP_LOGS[$i]}"
     mark="✓"
     if [ "$rc" -eq 0 ]; then
-      mkdir -p "$STEPS_DIR"
-      printf '%s\n' "$STEPS_HASH" >"$STEPS_DIR/ci-$name-sentinel"
+      if [ "$STEPS_NO_RECORD" -eq 0 ]; then
+        mkdir -p "$STEPS_DIR"
+        printf '%s\n' "$STEPS_HASH" >"$STEPS_DIR/ci-$name-sentinel"
+      fi
     else
       mark="✗"
       failed+=("$name")

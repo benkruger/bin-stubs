@@ -6,6 +6,8 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
+# shellcheck source=../lib/deletions.sh
+. "$here/../lib/deletions.sh"
 packages_check "$PWD" || exit 1
 
 # shellcheck source=_run_quiet
@@ -177,7 +179,7 @@ elif [ "$all" -eq 1 ]; then
     fi
   done <"$QUIET_DIR/tests"
 else
-  listing="$("$here/changed" --files)"
+  listing="$(lang_changed_files)"
   while IFS= read -r path; do
     [ -f "$path" ] || continue
     if is_source "$path"; then

@@ -2,8 +2,9 @@
 
 ## Running Things
 
-- While working: `bin/changed` formats, lints and tests the files changed
-  since the last commit, and requires 100% coverage of each changed source.
+- While working: `bin/ci --changed` checks formatting, lints, builds and
+  tests the files changed since the last commit, and requires 100% coverage
+  of each changed source.
   One test file: `bin/test <file>`.
 - A formatting finding from the guards is fixed with `bin/format`.
 - `bin/ci` runs the whole gate; judge it by its PASS / FAIL / SKIP lines,

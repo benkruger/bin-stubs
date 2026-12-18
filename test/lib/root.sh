@@ -85,10 +85,10 @@ root_section() {
     jq '.compilerOptions.types = ["plant"]' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
     mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
   fi
-  run_log leaf "$app" "$lang" changed --files
-  assert_rc 0 "a root $lang app's changed --files"
-  grep -qxF "$(source_of "$lang")" "${LAST_LOG}" || die "a root $lang app's changed left out its own file"
-  grep -q "^web/" "${LAST_LOG}" && die "a root $lang app's changed listed a sibling app's file"
+  run_log leaf "$app" "$lang" ci --changed --files
+  assert_rc 0 "a root $lang app's ci --changed --files"
+  grep -qxF "$(source_of "$lang")" "${LAST_LOG}" || die "a root $lang app's ci --changed left out its own file"
+  grep -q "^web/" "${LAST_LOG}" && die "a root $lang app's ci --changed listed a sibling app's file"
   expect_ok leaf "$app" "$lang" format --all
   [ "$(cat "$app/web/loose.$ext")" = "$loose" ] || die "a root $lang app's format rewrote a sibling app's file"
   expect_ok leaf "$app" "$lang" format --check --all
@@ -144,7 +144,7 @@ test_root_js() {
 
 root_changed() {
   local lang="$1" repo
-  say "a root $lang app's changed leaves its sibling apps out"
+  say "a root $lang app's ci --changed leaves its sibling apps out"
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -158,9 +158,9 @@ root_changed() {
   fi
   printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
   printf 'export const web = 1;\n' >"$repo/web/web.js"
-  run_log "$repo/bin/_$lang/changed" --files
-  ! grep -q "^web/" "${LAST_LOG}" || die "a root $lang app's changed listed a sibling app's file"
-  grep -qxE "src/lib.rs|Package.swift" "${LAST_LOG}" || die "a root $lang app's changed left out its own file"
+  run_log "$repo/bin/_$lang/ci" --changed --files
+  ! grep -q "^web/" "${LAST_LOG}" || die "a root $lang app's ci --changed listed a sibling app's file"
+  grep -qxE "src/lib.rs|Package.swift" "${LAST_LOG}" || die "a root $lang app's ci --changed left out its own file"
 }
 
 test_rust_root_changed() { root_changed rust; }
@@ -178,10 +178,10 @@ test_root_shell() {
   printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
   printf '%s\n' '#!/usr/bin/env bash' "echo \$1" 'if true;then' 'echo   x' 'fi' >"$repo/web/loose.sh"
   cp "$repo/web/loose.sh" "$WORK/root-shell-loose.sh"
-  run_log "$repo/bin/_shell/changed" --files
-  assert_rc 0 "the root shell app's changed --files"
-  grep -qx "test/run" "${LAST_LOG}" || die "the root shell app's changed left out its own file"
-  grep -q "web/" "${LAST_LOG}" && die "the root shell app's changed listed a sibling app's file"
+  run_log "$repo/bin/_shell/ci" --changed --files
+  assert_rc 0 "the root shell app's ci --changed --files"
+  grep -qx "test/run" "${LAST_LOG}" || die "the root shell app's ci --changed left out its own file"
+  grep -q "web/" "${LAST_LOG}" && die "the root shell app's ci --changed listed a sibling app's file"
   expect_ok "$repo/bin/_shell/lint" --all
   expect_ok "$repo/bin/_shell/format" --check --all
   expect_ok "$repo/bin/_shell/format" --all

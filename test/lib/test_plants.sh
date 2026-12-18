@@ -136,7 +136,7 @@ rails_system_tests() {
   local app="$1"
   mkdir -p "$app/test/system" "$app/test/fixtures/files" "$app/test/dummy"
   printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
-    "  test 'runs only under bin/qa' do" "    flunk 'bin/changed ran a system test'" '  end' 'end' \
+    "  test 'runs only under bin/qa' do" "    flunk 'bin/ci --changed ran a system test'" '  end' 'end' \
     >"$app/test/system/home_test.rb"
   cp "$app/test/system/home_test.rb" "$app/test/fixtures/files/sample_test.rb"
   cp "$app/test/system/home_test.rb" "$app/test/dummy/smoke_test.rb"

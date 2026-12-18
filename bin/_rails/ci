@@ -7,16 +7,33 @@ cd "$root"
 
 force=0
 clean=0
+changed=0
+files_only=0
 for arg in "$@"; do
   case "$arg" in
     --force) force=1 ;;
     --clean) clean=1 ;;
+    --changed) changed=1 ;;
+    --files) files_only=1 ;;
     *)
       echo "bin/ci: unknown argument: $arg" >&2
       exit 2
       ;;
   esac
 done
+if [ "$files_only" -eq 1 ] && [ "$changed" -eq 0 ]; then
+  echo "bin/ci: --files requires --changed" >&2
+  exit 2
+fi
+
+if [ "$changed" -eq 1 ] && [ "$files_only" -eq 1 ]; then
+  # shellcheck source=lib/sources.sh
+  . "$here/lib/sources.sh"
+  # shellcheck source=../lib/deletions.sh
+  . "$here/../lib/deletions.sh"
+  lang_changed_files || exit 1
+  exit 0
+fi
 
 branch="$(git symbolic-ref -q --short HEAD || git rev-parse --abbrev-ref HEAD)"
 case "$branch" in
@@ -39,6 +56,83 @@ fi
 if [ -z "${CI:-}" ] && ! toolchain_check "$root"; then
   echo "bin/ci: gate RED ($branch) — the toolchain does not match its pin (above)." >&2
   exit 1
+fi
+
+if [ "$changed" -eq 1 ]; then
+  if ! packages_check "$root"; then
+    echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+    exit 1
+  fi
+  export FLOW_CHECKED_APP="$root"
+  # shellcheck source=lib/sources.sh
+  . "$here/lib/sources.sh"
+  # shellcheck source=../lib/deletions.sh
+  . "$here/../lib/deletions.sh"
+  diff_listing || exit 1
+  already() {
+    local n="$1" t
+    for t in "${tests[@]+"${tests[@]}"}"; do
+      [ "$t" = "$n" ] && return 0
+    done
+    return 1
+  }
+  files=()
+  listing="$(lang_changed_files)"
+  while IFS= read -r path; do
+    [ -z "$path" ] || files+=("$path")
+  done <<<"$listing"
+  gone="$(deleted_twin_findings)"
+  if [ "${#files[@]}" -eq 0 ] && [ -z "$gone" ]; then
+    exit 0
+  fi
+  tests=()
+  missing_mirror=()
+  for path in "${files[@]+"${files[@]}"}"; do
+    if is_source "$path"; then
+      mirror="$(test_for_source "$path")"
+      if [ ! -f "$mirror" ]; then
+        missing_mirror+=("$path → $mirror")
+      elif ! already "$mirror"; then
+        tests+=("$mirror")
+      fi
+    elif is_test "$path" || is_stray_test "$path"; then
+      if ! already "$path"; then
+        tests+=("$path")
+      fi
+    fi
+  done
+  for msg in "${missing_mirror[@]+"${missing_mirror[@]}"}"; do
+    echo "bin/ci: no mirrored test for $msg" >&2
+  done
+  [ -z "$gone" ] || printf '%s\n' "$gone" >&2
+  if [ "${#missing_mirror[@]}" -gt 0 ] || [ -n "$gone" ]; then
+    exit 1
+  fi
+  label="$(basename "$root")"
+  echo ""
+  echo "═══ $label ════════════════════════════════════"
+  log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
+  trap 'rm -f "$log" "$log".*' EXIT
+  # shellcheck source=../lib/steps.sh
+  . "$here/../lib/steps.sh"
+  steps_init "$root/.flow-states/$branch" 1 "" "$log" "$branch" '' --no-record
+  if [ "${#files[@]}" -gt 0 ]; then
+    start_step format "$here/format" --check "${files[@]}"
+    start_step lint "$here/lint" "${files[@]}"
+  else
+    start_step format true
+    start_step lint true
+  fi
+  start_step build "$here/build"
+  if [ "${#tests[@]}" -gt 0 ]; then
+    start_step test "$here/test" "${tests[@]}"
+  else
+    start_step test true
+  fi
+  finish_steps || exit 1
+  tally="$(awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$log")"
+  echo "bin/ci: gate green ($branch)${tally:+ — $tally}."
+  exit 0
 fi
 
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then

@@ -6,16 +6,31 @@ cd "$root"
 
 force=0
 clean=0
+changed=0
+files_only=0
 for arg in "$@"; do
   case "$arg" in
     --force) force=1 ;;
     --clean) clean=1 ;;
+    --changed) changed=1 ;;
+    --files) files_only=1 ;;
     *)
       echo "bin/ci: unknown argument: $arg" >&2
       exit 2
       ;;
   esac
 done
+if [ "$files_only" -eq 1 ] && [ "$changed" -eq 0 ]; then
+  echo "bin/ci: --files requires --changed" >&2
+  exit 2
+fi
+
+if [ "$changed" -eq 1 ] && [ "$files_only" -eq 1 ]; then
+  # shellcheck source=../lib/deletions.sh
+  . "$here/../lib/deletions.sh"
+  changed_files -- || exit 1
+  exit 0
+fi
 
 branch="$(git symbolic-ref -q --short HEAD || git rev-parse --abbrev-ref HEAD)"
 case "$branch" in
@@ -28,6 +43,68 @@ sentinel="$root/.flow-states/$branch/ci-sentinel"
 if [ "$clean" -eq 1 ]; then
   rm -f "$sentinel" "$root/.flow-states/$branch"/ci-*-sentinel
   echo "bin/ci: cleaned sentinel for $branch"
+  exit 0
+fi
+
+if [ "$changed" -eq 1 ]; then
+  # shellcheck source=lib/sources.sh
+  . "$here/lib/sources.sh"
+  # shellcheck source=../lib/deletions.sh
+  . "$here/../lib/deletions.sh"
+  diff_listing || exit 1
+  listing="$(changed_files --)"
+  gone="$(deleted_twin_findings)"
+  if [ -z "$listing" ] && [ -z "$gone" ]; then
+    exit 0
+  fi
+  files=()
+  while IFS= read -r path; do
+    [ -z "$path" ] || files+=("$path")
+  done <<<"$listing"
+  tests=()
+  missing=()
+  for path in "${files[@]+"${files[@]}"}"; do
+    if is_test "$path"; then
+      tests+=("$path")
+    elif is_source "$path"; then
+      twin="$(test_for_source "$path")"
+      if [ -f "$twin" ]; then
+        tests+=("$twin")
+      else
+        missing+=("$path → $twin")
+      fi
+    fi
+  done
+  for msg in "${missing[@]+"${missing[@]}"}"; do
+    echo "bin/ci: no mirrored test for $msg" >&2
+  done
+  [ -z "$gone" ] || printf '%s\n' "$gone" >&2
+  if [ "${#missing[@]}" -gt 0 ] || [ -n "$gone" ]; then
+    exit 1
+  fi
+  echo ""
+  echo "═══ $(basename "$root") ════════════════════════════════════"
+  log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
+  trap 'rm -f "$log" "$log".*' EXIT
+  # shellcheck source=../lib/steps.sh
+  . "$here/../lib/steps.sh"
+  steps_init "$root/.flow-states/$branch" 1 "" "$log" "$branch" '' --no-record
+  if [ "${#files[@]}" -gt 0 ]; then
+    start_step format "$here/format" --check "${files[@]}"
+    start_step lint "$here/lint" "${files[@]}"
+  else
+    start_step format true
+    start_step lint true
+  fi
+  start_step build "$here/build"
+  if [ "${#tests[@]}" -gt 0 ]; then
+    start_step test "$here/test" "${tests[@]}"
+  else
+    start_step test true
+  fi
+  finish_steps || exit 1
+  tally="$(awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$log")"
+  echo "bin/ci: gate green ($branch)${tally:+ — $tally}."
   exit 0
 fi
 

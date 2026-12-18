@@ -3,6 +3,13 @@
 # shellcheck source=../../lib/apps.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
 
+# shellcheck source=../../lib/deletions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
+
+lang_changed_files() {
+  changed_files vendor tmp log coverage
+}
+
 NESTED_APPS=()
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null)" ]; then
   for nested_dir in */; do

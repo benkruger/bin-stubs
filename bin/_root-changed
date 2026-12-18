@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-if [ ! -x "$ROOT/tests/guards" ]; then
-  echo "root-suite: no executable tests/guards" >&2
-  exit 1
-fi
-exec "$ROOT/tests/guards"

@@ -519,8 +519,8 @@ twinless() {
   local held="bin/test: coverage bar held on 1 source(s)"
   [ "$lang" != shell ] || held="bin/test: 1 passed"
   printf '%s\n' "$body" >"$app/$src"
-  expect_fail leaf "$app" "$lang" changed
-  grep -qxF "bin/changed: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang changed let a source with no test through"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -qxF "bin/ci: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang ci --changed let a source with no test through"
   expect_fail leaf "$app" "$lang" test "$src"
   grep -qxF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang test ran a source with no test"
   expect_fail leaf "$app" "$lang" test "$flag"
@@ -559,31 +559,33 @@ twinless() {
 }
 
 changed_readers() {
-  local app="$1" lang="$2" bin script calls log="$WORK/changed-calls" readers
+  local app="$1" lang="$2" lib script calls log="$WORK/changed-calls" readers
   case "$lang" in
     typescript | python | rails) readers=" format lint test " ;;
     javascript) readers=" format lint build test " ;;
     ios | shell) readers=" format lint " ;;
     *) readers=" " ;;
   esac
-  bin="$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang"
-  mv "$bin/changed" "$bin/changed.real"
-  cat >"$bin/changed" <<EOF
-#!/usr/bin/env bash
-printf 'call:%s\n' "\$*" >>"$log"
-exec "\$(dirname "\$0")/changed.real" "\$@"
+  lib="$(git -C "$app" rev-parse --show-toplevel)/bin/lib/deletions.sh"
+  cp "$lib" "$lib.real"
+  sed 's/^changed_files()/_changed_files_real()/' "$lib.real" >"$lib"
+  cat >>"$lib" <<EOF
+
+changed_files() {
+  printf 'call\n' >>"$log"
+  _changed_files_real "\$@"
+}
 EOF
-  chmod +x "$bin/changed"
   for script in format lint build test; do
     : >"$log"
     run_log leaf "$app" "$lang" "$script"
     calls="$(cat "$log")"
     case "$readers" in
-      *" $script "*) assert_eq "$calls" "call:--files" "the times $lang $script given no path read bin/changed" ;;
-      *) assert_eq "$calls" "" "the times $lang $script given no path read bin/changed" ;;
+      *" $script "*) assert_eq "$calls" "call" "the times $lang $script given no path read changed_files" ;;
+      *) assert_eq "$calls" "" "the times $lang $script given no path read changed_files" ;;
     esac
   done
-  mv "$bin/changed.real" "$bin/changed"
+  mv "$lib.real" "$lib"
 }
 
 listing_counter() {
@@ -617,29 +619,28 @@ deleted_change() {
   esac
   case "$lang" in
     rust | ios)
-      case "$lang" in
-        rust) twin=rust-toolchain.toml ;;
-        ios) twin=.xcode-version ;;
-      esac
-      mv "$app/$twin" "$WORK/pin.keep"
-      expect_ok leaf "$app" "$lang" changed
-      grep -q "bin/test: coverage bar held" "${LAST_LOG}" || die "$lang changed skipped its suite when only a deletion changed"
-      mv "$WORK/pin.keep" "$app/$twin"
+      printf 'note\n' >"$app/notes.txt"
+      git -C "$app" add -- notes.txt
+      git -C "$app" commit -q -m "a file to delete"
+      rm "$app/notes.txt"
+      expect_ok leaf "$app" "$lang" ci --changed
+      grep -qF "[4/4] test ✓" "${LAST_LOG}" || die "$lang ci --changed skipped its suite when only a deletion changed"
+      git -C "$app" reset --hard -q HEAD~1
       return 0
       ;;
   esac
   if [ -n "$twin" ]; then
     mv "$app/$twin" "$WORK/twin.keep"
-    expect_fail leaf "$app" "$lang" changed
-    grep -qF "bin/changed: no mirrored test for $src → $twin" "${LAST_LOG}" ||
-      die "$lang changed passed a deleted test whose source stays"
+    expect_fail leaf "$app" "$lang" ci --changed
+    grep -qF "bin/ci: no mirrored test for $src → $twin" "${LAST_LOG}" ||
+      die "$lang ci --changed passed a deleted test whose source stays"
     mv "$WORK/twin.keep" "$app/$twin"
   fi
   mv "$app/$src" "$WORK/source.keep"
   [ "$lang" != python ] || : >"$app/add.py"
-  expect_fail leaf "$app" "$lang" changed
-  [ -z "$twin" ] || grep -qF "bin/changed: no source for test $twin" "${LAST_LOG}" ||
-    die "$lang changed passed a deleted source whose test stays"
+  expect_fail leaf "$app" "$lang" ci --changed
+  [ -z "$twin" ] || grep -qF "bin/ci: no source for test $twin" "${LAST_LOG}" ||
+    die "$lang ci --changed passed a deleted source whose test stays"
   if [ "$lang" = python ]; then
     expect_fail leaf "$app" "$lang" test "$twin"
     grep -qF "bin/test: no source for test $twin" "${LAST_LOG}" || die "$lang test took a non-source file for a test's source"
@@ -654,9 +655,9 @@ deleted_change() {
     git -C "$app" add -- src/other.py tests/other_test.py
     git -C "$app" commit -q -m "a source with a _test.py twin"
     rm "$app/src/other.py"
-    expect_fail leaf "$app" "$lang" changed
-    grep -qF "bin/changed: no source for test tests/other_test.py" "${LAST_LOG}" ||
-      die "$lang changed passed a deleted source whose _test.py twin stays"
+    expect_fail leaf "$app" "$lang" ci --changed
+    grep -qF "bin/ci: no source for test tests/other_test.py" "${LAST_LOG}" ||
+      die "$lang ci --changed passed a deleted source whose _test.py twin stays"
     rm "$app/tests/other_test.py"
     git -C "$app" add -A -- src tests
     git -C "$app" commit -q -m "the pair deleted"
@@ -671,12 +672,12 @@ deleted_change() {
         perl -pi -e 's{\.\./src/index\.js}{../src/index.mjs}' "$app/$twin"
       fi
       mv "$app/$src" "$app/$moved"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       cp "$app/$twin" "$app/${twin%.*}.${moved##*.}"
       cp "$WORK/twin.orig" "$app/$twin"
-      expect_fail leaf "$app" "$lang" changed
-      grep -qF "bin/changed: no source for test $twin" "${LAST_LOG}" ||
-        die "$lang changed passed a test whose source moved to a name with its own twin"
+      expect_fail leaf "$app" "$lang" ci --changed
+      grep -qF "bin/ci: no source for test $twin" "${LAST_LOG}" ||
+        die "$lang ci --changed passed a test whose source moved to a name with its own twin"
       rm "$app/$moved" "$app/${twin%.*}.${moved##*.}"
       cp "$WORK/source.orig" "$app/$src"
       ;;
@@ -690,7 +691,7 @@ deleted_change() {
       git -C "$app" commit -q -m "a source to move"
       mkdir -p "$app/app/lib"
       mv "$app/lib/shift.rb" "$app/app/lib/shift.rb"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       rm -r "$app/app/lib" "$app/test/lib"
       git -C "$app" add -A -- lib test/lib
       git -C "$app" commit -q -m "the moved source deleted"
@@ -754,8 +755,8 @@ changed_scope() {
   esac
   cp "$app/$spec" "$WORK/scope.keep"
   printf '%s\n' "$idle" >"$app/$spec"
-  expect_fail leaf "$app" "$lang" changed
-  grep -qF "$src" "${LAST_LOG}" || die "$lang changed let a changed test drop its source below the bar"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -qF "$src" "${LAST_LOG}" || die "$lang ci --changed let a changed test drop its source below the bar"
   cp "$WORK/scope.keep" "$app/$spec"
   printf '%s\n' "$half_body" >"$app/$half"
   printf '%s\n' "$twin_body" >"$app/$twin"
@@ -774,11 +775,11 @@ changed_scope() {
   else
     perl -0pi -e "s/(\n  end\nend\n)\z/\n  end\n\n  test 'adds again' do\n    assert_equal 4, Add.call(2, 2)\n    assert_equal 0, Half.call(0)\n  end\nend\n/" "$app/$spec"
   fi
-  expect_ok leaf "$app" "$lang" changed
+  expect_ok leaf "$app" "$lang" ci --changed
   cp "$WORK/scope.keep" "$app/$spec"
-  printf '%s\n' "$half_body" "" >"$app/$half"
-  expect_fail leaf "$app" "$lang" changed
-  grep -qF "$gap" "${LAST_LOG}" || die "$lang changed passed an edited source below the bar"
+  printf '%s\n' "${half_body//0/-1}" >"$app/$half"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -qF "$gap" "${LAST_LOG}" || die "$lang ci --changed passed an edited source below the bar"
   git -C "$app" rm -qf -- "$half" "$twin"
   git -C "$app" commit -q -m "the source below the bar goes"
 }
@@ -910,6 +911,8 @@ lint_plant_of() {
       lint_plant=src/unused.ts
       lint_body='const unused = 1;'
       lint_find="'unused' is assigned a value but never used"
+      lint_twin=tests/unused.test.ts
+      lint_twin_body=$'import { expect, test } from "vitest";\n\ntest("unused", () => {\n  expect(1).toBe(1);\n});'
       source_plant=src/extra.ts
       source_body=$'export function extra(): number {\n  return 1;\n}'
       ;;
@@ -917,6 +920,8 @@ lint_plant_of() {
       lint_plant=src/dupe.js
       lint_body='export const dupe = { a: 1, a: 2 };'
       lint_find="noDuplicateObjectKeys"
+      lint_twin=tests/dupe.test.js
+      lint_twin_body=$'import assert from "node:assert/strict";\nimport test from "node:test";\n\ntest("dupe", () => {\n  assert.equal(1, 1);\n});'
       source_plant=src/extra.js
       source_body=$'export function extra() {\n  return 1;\n}'
       ;;
@@ -967,8 +972,8 @@ changed_checks() {
   printf '%s\n' "$lint_body" >"$app/$lint_plant"
   [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
   [ -z "$lint_twin" ] || printf '%s\n' "$lint_twin_body" >"$app/$lint_twin"
-  expect_fail leaf "$app" "$lang" changed
-  grep -qF "$lint_find" "${LAST_LOG}" || die "$lang changed did not lint a changed file"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -qF "$lint_find" "${LAST_LOG}" || die "$lang ci --changed did not lint a changed file"
   expect_fail leaf "$app" "$lang" lint "$(dirname "$lint_plant")"
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang lint given a folder did not lint the file in it"
   if [ "$lang" = shell ]; then
@@ -989,12 +994,12 @@ changed_checks() {
     *) return 0 ;;
   esac
   red_file "$app" "$lang"
-  expect_fail leaf "$app" "$lang" changed
+  expect_fail leaf "$app" "$lang" ci --changed
   case "$lang" in
     rust) grep -qF "test red ... FAILED" "${LAST_LOG}" ;;
     ios) grep -qF "red()" "${LAST_LOG}" ;;
     shell) true ;;
-  esac || die "$lang changed did not run its tests"
+  esac || die "$lang ci --changed did not run its tests"
   rm -f "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/red" "$app/test/red_test.sh"
 }
 
@@ -1041,7 +1046,7 @@ source_rules() {
       printf 'export const baseUrl = "http://127.0.0.1:3000";\n' >"$app/e2e/fixtures.ts"
       printf 'throw new Error("a Playwright spec ran under Vitest");\n' >"$app/e2e/home.spec.ts"
       printf 'export default {\n  test: { coverage: { provider: "istanbul" } },\n};\n' >"$app/vitest.config.ts"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       expect_ok leaf "$app" "$lang" ci --force
       rm "$app/vitest.config.ts"
       printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("stray", () => {' '  expect(1).toBe(1);' '});' \
@@ -1072,9 +1077,9 @@ source_rules() {
       printf '%s\n' 'import { expect, test } from "vitest";' 'import { half } from "../../lib/calc";' \
         'import { twice } from "../../src/lib/calc";' '' 'test("calc", () => {' '  expect(half(4) + twice(2)).toBe(6);' \
         '});' >"$app/tests/lib/calc.test.ts"
-      expect_fail leaf "$app" "$lang" changed
+      expect_fail leaf "$app" "$lang" ci --changed
       grep -qF "bin/test: tests/lib/calc.test.ts is the twin of src/lib/calc.ts lib/calc.ts" "${LAST_LOG}" ||
-        die "$lang changed passed two sources that share one twin"
+        die "$lang ci --changed passed two sources that share one twin"
       rm -r "$app/src/lib" "$app/lib/calc.ts" "$app/tests/lib/calc.test.ts"
       printf '%s\n' 'export function plain(): number {' '  return 1;' '}' >"$app/src/pair.ts"
       printf '%s\n' 'export function view(): string {' '  return "v";' '}' >"$app/src/pair.tsx"
@@ -1122,7 +1127,7 @@ source_rules() {
       printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
         'import { help } from "../../test/helpers.js";' '' 'test("help", () => {' '  assert.equal(help(), 1);' '});' \
         >"$app/tests/test/helpers.test.js"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       expect_ok leaf "$app" "$lang" ci --force
       rm "$app/src/mul.js" "$app/src/mul.spec.js"
       rm -r "${app:?}/e2e" "$app/tests/helpers.js" "$app/test" "$app/tests/test"
@@ -1168,9 +1173,9 @@ source_rules() {
       printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' \
         'import { one } from "../src/both.js";' 'import { two } from "../src/both.mjs";' '' 'test("both", () => {' \
         '  assert.equal(one() + two(), 3);' '});' >"$app/tests/both.test.js"
-      expect_fail leaf "$app" "$lang" changed
+      expect_fail leaf "$app" "$lang" ci --changed
       grep -qF "bin/test: tests/both.test.js is the twin of src/both.js src/both.mjs" "${LAST_LOG}" ||
-        die "$lang changed passed two sources that share one twin"
+        die "$lang ci --changed passed two sources that share one twin"
       rm "$app/src/both.js" "$app/src/both.mjs" "$app/tests/both.test.js"
       printf '%s\n' 'export function used() {' '  return 1;' '}' '' 'export function unused() {' '  return 2;' '}' \
         >"$app/src/gap.js"
@@ -1225,7 +1230,7 @@ source_rules() {
       git -C "$app" add -- src/legacy.cjs tests/legacy.test.js
       git -C "$app" commit -q -m "legacy"
       printf '// edited\n' >>"$app/tests/legacy.test.js"
-      expect_fail leaf "$app" "$lang" changed
+      expect_fail leaf "$app" "$lang" ci --changed
       grep -qF "src/legacy.cjs" "${LAST_LOG}" || die "$lang test-only edit did not hold its .cjs source"
       git -C "$app" rm -qf -- src/legacy.cjs tests/legacy.test.js
       git -C "$app" commit -q -m "legacy gone"
@@ -1237,11 +1242,11 @@ source_rules() {
       printf '%s\n' 'from pkg.mul import mul' '' '' 'def test_mul() -> None:' '    assert mul(2, 3) == 6' \
         >"$app/tests/pkg/test_mul.py"
       printf 'print("seed")\n' >"$app/scripts/seed.py"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       expect_ok leaf "$app" "$lang" ci --force
       printf '%s\n' 'def unused() -> int:' '    return 1' >"$app/src/pkg/__init__.py"
-      expect_fail leaf "$app" "$lang" changed
-      grep -qF "bin/test: src/pkg/__init__.py at" "${LAST_LOG}" || die "$lang changed passed an edited __init__.py below the bar"
+      expect_fail leaf "$app" "$lang" ci --changed
+      grep -qF "bin/test: src/pkg/__init__.py at" "${LAST_LOG}" || die "$lang ci --changed passed an edited __init__.py below the bar"
       printf '%s\n' 'def version() -> str:' '    return "1"' >"$app/src/pkg/__init__.py"
       printf '%s\n' 'from pkg import version' '' '' 'def test_version() -> None:' '    assert version() == "1"' \
         >"$app/tests/pkg/test___init__.py"
@@ -1251,7 +1256,7 @@ source_rules() {
       git -C "$app" add -- src/pkg tests/pkg
       git -C "$app" commit -q -m "a package with an __init__.py test"
       rm "$app/tests/pkg/test___init__.py"
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       git -C "$app" rm -q -r -- src/pkg tests/pkg
       git -C "$app" commit -q -m "the package gone"
       rm -r "$app/scripts"
@@ -1260,9 +1265,9 @@ source_rules() {
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: integration/test_api.py is a pytest file outside tests/, which bin/test never runs" \
         "${LAST_LOG}" || die "$lang passed a test file that never runs"
-      expect_fail leaf "$app" "$lang" changed
+      expect_fail leaf "$app" "$lang" ci --changed
       grep -qxF "bin/test: integration/test_api.py is a pytest file outside tests/, which bin/test never runs" \
-        "${LAST_LOG}" || die "$lang changed passed a test file that never runs"
+        "${LAST_LOG}" || die "$lang ci --changed passed a test file that never runs"
       rm -r "$app/integration"
       mkdir -p "$app/tests/test_support"
       : >"$app/tests/test_support/__init__.py"
@@ -1294,9 +1299,9 @@ source_rules() {
       grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
         "${LAST_LOG}" || die "$lang passed a test file that never runs"
       grep -qF "vendor/gem" "${LAST_LOG}" && die "$lang failed a test file under vendor/"
-      expect_fail leaf "$app" "$lang" changed
+      expect_fail leaf "$app" "$lang" ci --changed
       grep -qxE "bin/test: script/(cafe|smoke)_test.rb is a Minitest file outside test/, which bin/test never runs" \
-        "${LAST_LOG}" || die "$lang changed passed a test file that never runs"
+        "${LAST_LOG}" || die "$lang ci --changed passed a test file that never runs"
       rm -r "$app/script" "$app/vendor"
       mkdir -p "$app/config/initializers" "$app/script"
       printf '%s\n' '# frozen_string_literal: true' '' 'class CheckoutTest < Split::AbTest' 'end' >"$app/script/checkout_test.rb"
@@ -1309,7 +1314,7 @@ source_rules() {
       for named in --all app/models/ab_test.rb; do
         expect_ok leaf "$app" "$lang" test "$named"
       done
-      expect_ok leaf "$app" "$lang" changed
+      expect_ok leaf "$app" "$lang" ci --changed
       rm -r "$app/config/initializers" "$app/app/models/ab_test.rb" "$app/test/models/ab_test_test.rb" "$app/script"
       ;;
   esac

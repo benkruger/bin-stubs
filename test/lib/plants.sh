@@ -88,7 +88,7 @@ ios_remote_packages() {
   expect_fail leaf "$app" ios build
   grep -q "Package.resolved is missing" "${LAST_LOG}" || die "ios missed a remote package given a name"
   mv "$WORK/package.oneline" "$app/Package.swift"
-  expect_ok leaf "$app" ios changed --files
+  expect_ok leaf "$app" ios ci --changed --files
   expect_ok leaf "$app" ios dependencies
   cp "$app/Package.resolved" "$WORK/resolved.keep"
   perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$app/Package.resolved"
@@ -120,6 +120,7 @@ ios_remote_packages() {
 
 rails_cut_short() {
   local app="$1" script="$2" stubs="$WORK/cut-quiet/stubs" tmp="$WORK/cut-quiet/tmp"
+  shift 2
   mkdir -p "$stubs" "$tmp"
   cat >"$stubs/bundle" <<EOF
 #!/usr/bin/env bash
@@ -136,11 +137,11 @@ EOF
   cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
   printf '\n' >>"$app/test/models/add_test.rb"
   run_log env PATH="$stubs:$PATH" TMPDIR="$tmp" APP_DIR="$app" \
-    perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/$script"
+    perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/$script" "$@"
   mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
   [ "$LAST_RC" -ne 0 ] || die "rails $script passed a run cut short"
   ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails $script left its quiet logs when cut short"
-  ! compgen -G "$tmp/bin-rails-changed.*" >/dev/null || die "rails $script left its log when cut short"
+  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails $script left its log when cut short"
 }
 
 old_biome() {

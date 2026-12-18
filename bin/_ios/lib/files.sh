@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=../../lib/deletions.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
+
 APP_FILES_LISTED=""
 trap 'rm -f "${APP_FILES_LISTED:-}"' EXIT
 
@@ -44,7 +47,7 @@ app_files() {
 }
 
 swift_files() {
-  local all="$1" here="$2" path root_app listing
+  local all="$1" path root_app listing
   shift 2
   SWIFT_FILES=()
   if [ "$all" -eq 1 ]; then
@@ -53,7 +56,7 @@ swift_files() {
     return 0
   fi
   if [ "$#" -eq 0 ]; then
-    listing="$("$here/changed" --files)" || return 1
+    listing="$(changed_files .build)" || return 1
     while IFS= read -r path; do
       [ -z "$path" ] || set -- "$@" "$path"
     done <<<"$listing"
