@@ -272,6 +272,60 @@ if ! blocked="$(perl -e '
     return { t => $t, lit => $lit };
   }
 
+  sub heredoc_stop {
+    my ($redir) = @_;
+    my $stop = "";
+    for my $p (@{ $redir->{Word}{Parts} || [] }) {
+      my $type = $p->{Type} // "";
+      if ($type eq "Lit") {
+        (my $v = $p->{Value} // "") =~ s/\\(.)/$1/gs;
+        $stop .= $v;
+      } elsif ($type eq "SglQuoted") {
+        $stop .= $p->{Value} // "";
+      } elsif ($type eq "DblQuoted") {
+        $stop .= $_->{Value} // "" for @{ $p->{Parts} || [] };
+      } else {
+        block("parse");
+      }
+    }
+    return $stop;
+  }
+
+  sub bash_heredoc_end {
+    my ($src, $from, $stop, $dash, $join, $token) = @_;
+    my ($i, $n) = ($from, length $src);
+    while ($i < $n) {
+      my ($line, $c) = ("");
+      while ($i < $n && ($c = substr($src, $i, 1)) ne "\n") {
+        if ($c eq "\\" && $join && $i + 1 < $n) {
+          my $d = substr($src, $i + 1, 1);
+          $line .= $c . $d if $d ne "\n";
+          $i += 2;
+        } else {
+          $line .= $c;
+          $i++;
+        }
+      }
+      return $i if $line eq $stop;
+      $line =~ s/\A\t+// if $dash;
+      return $i if $line eq $stop;
+      return -1 if defined $token && substr($line, 0, length $stop) eq $stop && index($line, $token, length $stop) >= 0;
+      $i++;
+    }
+    return -1;
+  }
+
+  sub check_heredoc_end {
+    my ($redir, $src, $ctx) = @_;
+    my $stop = heredoc_stop($redir);
+    my ($at, $from, $to) = ($redir->{OpPos}{Offset}, $redir->{Hdoc}{Pos}{Offset}, $redir->{Hdoc}{End}{Offset});
+    block("parse") unless defined $at && defined $from && defined $to && $from <= $to;
+    return if $from == $to;
+    my $dash = substr($src, $at, 3) eq "<<-";
+    my $end = bash_heredoc_end($src, $from, $stop, $dash, !delimiter_quoted($redir), $ctx->{comsub});
+    block("parse") if $end < $to;
+  }
+
   sub stdin_script {
     my ($stmt, $src) = @_;
     my $script;
@@ -1204,6 +1258,7 @@ if ! blocked="$(perl -e '
           }
         }
       }
+      check_heredoc_end($redir, $src, $ctx);
     }
     my $cmd = $stmt->{Cmd};
     my $type = $cmd->{Type} // "";
@@ -1255,7 +1310,7 @@ if ! blocked="$(perl -e '
     my $type = $node->{Type} // "";
     my %c = %$ctx;
     if ($type eq "CmdSubst" || $type eq "ProcSubst") {
-      %c = ();
+      %c = (comsub => $type eq "CmdSubst" && substr($src, $node->{Left}{Offset} // 0, 2) eq "\${" ? "}" : ")");
       if ($type eq "CmdSubst" && $node->{Backquotes}) {
         my $close = backquote_close($src, $node->{Left}{Offset} // -2);
         block("parse") if $close < 0 || $close != ($node->{Right}{Offset} // -1);

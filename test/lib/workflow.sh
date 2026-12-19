@@ -484,6 +484,10 @@ test_hooks() {
     "echo \"\${x:-'\"'}\"; cargo test" "echo \${ cargo test; }" "echo \${ git commit -m x; }" \
     $'echo $((1<<2))\ncargo test' $'((x=1<<2))\ncargo test' $'echo $[1<<2]\ncargo test' \
     $'cat <<$\'EOF\'\nx\nEOF\ncargo test' $'cat <<EOF\n$(echo \'\nEOF\ncargo test\n#\')\n' \
+    $'cat <<EOF\n$(echo \'\nEOF\ncargo test\n#\')\nEOF' $'cat <<-EOF\n\t$(echo \'\n\tEOF\ncargo test\n#\')\n\tEOF' \
+    $'cat <<EOF\nx\nEO\\\nF\ncargo test\nEOF' $'cat <<EOF\nx\nEO\\\nF\ncargo test\n' $'cat <<EOF\nhello\n' \
+    $'echo $(cat <<EOF\nx\nEOF) ; cargo test ; echo $(cat <<EOF\nEOF\n)\nEOF\n)' \
+    $'echo ${ cat <<EOF\nx\nEOF} ; cargo test ; echo ${ cat <<EOF\nEOF\n}\nEOF\n}' \
     $'bash <<\'EOF\'\ncargo test\nEOF' $'bash <<EOF\ncargo test\nEOF' $'cat <<\'EOF\' | sh\ncargo test\nEOF' \
     $'sh -s <<EOF\ngit commit -m x\nEOF' "bash <<<'cargo test'" "echo 'cargo test' | bash" "sh -ce 'cargo test'" \
     "bash -o pipefail -c 'cargo test'" "env -S\"\$(echo cargo test)\"" "script -q -c \"\$(echo cargo test)\" /dev/null" \
@@ -676,7 +680,11 @@ test_hooks() {
     "rake routes" "bin/rails db:migrate" "bin/rails console" "rake -AT" "rake -Tdb" "bin/rails test:prepare" \
     "bin/rails generate model Test" "ls | xargs bin/rake -T" "sed -n '1,5p' f" "sed 's/-i/x/' f" \
     "sed -e 's/a/-i/' f" "perl -Mstrict -e 'print 1'" "perl -ne 'print if /i/' f" "perl -le 'print 1'" \
-    "perl -Ilib -e 1" "perl script.pl -i" "ruby -e 'puts 1'" "awk -F: '{print \$1}' f" "gawk -v i=1 '{print}' f"; do
+    "perl -Ilib -e 1" "perl script.pl -i" "ruby -e 'puts 1'" "awk -F: '{print \$1}' f" "gawk -v i=1 '{print}' f" \
+    $'cat <<EOF\nhello $HOME\nEOF' $'cat <<-EOF\n\thello\n\tEOF' $'cat <<EOF\n$(\n  echo hi\n)\nEOF' $'cat <<EOF\nEOF' \
+    $'cat <<EOF\nEOF is near (really)\nEOF' $'cat <<EOF\na\\\\\nEOF' $'cat <<EOF\nfoo\\\nbar\nEOF\nls' \
+    $'x=$(cat <<EOF\nhi\nEOF\n)' $'x=$(cat <<EOF\nEOF is near {really}\nEOF\n)' $'cat <<A <<B\na\nA\nb\nB' \
+    $'cat <<EOF\n$(cat <<IN\ninner\nIN\n)\nEOF'; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done

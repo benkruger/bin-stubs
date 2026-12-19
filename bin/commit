@@ -325,9 +325,10 @@ EOF
 }
 
 reviewed_before() {
-  git cat-file -e "HEAD:$1" 2>/dev/null &&
-    git show "HEAD:$1" | grep -vE '^[[:space:]]*$' | tail -n 1 |
-    grep -qE '^<!-- audited: [0-9a-f]{12} -->$'
+  local last
+  git cat-file -e "HEAD:$1" 2>/dev/null || return 1
+  last="$(git show "HEAD:$1" | grep -vE '^[[:space:]]*$' | tail -n 1)" || return 1
+  grep -qE '^<!-- audited: [0-9a-f]{12} -->$' <<<"$last"
 }
 
 changes_since_review() {

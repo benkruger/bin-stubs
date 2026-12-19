@@ -659,7 +659,7 @@ test_shellcheck_cache() {
   : >"$calls"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   [ ! -s "$calls" ] || die "the guards reran shellcheck on scripts that passed it unchanged"
-  printf 'true\n' >>"$repo/tests/run"
+  printf 'true\n' >>"$repo/.claude/hooks/session-start"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   [ -s "$calls" ] || die "the guards skipped shellcheck after a script changed"
   mkdir -p "$repo/sub" "$WORK/xdg" "$WORK/home"
