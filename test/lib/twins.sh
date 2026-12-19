@@ -214,6 +214,26 @@ test_shell_shared_folder() {
   [ ! -e "$(head -n 1 "$record")" ] || die "shell bin/test left the twins' shared folder behind"
 }
 
+test_shell_free_slot() {
+  say "shell bin/test starts the next twin as soon as any running one ends"
+  local lang=shell repo app stub="$WORK/two-cpus" started="$WORK/last-started" real name
+  fresh_app
+  real="$(command -v getconf)"
+  mkdir -p "$stub"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "if [ \"\${1:-}\" = _NPROCESSORS_ONLN ]; then" \
+    '  echo 2' '  exit 0' 'fi' "exec \"$real\" \"\$@\"" >"$stub/getconf"
+  chmod +x "$stub/getconf"
+  for name in aa zz; do
+    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
+    chmod +x "$app/$name"
+  done
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "for _ in \$(seq 1 100); do" \
+    "  [ ! -e \"$started\" ] || exit 0" '  sleep 0.1' 'done' 'exit 1' >"$app/test/aa_test.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"$started\"" >"$app/test/zz_test.sh"
+  chmod +x "$app/test/aa_test.sh" "$app/test/zz_test.sh"
+  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+}
+
 test_shell_format() { lang_format shell; }
 test_python_dependencies() { lang_dependencies python; }
 test_rust_dependencies() { lang_dependencies rust; }

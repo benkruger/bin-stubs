@@ -72,23 +72,26 @@ for arg in "$@"; do
 done
 
 run_twins() {
-  local dir jobs i rc fail=0 pids=()
+  local dir jobs i rc fail=0
   dir="$(mktemp -d "${TMPDIR:-/tmp}/bin-shell-test.XXXXXX")"
   mkdir "$dir/shared"
   jobs="$(getconf _NPROCESSORS_ONLN)"
+  mkfifo "$dir/slots"
+  exec 3<>"$dir/slots"
+  for ((i = 0; i < jobs; i++)); do
+    printf . >&3
+  done
   for i in "${!twins[@]}"; do
-    if [ "${#pids[@]}" -ge "$jobs" ]; then
-      wait "${pids[0]}" || true
-      pids=("${pids[@]:1}")
-    fi
+    read -r -n 1 -u 3 _
     (
+      trap 'printf . >&3' EXIT
       rc=0
-      BIN_TEST_SHARED="$dir/shared" "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null || rc=$?
+      BIN_TEST_SHARED="$dir/shared" "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null 3>&- || rc=$?
       printf '%s\n' "$rc" >"$dir/$i.rc"
     ) &
-    pids+=("$!")
   done
   wait
+  exec 3>&-
   for i in "${!twins[@]}"; do
     rc=1
     [ ! -f "$dir/$i.rc" ] || read -r rc <"$dir/$i.rc"
