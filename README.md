@@ -144,22 +144,6 @@ Merge into an existing `CLAUDE.md`, `.claude/settings.json` or
 whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 400 lines or 12,000 characters. Then run `bin/dependencies` and `bin/ci`.
 
-## The loop
-
-1. `bin/start <branch>`, then `cd .worktrees/<branch>`. Make every edit and run
-   every script there.
-2. Edit, then run `bin/ci --changed`. It checks formatting, lints, builds and
-   tests the files changed since the last commit and holds each changed source
-   to 100% coverage. To
-   run one test file: `bin/test <file>`.
-3. Write the commit message to a file from `mktemp /tmp/flow-commit-msg.XXXXXX`
-   and run `bin/commit <branch> <msgfile>` (`--no-push` keeps it local). It
-   prints one JSON line: `{"status":"ok","sha":"…"}`, or
-   `{"status":"error","step":"…","detail":"…"}` naming why it refused.
-4. `bin/complete <branch> <msgfile>`, from the worktree, squashes the branch
-   onto `main`, pushes it and deletes the worktree. Then `cd` back to the repo
-   root.
-
 ## Scripts
 
 - `bin/ci` runs the four steps for every app and prints PASS, FAIL or SKIP
