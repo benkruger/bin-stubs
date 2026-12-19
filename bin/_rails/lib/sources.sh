@@ -120,7 +120,7 @@ minitest_file() {
 
 is_stray_test() {
   case "$1" in
-    test/* | vendor/* | tmp/* | log/* | coverage/* | .flow-states/*) return 1 ;;
+    test/* | vendor/* | tmp/* | log/* | coverage/*) return 1 ;;
     *_test.rb) ! is_source "$1" && ! in_nested_app "$1" && [ -f "$1" ] && minitest_file "$1" ;;
     *) return 1 ;;
   esac

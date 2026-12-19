@@ -30,9 +30,6 @@ changed_files() {
   listing="$(changed_listing)" || return 1
   while IFS= read -r path; do
     [ -n "$path" ] && [ -f "$path" ] || continue
-    case "$path" in
-      .flow-states/* | */.flow-states/*) continue ;;
-    esac
     skip_hit=0
     for skip in "$@"; do
       [ "$skip" != "--" ] || continue
@@ -59,7 +56,7 @@ deleted_paths() {
   while IFS= read -r path; do
     [ -n "$path" ] && [ ! -e "$path" ] && [ ! -L "$path" ] || continue
     case "$path" in
-      .flow-states/* | */.flow-states/* | .ci-timeout | */.ci-timeout) continue ;;
+      .ci-timeout | */.ci-timeout) continue ;;
     esac
     top="${path%%/*}"
     if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$PWD/$top"; then

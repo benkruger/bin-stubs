@@ -88,7 +88,7 @@ committed_app() {
 }
 
 section_sentinels() {
-  local repo app sent hash step mode
+  local repo app saved tests step mode
   fresh_app
   case "$lang" in
     ios | shell) ;;
@@ -124,23 +124,23 @@ section_sentinels() {
   grep -q "bin/ci: \[4/4\] test" "${LAST_LOG}" || die "$lang did not print the test step"
   grep -q "sentinel written" "${LAST_LOG}" || die "$lang first run did not write a sentinel"
   green_tally "$app" "$lang"
-  sent="$(sentinel_file "$app")"
-  [ -f "$sent" ] || die "$lang sentinel missing"
-  hash="$(cat "$sent")"
+  saved="$(passes_of "$repo")"
+  assert_eq "$(sed -E 's/-[0-9a-f]{64}$//' <<<"$saved" | sort -u | tr '\n' ' ')" "./build ./format ./lint ./test " \
+    "the passes $lang saved, each named by its step and hash"
   expect_ok leaf "$app" "$lang" ci
   grep -q "sentinel written" "${LAST_LOG}" && die "$lang second run rewrote the sentinel"
-  assert_eq "$(cat "$sent")" "$hash" "$lang skip changed the hash"
+  assert_eq "$(passes_of "$repo")" "$saved" "$lang skip changed the hash"
   echo "sibling" >"$repo/NOTES.txt"
   expect_ok leaf "$app" "$lang" ci
   grep -q "sentinel written" "${LAST_LOG}" && die "$lang sibling edit rewrote the sentinel"
-  assert_eq "$(cat "$sent")" "$hash" "$lang sibling edit changed the hash"
+  assert_eq "$(passes_of "$repo")" "$saved" "$lang sibling edit changed the hash"
   printf '\n' >>"$repo/bin/_$lang/build"
   expect_ok leaf "$app" "$lang" ci
   grep -q "sentinel written" "${LAST_LOG}" || die "$lang kept its saved pass after its own script changed"
-  hash="$(cat "$sent")"
+  tests="$(passes_of "$repo" | grep -F ./test-)"
   red_file "$app" "$lang"
   expect_fail leaf "$app" "$lang" ci
-  assert_eq "$(cat "$sent")" "$hash" "$lang red run replaced the certificate"
+  assert_eq "$(passes_of "$repo" | grep -F ./test-)" "$tests" "$lang saved a pass for the step that failed"
   expect_fail leaf "$app" "$lang" ci
   for step in "1/4] format" "2/4] lint" "3/4] build"; do
     grep -qF "[$step ✓ (unchanged since it passed)" "${LAST_LOG}" || die "$lang reran [$step on the tree it passed"
@@ -174,13 +174,12 @@ section_sentinels() {
   grep -q "sentinel written" "${LAST_LOG}" || die "$lang saved a pass for a file its own run changed"
   cat "$WORK/test.keep" >"$repo/bin/_$lang/test"
   chmod -x "$app/$mode"
-  compgen -G "${sent%/*}/ci-*-sentinel" >/dev/null || die "$lang wrote no step sentinels"
+  [ -n "$(passes_of "$repo")" ] || die "$lang kept no saved pass"
   expect_ok leaf "$app" "$lang" ci --clean
-  [ ! -f "$sent" ] || die "$lang --clean left the sentinel"
-  ! compgen -G "${sent%/*}/ci-*-sentinel" >/dev/null || die "$lang --clean left a step's sentinel"
+  [ -z "$(passes_of "$repo")" ] || die "$lang --clean left a saved pass"
   git -C "$repo" symbolic-ref HEAD refs/heads/unborn
   expect_ok leaf "$app" "$lang" ci --clean
-  grep -qx "bin/ci: cleaned sentinel for unborn" "${LAST_LOG}" || die "$lang ci did not run on a branch with no commits"
+  grep -qx "bin/ci: cleaned every saved pass" "${LAST_LOG}" || die "$lang ci did not run on a branch with no commits"
   git -C "$repo" symbolic-ref HEAD refs/heads/main
 }
 

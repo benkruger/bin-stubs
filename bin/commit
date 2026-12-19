@@ -561,6 +561,13 @@ read_files() {
   done <<<"$1"
 }
 
+kept_log() {
+  local kept
+  kept="$(mktemp -d "${TMPDIR:-/tmp}/bin-commit-review.XXXXXX")"
+  cp -R "$1/." "$kept/"
+  printf '%s\n' "$kept"
+}
+
 review_rules() {
   local files=() list findings rechecked f i=0 round=0 log stopped over
   if ! list="$(rule_edits)"; then
@@ -588,7 +595,7 @@ review_rules() {
       return 1
     fi
   done
-  log="$PWD/.flow-states/$branch/commit-review/$(date +%Y%m%dT%H%M%S)"
+  log="$WORK/review-log"
   mkdir -p "$log"
   : >"$WORK/under-review"
   : >"$WORK/findings"
@@ -600,7 +607,7 @@ review_rules() {
   audit_prompt "${files[@]}" >"$WORK/audit-prompt"
   if ! findings="$(review_session "$WORK/audit-prompt")"; then
     keep_session "$log/round-0-review-error.txt"
-    printf 'rule audit: the auditor session never submitted a verdict\nreview log: %s' "$log" >"$WORK/review"
+    printf 'rule audit: the auditor session never submitted a verdict\nreview log: %s' "$(kept_log "$log")" >"$WORK/review"
     return 1
   fi
   printf '%s\n' "$findings" >"$log/round-0-findings.json"
@@ -640,7 +647,7 @@ review_rules() {
   if [ "$(jq length <<<"$findings")" -gt 0 ]; then
     {
       render_findings "$findings"
-      printf '\nstopped: %s\nreview log: %s' "$stopped" "$log"
+      printf '\nstopped: %s\nreview log: %s' "$stopped" "$(kept_log "$log")"
     } >"$WORK/review"
     return 1
   fi

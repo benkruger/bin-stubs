@@ -151,7 +151,7 @@ untracked_kept() {
   while IFS= read -r -d '' path; do
     [ -f "$path" ] || [ -L "$path" ] || continue
     case "$path" in
-      .flow-states/* | .venv/* | node_modules/* | target/* | .build/*) continue ;;
+      .venv/* | node_modules/* | target/* | .build/*) continue ;;
     esac
     skip=0
     for name in "$@"; do
@@ -637,6 +637,9 @@ outside_inputs() {
 }
 
 tree_fingerprint() {
+  local prefix
+  prefix="$(git rev-parse --show-prefix)" || return
+  printf 'app %s\n' "$prefix"
   if [ "${ROOT_APP:-0}" = 1 ]; then
     root_app_fingerprint || return
   else

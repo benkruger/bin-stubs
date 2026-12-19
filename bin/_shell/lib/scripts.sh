@@ -44,7 +44,7 @@ shell_scripts() {
     [ -n "$path" ] && [ -f "$path" ] && [ ! -L "$path" ] || continue
     ! in_nested_app "$path" || continue
     case "$path" in
-      .flow-states/* | */.flow-states/* | node_modules/* | */node_modules/*) continue ;;
+      node_modules/* | */node_modules/*) continue ;;
       *.sh | *.bash)
         printf '%s\n' "$path"
         continue

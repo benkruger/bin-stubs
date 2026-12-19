@@ -87,18 +87,20 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `bin/ci` runs an app's four steps (format check, lint, build and test) at
   once. It runs up to `--jobs N` apps at once, by default half the CPUs,
   capped at 4.
-- **Sentinels.** Each step that passes writes a sentinel,
-  `.flow-states/<branch>/ci-<step>-sentinel` in the app's folder. It holds a
-  hash of everything the step reads:
+- **Sentinels.** Each step that passes writes a sentinel: an empty file in
+  the repo's `.git/ci-passes/`, named for the step and a hash of everything
+  the step reads:
   - the app's files, its configs and its tool versions;
   - the files outside the app that its tools say it reads, such as path
     dependencies, lockfiles and `tsc`'s file list.
 
-  A later run whose hash matches skips the step and reports SKIP. `--force`
-  reruns it, and `--clean` deletes the sentinels. When a tool cannot say what
-  it reads, the hash never matches, so `bin/ci` never skips on a guess.
-- `bin/start` copies main's sentinels into a new worktree, and links or
-  clones its installed packages, so a fresh branch starts warm.
+  A later run with the same hash skips the step and reports SKIP, on any
+  branch and in any worktree, because they all share that one store.
+  `--force` reruns it, and `--clean` deletes every sentinel; one no run has
+  used for 30 days is deleted too. When a tool cannot say what it reads, the
+  hash never matches, so `bin/ci` never skips on a guess.
+- `bin/start` links or clones main's installed packages into a new worktree,
+  which skips on main's sentinels, so a fresh branch starts warm.
 - `bin/ci --changed` works only on the files changed since the last commit.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast.
@@ -118,8 +120,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 ### Staying on the path
 
 - `.claude/hooks/require-bin` blocks direct toolchain and package-manager
-  calls and the git commands that rewrite history. `.claude/settings.json`
-  denies them too, and denies editing the gate.
+  calls, the git commands that rewrite history, and any command that names a
+  path in `.git/ci-passes/`. `.claude/settings.json` denies those git
+  commands too, and denies editing the gate and the sentinels.
 - `bin/commit` is the only way to commit. It reviews edited rules, runs
   `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
   refuses any other commit; `bin/start` and `bin/commit` switch it on.
@@ -175,8 +178,8 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
   apps by name. `--all`, with no path, runs every app on all of its files.
 - Options the app's own tools take pass through: `bin/test -k name`,
   `bin/test -p core`.
-- `bin/ci --force` reruns a step whose sentinel matches; `--clean` deletes the
-  sentinels; `--jobs N` caps how many apps run at once.
+- `bin/ci --force` reruns a step that has a sentinel; `--clean` deletes every
+  sentinel; `--jobs N` caps how many apps run at once.
 
 ## Reading a failure
 

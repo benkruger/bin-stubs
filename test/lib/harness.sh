@@ -103,8 +103,10 @@ stub_npm_install() {
   cp "$1/package-lock.json" "$1/node_modules/.package-lock.json"
 }
 
-sentinel_file() {
-  printf '%s\n' "$1/.flow-states/main/ci-sentinel"
+passes_of() {
+  local store
+  store="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/ci-passes"
+  [ ! -d "$store" ] || (cd "$store" && find . -type f | LC_ALL=C sort)
 }
 
 litter() { printf '%s\n' "$1" >>"$WORK/litter"; }
@@ -135,7 +137,6 @@ new_repo() {
   git -C "$d" init -q -b main
   printf '[user]\n\temail = bin-stubs@example.com\n\tname = bin-stubs\n' >>"$d/.git/config"
   cat >"$d/.gitignore" <<'EOF'
-.flow-states/
 node_modules/
 .venv/
 vendor/

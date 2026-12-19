@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 test_start() {
-  say "bin/start opens a worktree with main's saved passes"
+  say "bin/start opens a worktree that skips what main passed, with nothing copied"
   local repo wt sum fetched
   repo="$(new_repo)"
   keep "$repo"
@@ -16,8 +16,6 @@ test_start() {
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "app"
   expect_ok "$repo/bin/ci"
-  mkdir -p "$repo/.flow-states/main/commit-review"
-  : >"$repo/.flow-states/main/commit-review/round-1-findings.json"
 
   run_log "$repo/bin/start"
   assert_rc 2 "bin/start with no branch"
@@ -62,6 +60,8 @@ test_start() {
   expect_ok "$repo/bin/start" feature
   tail -n 1 "${LAST_LOG}" | grep -qxF "bin/start: next, run 'cd .worktrees/feature' on its own and make every edit and run every script there" ||
     die "bin/start did not end by naming the cd into its worktree"
+  grep -qxF "bin/start: feature at .worktrees/feature from main $(git -C "$repo" rev-parse main | cut -c 1-12), with 1 .venv link(s), 1 node_modules clone(s) and 1 Swift package clone(s)" \
+    "${LAST_LOG}" || die "bin/start did not say what it set its worktree up with"
   wt="$repo/.worktrees/feature"
   [ -L "$wt/python/.venv" ] || die "bin/start did not link python's .venv"
   assert_eq "$(cd "$wt/python/.venv" && pwd -P)" "$(cd "$repo/python/.venv" && pwd -P)" "the linked .venv"
@@ -75,8 +75,6 @@ test_start() {
   [ -z "$(git -C "$wt" status --porcelain)" ] || die "the worktree's packages show up in git"
   assert_eq "$(git -C "$wt" branch --show-current)" "feature" "the worktree's branch"
   assert_eq "$(git -C "$wt" rev-parse HEAD)" "$(git -C "$repo" rev-parse main)" "the worktree's base"
-  assert_eq "$(cat "$wt/python/.flow-states/feature/ci-sentinel")" "$(cat "$repo/python/.flow-states/main/ci-sentinel")" "the copied pass"
-  [ ! -e "$wt/.flow-states/feature/commit-review" ] || die "bin/start copied main's commit review logs"
   expect_ok "$wt/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "SKIP" "the worktree's first python run"
@@ -158,17 +156,8 @@ test_merge() {
   grep -q "main has moved on since feature started" "${LAST_LOG}" || die "a stale branch was not refused"
   git -C "$wt" merge -q --no-edit main
 
-  mkdir -p "$wt/.flow-states/feature/commit-review" "$wt/app/.flow-states/feature" "$repo/.flow-states/main/commit-review"
-  printf 'suite pass\n' >"$wt/.flow-states/feature/root-suite-sentinel"
-  printf 'app pass\n' >"$wt/app/.flow-states/feature/ci-sentinel"
-  : >"$wt/.flow-states/feature/commit-review/branch-round.json"
-  : >"$repo/.flow-states/main/commit-review/main-round.json"
   base="$(git -C "$repo" rev-parse HEAD)"
   expect_ok "$repo/bin/merge" feature "$(minted 'Land the feature')"
-  assert_eq "$(cat "$repo/.flow-states/main/root-suite-sentinel")" "suite pass" "the branch's suite pass on main"
-  assert_eq "$(cat "$repo/app/.flow-states/main/ci-sentinel")" "app pass" "the branch's app pass on main"
-  [ -e "$repo/.flow-states/main/commit-review/main-round.json" ] || die "bin/merge dropped main's commit review logs"
-  [ ! -e "$repo/.flow-states/main/commit-review/branch-round.json" ] || die "bin/merge copied the branch's commit review logs"
   assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land the feature" "the squash's message"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
   assert_eq "$(git -C "$repo" rev-parse 'HEAD^{tree}')" "$(git -C "$repo" rev-parse 'feature^{tree}')" "the squash's tree"
@@ -182,17 +171,11 @@ test_merge() {
   git -C "$wt" add -A
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "red"
   base="$(git -C "$repo" rev-parse HEAD)"
-  printf 'red pass\n' >"$wt/.flow-states/feature/root-suite-sentinel"
-  printf 'red app pass\n' >"$wt/app/.flow-states/feature/ci-sentinel"
-  rm -rf "$repo/app/.flow-states/main"
   run_log "$repo/bin/merge" feature "$(minted 'Land a red feature')"
   assert_rc 1 "a red squash"
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a red squash did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a red squash committed"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "a red squash left the root dirty"
-  assert_eq "$(cat "$repo/.flow-states/main/root-suite-sentinel")" "suite pass" "main's suite pass after a red squash"
-  [ ! -e "$repo/app/.flow-states/main/ci-sentinel" ] || die "a red squash left the branch's app pass on main"
-  [ -e "$repo/.flow-states/main/commit-review/main-round.json" ] || die "a red squash dropped main's commit review logs"
 
   git -C "$wt" rm -q checks/red
   printf '\nPushed later.\n' >>"$wt/notes.md"
@@ -205,7 +188,6 @@ test_merge() {
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a refused push did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a refused push left its squash on main"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "a refused push left the root dirty"
-  assert_eq "$(cat "$repo/.flow-states/main/root-suite-sentinel")" "suite pass" "main's suite pass after a refused push"
   rm "$origin/hooks/pre-receive"
 
   mkdir -p "$repo/checks"
@@ -226,7 +208,6 @@ test_merge() {
     die "an interrupted bin/merge did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "an interrupted merge's main"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "an interrupted merge left the squash staged"
-  assert_eq "$(cat "$repo/.flow-states/main/root-suite-sentinel")" "suite pass" "main's suite pass after an interrupted merge"
   rm "$repo/checks/hang"
 
   git -C "$repo" switch -q -c rootwork
@@ -244,10 +225,7 @@ test_merge() {
   assert_rc 1 "a root on another branch"
   grep -q "the repo root is not on main" "${LAST_LOG}" || die "a root on another branch was not refused"
   git -C "$repo" switch -q rootwork
-  mkdir -p "$repo/.flow-states/rootwork"
-  printf 'root pass\n' >"$repo/.flow-states/rootwork/root-suite-sentinel"
   expect_ok "$repo/bin/merge" rootwork "$(minted 'Land root work')"
-  assert_eq "$(cat "$repo/.flow-states/main/root-suite-sentinel")" "root pass" "the root branch's pass on main"
   assert_eq "$(git -C "$repo" branch --show-current)" main "the root after landing its own branch"
   assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land root work" "the squash from the root's branch"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main from the root's branch"
@@ -623,6 +601,20 @@ test_hooks() {
   for cmd in "bin/ci --changed" "bin/ci --jobs 2" "bin/test --force" "bin/_dispatch test --force" \
     "echo bin/ci --force" "grep -n -e --force bin/ci" "bin/_root-tests" "bin/_root-tests checks/glob-latest" \
     "echo bin/ci --clean" "grep -n -e --clean bin/ci" "bin/format --check"; do
+    hook_on "$cmd"
+    assert_rc 0 "require-bin should allow: $cmd"
+  done
+  for cmd in "rm -rf .git/ci-passes" "touch .git/ci-passes/test-abc" "cd .git/ci-passes" "ls /repo/.git/ci-passes/" \
+    "find .git/ci-passes -type f -delete" "rm -f \"\$(git rev-parse --git-common-dir)/ci-passes/test-abc\"" \
+    "bash -c 'rm -rf .git/ci-passes'" "cp x ../../.git/ci-passes/lint-abc" "echo x >\"\$store/ci-passes/test-abc\"" \
+    "cd app && touch ../.git/ci-passes/build-abc" "mv .git/ci-passes /tmp/gone" "cat <\"\$store/ci-passes/test-abc\"" \
+    "echo \$(rm -rf .git/ci-passes)" "sudo rm -rf .git/ci-passes" "find . -path '*/ci-passes/*' -delete"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: .git/ci-passes holds the passes bin/ci saved" "${LAST_LOG}" || die "no saved-pass block message for: $cmd"
+  done
+  for cmd in "grep -rn ci-passes bin" "bin/test test/bin/lib/passes_test.sh" "git log -- bin/lib/passes.sh" "ls .git" \
+    "echo ci-passes"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done

@@ -77,7 +77,7 @@ done
 
 run=("$root/node_modules/.bin/vitest" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
   --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
-  --exclude '**/.flow-states/**' --coverage --coverage.provider=v8
+  --coverage --coverage.provider=v8
   --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir"
   --reporter=default --reporter=json "--outputFile.json=$covdir/results.json")
 root_app=0
@@ -174,7 +174,7 @@ else
   while IFS= read -r path; do
     [ -z "$path" ] && continue
     case "$path" in
-      node_modules/* | .venv/* | .flow-states/* | */node_modules/* | */.venv/* | */.flow-states/*)
+      node_modules/* | .venv/* | */node_modules/* | */.venv/*)
         continue
         ;;
     esac

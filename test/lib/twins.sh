@@ -72,16 +72,15 @@ test_shell_scripts() {
   local repo got
   repo="$(new_repo)"
   keep "$repo"
-  mkdir -p "$repo/node_modules" "$repo/.flow-states" "$repo/lib"
+  mkdir -p "$repo/node_modules" "$repo/lib"
   printf 'echo a\n' >"$repo/a.sh"
   printf 'echo b\n' >"$repo/lib/b.bash"
   printf '%s\n' '#!/usr/bin/env bash' 'echo c' >"$repo/c"
   printf '%s\n' '#!/bin/sh' 'echo d' >"$repo/d"
   printf '%s\n' '#!/usr/bin/env python3' 'print(1)' >"$repo/e"
   printf 'echo f\n' >"$repo/node_modules/f.sh"
-  printf 'echo g\n' >"$repo/.flow-states/g.sh"
   ln -s a.sh "$repo/link.sh"
-  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e node_modules/f.sh .flow-states/g.sh link.sh |
+  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e node_modules/f.sh link.sh |
     bash -c '. "$1"; shell_scripts' _ "$BIN_STUBS/bin/_shell/lib/scripts.sh")"
   assert_eq "$(printf '%s\n' "$got" | tr '\n' ' ')" "a.sh lib/b.bash c d " "the shell scripts of an app"
 }

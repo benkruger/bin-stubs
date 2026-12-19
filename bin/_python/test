@@ -168,7 +168,7 @@ else
   while IFS= read -r path; do
     [ -z "$path" ] && continue
     case "$path" in
-      node_modules/* | .venv/* | .flow-states/* | */node_modules/* | */.venv/* | */.flow-states/*)
+      node_modules/* | .venv/* | */node_modules/* | */.venv/*)
         continue
         ;;
     esac

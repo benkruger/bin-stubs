@@ -49,6 +49,8 @@ EOF
       mv "$WORK/run.keep" "$app/test/run"
       ;;
     typescript)
+      expect_ok leaf "$app" "$lang" build
+      assert_eq "$(find "$app" -mindepth 1 -maxdepth 1 -type d -empty)" "" "the empty folders $lang build left in the app"
       cp "$app/tsconfig.json" "$app/tsconfig.app.json"
       cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
       printf '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }\n' >"$app/tsconfig.json"

@@ -50,45 +50,8 @@ if git diff --quiet main "$branch"; then
   refuse "$branch has nothing to merge into main"
 fi
 
-main_states() {
-  find . \( -path ./.worktrees -o -name node_modules -o -name .venv -o -name target -o -name .build \) -prune -o \
-    -type d -path '*/.flow-states/main' -print0
-}
-
-aside="$(mktemp -d "${TMPDIR:-/tmp}/bin-merge.XXXXXX")"
-trap 'rm -rf "$aside"' EXIT
 interrupted=0
 trap 'interrupted=1' INT TERM HUP
-while IFS= read -r -d '' states; do
-  mkdir -p "$aside/$states"
-  for pass in "$states"/*; do
-    [ -e "$pass" ] && [ "${pass##*/}" != commit-review ] || continue
-    cp -R "$pass" "$aside/$states/"
-  done
-done < <(main_states)
-
-restore_passes() {
-  local states pass
-  while IFS= read -r -d '' states; do
-    for pass in "$states"/*; do
-      [ -e "$pass" ] && [ "${pass##*/}" != commit-review ] || continue
-      rm -rf "$pass"
-    done
-    [ ! -d "$aside/$states" ] || cp -R "$aside/$states/." "$states/"
-  done < <(main_states)
-}
-
-src=".worktrees/$branch"
-[ -d "$src" ] || src=.
-while IFS= read -r -d '' states; do
-  dest="${states#"$src"/}"
-  dest="${dest%/"$branch"}/main"
-  mkdir -p "$dest"
-  for pass in "$states"/*; do
-    [ -e "$pass" ] && [ "${pass##*/}" != commit-review ] || continue
-    cp -R "$pass" "$dest/"
-  done
-done < <(find "$src" \( -path "$src/.worktrees" -o -name node_modules -o -name .venv -o -name target -o -name .build \) -prune -o -type d -path "*/.flow-states/$branch" -print0)
 
 before="$(git rev-parse HEAD)"
 if [ "$interrupted" -eq 0 ] && git merge -q --squash "$branch" >/dev/null && [ "$interrupted" -eq 0 ] &&
@@ -96,7 +59,6 @@ if [ "$interrupted" -eq 0 ] && git merge -q --squash "$branch" >/dev/null && [ "
   exit 0
 fi
 git reset -q --hard "$before"
-restore_passes
 if [ "$interrupted" -eq 1 ]; then
   echo "bin/merge: interrupted; $branch did not land and main is back where it was" >&2
   exit 130

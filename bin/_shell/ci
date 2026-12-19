@@ -33,16 +33,11 @@ if [ "$changed" -eq 1 ] && [ "$files_only" -eq 1 ]; then
 fi
 
 branch="$(git symbolic-ref -q --short HEAD || git rev-parse --abbrev-ref HEAD)"
-case "$branch" in
-  "" | "." | "..")
-    echo "bin/ci: refusing to build a sentinel path for unsafe branch: '$branch'" >&2
-    exit 2
-    ;;
-esac
-sentinel="$root/.flow-states/$branch/ci-sentinel"
+# shellcheck source=../lib/passes.sh
+. "$here/../lib/passes.sh"
 if [ "$clean" -eq 1 ]; then
-  rm -f "$sentinel" "$root/.flow-states/$branch"/ci-*-sentinel
-  echo "bin/ci: cleaned sentinel for $branch"
+  passes_clean
+  echo "bin/ci: cleaned every saved pass"
   exit 0
 fi
 
@@ -88,7 +83,7 @@ if [ "$changed" -eq 1 ]; then
   trap 'rm -f "$log" "$log".*' EXIT
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
-  steps_init "$root/.flow-states/$branch" 1 "" "$log" "$branch" '' --no-record
+  steps_init 1 "" "$log" "$branch" '' --no-record
   if [ "${#files[@]}" -gt 0 ]; then
     start_step format "$here/format" --check "${files[@]}"
     start_step lint "$here/lint" "${files[@]}"
@@ -114,7 +109,7 @@ fi
 # shellcheck source=../lib/tree-sentinel.sh
 . "$here/../lib/tree-sentinel.sh"
 pre_hash="$(tree_hash)"
-if [ "$force" -eq 0 ] && [ -f "$sentinel" ] && [ "$(cat "$sentinel")" = "$pre_hash" ]; then
+if [ "$force" -eq 0 ] && passes_held "$pre_hash" format lint build test; then
   exit 0
 fi
 
@@ -125,8 +120,7 @@ trap 'rm -f "$log" "$log".*' EXIT
 
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
-steps_init "$root/.flow-states/$branch" "$force" "$pre_hash" "$log" "$branch" \
-  ''
+steps_init "$force" "$pre_hash" "$log" "$branch" ''
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
 start_step build "$here/build"
@@ -134,6 +128,4 @@ start_step test "$here/test"
 finish_steps || exit 1
 
 tally="$(awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$log")"
-mkdir -p "$(dirname "$sentinel")"
-printf '%s\n' "$pre_hash" >"$sentinel"
 echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."

@@ -19,7 +19,7 @@ app_file() {
   [ -f "$path" ] || return 1
   [ -n "$links" ] || [ ! -L "$path" ] || return 1
   case "$path" in
-    .build/* | */.build/* | .flow-states/* | */.flow-states/*) return 1 ;;
+    .build/* | */.build/*) return 1 ;;
   esac
   top="${path%%/*}"
   ! { [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$PWD/$top"; }

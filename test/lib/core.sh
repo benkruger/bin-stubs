@@ -7,6 +7,8 @@ settings_findings() {
   gate="$(jq -c '[.[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' <<<"$paths")"
   jq -e --argjson gate "$gate" '$gate - .permissions.deny == []' "$root/starter/.claude/settings.json" >/dev/null ||
     echo "the starter's settings do not deny editing the gate"
+  jq -e '.permissions.deny | index("Edit(/.git/ci-passes/**)")' "$root/starter/.claude/settings.json" >/dev/null ||
+    echo "the starter's settings do not deny editing the saved passes"
   jq -e --argjson gate "$gate" --slurpfile mine "$root/.claude/settings.json" \
     '(.permissions.deny -= $gate) == $mine[0]' "$root/starter/.claude/settings.json" >/dev/null ||
     echo "this repo's settings are not the starter's less the gate-edit denies"
@@ -37,6 +39,10 @@ test_settings() {
   cp "$BIN_STUBS/.claude/settings.json" "$plant/.claude/settings.json"
   assert_eq "$(settings_findings "$plant")" "the starter's settings do not deny editing the gate" \
     "starter settings that leave a worktree's gate editable"
+  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$BIN_STUBS/starter/.claude/settings.json" >"$plant/starter/.claude/settings.json"
+  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$BIN_STUBS/.claude/settings.json" >"$plant/.claude/settings.json"
+  assert_eq "$(settings_findings "$plant")" "the starter's settings do not deny editing the saved passes" \
+    "settings that leave the saved passes editable"
   found="$(link_findings "$BIN_STUBS")"
   [ -z "$found" ] || die "$found"
   mkdir -p "$plant/.claude/hooks" "$plant/.claude/rules" "$plant/.claude/skills"

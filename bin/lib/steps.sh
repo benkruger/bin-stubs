@@ -20,14 +20,13 @@ steps_init() {
   STEP_NAMES=()
   STEP_PIDS=()
   STEP_LOGS=()
-  STEPS_DIR="$1"
-  STEPS_FORCE="$2"
-  STEPS_HASH="$3"
-  STEPS_LOG="$4"
-  STEPS_BRANCH="$5"
-  STEPS_WARNINGS="$6"
+  STEPS_FORCE="$1"
+  STEPS_HASH="$2"
+  STEPS_LOG="$3"
+  STEPS_BRANCH="$4"
+  STEPS_WARNINGS="$5"
   STEPS_NO_RECORD=0
-  [ "${7:-}" != "--no-record" ] || STEPS_NO_RECORD=1
+  [ "${6:-}" != "--no-record" ] || STEPS_NO_RECORD=1
   trap steps_stop INT TERM HUP
 }
 
@@ -35,8 +34,7 @@ start_step() {
   local name="$1" step_log
   shift
   STEP_NAMES+=("$name")
-  if [ "$STEPS_NO_RECORD" -eq 0 ] && [ "$STEPS_FORCE" -eq 0 ] && [ -f "$STEPS_DIR/ci-$name-sentinel" ] &&
-    [ "$(cat "$STEPS_DIR/ci-$name-sentinel")" = "$STEPS_HASH" ]; then
+  if [ "$STEPS_NO_RECORD" -eq 0 ] && [ "$STEPS_FORCE" -eq 0 ] && passes_held "$STEPS_HASH" "$name"; then
     STEP_PIDS+=("")
     STEP_LOGS+=("")
     return 0
@@ -84,10 +82,7 @@ finish_steps() {
     rm -f "${STEP_LOGS[$i]}"
     mark="✓"
     if [ "$rc" -eq 0 ]; then
-      if [ "$STEPS_NO_RECORD" -eq 0 ]; then
-        mkdir -p "$STEPS_DIR"
-        printf '%s\n' "$STEPS_HASH" >"$STEPS_DIR/ci-$name-sentinel"
-      fi
+      [ "$STEPS_NO_RECORD" -ne 0 ] || pass_save "$name" "$STEPS_HASH"
     else
       mark="✗"
       failed+=("$name")

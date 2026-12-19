@@ -1254,6 +1254,7 @@ if ! blocked="$(perl -e '
         my $op = defined $at ? substr($src, $at, 2) : ">";
         my $target = $redir->{Word} ? word_info($redir->{Word}) : { t => "", lit => 1 };
         block("git-write") if $op =~ /\A(?:>|&>|<>)/ && $target->{t} =~ m{(?:\A|/)\.git(?:/|\z)};
+        block("saved-pass") if $target->{t} =~ m{/ci-passes(?:/|\z)};
         next;
       }
       block("parse") if $ctx->{bq};
@@ -1278,6 +1279,7 @@ if ! blocked="$(perl -e '
     check_assign($_, 0) for @{ $cmd->{Assigns} || [] };
     local %ASSIGNED = map { (($_->{Name} ? $_->{Name}{Value} : "") // "") => 1 } @{ $cmd->{Assigns} || [] };
     my @args = map { word_info($_) } @{ $cmd->{Args} || [] };
+    block("saved-pass") if grep { $_->{t} =~ m{/ci-passes(?:/|\z)} } @args;
     check_argv(\@args, stdin_script($stmt, $src)) if @args;
   }
 
@@ -1403,6 +1405,9 @@ case "$blocked" in
     ;;
   rerun)
     echo "Blocked: bin/ci --force and --clean make steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
+    ;;
+  saved-pass)
+    echo "Blocked: .git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
     ;;
   in-place)
     echo "Blocked: sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." >&2

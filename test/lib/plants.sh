@@ -140,8 +140,37 @@ EOF
     perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/$script" "$@"
   mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
   [ "$LAST_RC" -ne 0 ] || die "rails $script passed a run cut short"
-  ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails $script left its quiet logs when cut short"
-  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails $script left its log when cut short"
+  ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails $script left its quiet logs when cut short: $(left_in "$tmp")"
+  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails $script left its log when cut short: $(left_in "$tmp")"
+}
+
+left_in() {
+  (cd "$1" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ')
+}
+
+rails_step_killed() {
+  local app="$1" stubs="$WORK/killed-step/stubs" tmp="$WORK/killed-step/tmp"
+  mkdir -p "$stubs" "$tmp"
+  cat >"$stubs/bundle" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  "exec rails zeitwerk:check")
+    kill -KILL "\$PPID"
+    exit 1
+    ;;
+  "exec rails test "*) exit 1 ;;
+esac
+exec "$(command -v bundle)" "\$@"
+EOF
+  chmod +x "$stubs/bundle"
+  cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
+  printf '\n' >>"$app/test/models/add_test.rb"
+  run_log env PATH="$stubs:$PATH" TMPDIR="$tmp" APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/ci" --changed
+  mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
+  [ "$LAST_RC" -ne 0 ] || die "rails ci passed with its build step killed"
+  grep -qF "step 'build' failed" "${LAST_LOG}" || die "rails ci did not report its killed build step"
+  ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails ci left a killed step's quiet logs: $(left_in "$tmp")"
+  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails ci left its logs when a step was killed: $(left_in "$tmp")"
 }
 
 old_biome() {

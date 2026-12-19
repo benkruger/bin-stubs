@@ -23,6 +23,7 @@ section_changed_plants() {
         die "$lang ci --changed passed a lib/ source with no twin"
       rm -r "${app:?}/lib"
       rails_cut_short "$app" ci --changed
+      rails_step_killed "$app"
       ;;
   esac
 }

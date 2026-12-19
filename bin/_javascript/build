@@ -56,7 +56,7 @@ while IFS= read -r path; do
     continue
   fi
   case "$path" in
-    node_modules/* | dist/* | .flow-states/* | */node_modules/* | */.flow-states/*) continue ;;
+    node_modules/* | dist/* | */node_modules/*) continue ;;
     *.js | *.mjs | *.cjs) files+=("$path") ;;
   esac
 done <<<"$listing"

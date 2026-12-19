@@ -14,7 +14,7 @@ dispatch_repo() {
 
 test_dispatch() {
   say "dispatcher"
-  local repo sent_python
+  local repo apps
   dispatch_repo
   expect_ok "$repo/bin/ci"
   local sum
@@ -34,14 +34,12 @@ test_dispatch() {
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "PASS" "edited shell"
   assert_eq "$(row_of python "$sum")" "SKIP" "python untouched"
-  sent_python="$(sentinel_file "$repo/python")"
-  local python_hash
-  python_hash="$(cat "$sent_python")"
+  apps="$(passes_of "$repo" | grep -vF ./suite-)"
   echo "top" >"$repo/TOP.txt"
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "SKIP" "foreign file left python"
-  assert_eq "$(cat "$sent_python")" "$python_hash" "foreign file changed python hash"
+  assert_eq "$(passes_of "$repo" | grep -vF ./suite-)" "$apps" "foreign file changed an app's hash"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "formatted"
   expect_ok "$repo/bin/ci"
@@ -53,18 +51,50 @@ test_dispatch() {
   assert_eq "$(row_of python "$sum")" "SKIP" "clean tree python"
   assert_eq "$(row_of shell "$sum")" "SKIP" "clean tree shell"
   assert_eq "$(row_of suite "$sum")" "SKIP" "clean tree suite"
-  [ -f "$repo/.flow-states/main/root-suite-sentinel" ] || die "the suite saved no pass"
-  rm -rf "$repo/python/.flow-states/main"
+  passes_of "$repo" | grep -qE '^\./suite-[0-9a-f]{64}$' || die "the suite saved no pass"
+  expect_ok "$repo/bin/ci" --clean
   printf 'true\n' >>"$repo/shell/add"
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "PASS" "a clean app that never passed, beside a dirty one"
   expect_ok "$repo/bin/ci" --clean
-  [ ! -f "$repo/python/.flow-states/main/ci-sentinel" ] || die "bin/ci --clean beside a dirty app left python's saved pass"
+  assert_eq "$(passes_of "$repo")" "" "the saved passes bin/ci --clean left beside a dirty app"
   expect_ok "$repo/bin/ci"
   expect_ok "$repo/bin/ci" --clean
-  [ ! -f "$repo/.flow-states/main/root-suite-sentinel" ] || die "bin/ci --clean left the suite's saved pass"
-  [ ! -f "$repo/python/.flow-states/main/ci-sentinel" ] || die "bin/ci --clean left python's saved pass"
+  assert_eq "$(passes_of "$repo")" "" "the saved passes bin/ci --clean left"
+}
+
+test_shared_passes() {
+  say "every branch and worktree of a repo shares one store of saved passes"
+  local repo wt="$WORK/shared-wt" sum
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$HERE/../bin" "$repo/bin"
+  stub_suite "$repo"
+  mkdir -p "$repo/shell"
+  seed_shell "$repo/shell"
+  expect_ok "$repo/bin/format"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "app"
+  expect_ok "$repo/bin/ci"
+  assert_eq "$(git -C "$repo" status --porcelain --ignored)" "" "the files bin/ci left in the work tree"
+  git -C "$repo" worktree add -q -b side "$wt"
+  expect_ok "$wt/bin/ci"
+  sum="$(summary)"
+  assert_eq "$(row_of shell "$sum")" "SKIP" "a new worktree's app on the files main passed"
+  assert_eq "$(row_of suite "$sum")" "SKIP" "a new worktree's suite on the files main passed"
+  printf 'true\n' >>"$wt/shell/add"
+  expect_ok "$wt/bin/ci"
+  assert_eq "$(row_of shell "$(summary)")" "PASS" "a worktree's app after its file changed"
+  git -C "$wt" commit -q -a -m "edit"
+  git -C "$repo" merge -q --squash side
+  expect_ok "$repo/bin/ci"
+  sum="$(summary)"
+  assert_eq "$(row_of shell "$sum")" "SKIP" "main's app on the files the branch passed"
+  assert_eq "$(row_of suite "$sum")" "SKIP" "main's suite on the files the branch passed"
+  git -C "$repo" switch -q --detach
+  expect_ok "$repo/bin/ci"
+  assert_eq "$(row_of shell "$(summary)")" "SKIP" "an app on a detached HEAD holding the files main passed"
 }
 
 test_dispatch_select() {
@@ -402,7 +432,6 @@ test_unborn() {
   local repo sum
   repo="$WORK/unborn"
   git init -q -b main "$repo"
-  printf '.flow-states/\n' >"$repo/.gitignore"
   copy_dir "$HERE/../bin" "$repo/bin"
   stub_suite "$repo"
   mkdir -p "$repo/shell"
@@ -412,7 +441,7 @@ test_unborn() {
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "PASS" "shell on an unborn branch"
   assert_eq "$(row_of suite "$sum")" "PASS" "the suite on an unborn branch"
-  [ -f "$repo/shell/.flow-states/main/ci-sentinel" ] || die "an unborn branch saved its pass under another name"
+  passes_of "$repo" | grep -qE '^\./test-[0-9a-f]{64}$' || die "an unborn branch saved no pass"
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "SKIP" "shell's second run on an unborn branch"
@@ -771,8 +800,8 @@ test_ci_time() {
   expect_fail "$repo/bin/ci" --force
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "FAIL" "a slower run"
-  [ ! -f "$repo/python/.flow-states/work/ci-sentinel" ] || die "a slower run kept its sentinel"
-  [ ! -f "$repo/python/.flow-states/work/ci-test-sentinel" ] || die "a slower run kept its step sentinels"
+  expect_fail "$repo/bin/ci"
+  assert_eq "$(row_of python "$(summary)")" "FAIL" "the run after a slower one, which kept no sentinel to skip on"
 
   repo="$(new_repo)"
   keep "$repo"
@@ -800,7 +829,7 @@ test_ci_time() {
 
 test_root_app() {
   say "root app excludes sibling folders"
-  local repo sent hash sum
+  local repo saved sum
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -811,12 +840,11 @@ test_root_app() {
   expect_ok "$repo/bin/_python/dependencies"
   expect_ok "$repo/bin/_python/format" --all
   expect_ok "$repo/bin/_python/ci"
-  sent="$(sentinel_file "$repo")"
-  hash="$(cat "$sent")"
+  saved="$(passes_of "$repo")"
   echo "public func more() {}" >>"$repo/ios/Sources/App/Other.swift"
   expect_ok "$repo/bin/_python/ci"
   grep -q "sentinel written" "${LAST_LOG}" && die "sibling ios edit rewrote the root sentinel"
-  assert_eq "$(cat "$sent")" "$hash" "root hash changed"
+  assert_eq "$(passes_of "$repo")" "$saved" "root hash changed"
   mkdir -p "$repo/.claude" "$repo/checks"
   printf '# Notes\n' >"$repo/README.md"
   printf '# Repo\n' >"$repo/CLAUDE.md"
@@ -824,7 +852,7 @@ test_root_app() {
   printf '# Pins\n' >"$repo/checks/README.md"
   expect_ok "$repo/bin/_python/ci"
   grep -q "sentinel written" "${LAST_LOG}" && die "a corpus edit rewrote the root sentinel"
-  assert_eq "$(cat "$sent")" "$hash" "the root hash after a corpus edit"
+  assert_eq "$(passes_of "$repo")" "$saved" "the root hash after a corpus edit"
   printf 'def pin() -> int:\n    return 1\n' >"$repo/checks/pin.py"
   expect_ok "$repo/bin/_python/ci"
   grep -q "sentinel written" "${LAST_LOG}" || die "the root app kept its pass after a check it lints changed"
@@ -1148,6 +1176,11 @@ EOF
   printf '{ "include": ["lib/**"] }\n' >"$repo/config/c8.json"
   [ "$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)" != "$before" ] ||
     die "a JavaScript app's hash missed the config its .c8rc.json extends"
+  mkdir -p "$repo/one" "$repo/two"
+  printf '{ "name": "twin" }\n' | tee "$repo/one/package.json" >"$repo/two/package.json"
+  [ "$(cd "$repo/one" && ../bin/_javascript/hashprobe)" != "$(cd "$repo/two" && ../bin/_javascript/hashprobe)" ] ||
+    die "two apps holding the same files got one hash, so one could skip on the other's pass"
+  rm -r "$repo/one" "$repo/two"
   outside_inputs_hashed "$repo"
   home_configs_hashed "$repo"
   tool_inputs_hashed "$repo"

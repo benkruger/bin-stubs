@@ -36,17 +36,6 @@ if [ -f .githooks/pre-commit ] && [ -z "$(git config --get core.hooksPath || tru
   git config core.hooksPath .githooks
 fi
 
-copied=0
-while IFS= read -r -d '' states; do
-  rel="${states#./}"
-  rel="${rel%/main}"
-  dest="$worktree/$rel/$branch"
-  mkdir -p "$dest"
-  cp -R "$states/." "$dest/"
-  rm -rf "$dest/commit-review"
-  copied=$((copied + 1))
-done < <(find . \( -path ./.worktrees -o -name node_modules -o -name .venv -o -name target -o -name .build \) -prune -o -type d -path '*/.flow-states/main' -print0)
-
 exclude="$(git -C "$worktree" rev-parse --path-format=absolute --git-path info/exclude)"
 mkdir -p "$(dirname "$exclude")"
 touch "$exclude"
@@ -93,5 +82,5 @@ while IFS= read -r -d '' build; do
   fetched=$((fetched + found))
 done < <(find . \( -path ./.worktrees -o -name node_modules -o -name .venv \) -prune -o -type d -name .build -print0 -prune)
 
-echo "bin/start: $branch at $worktree from main ${base:0:12}, with main's saved passes from $copied folder(s), $linked .venv link(s), $cloned node_modules clone(s) and $fetched Swift package clone(s)"
+echo "bin/start: $branch at $worktree from main ${base:0:12}, with $linked .venv link(s), $cloned node_modules clone(s) and $fetched Swift package clone(s)"
 echo "bin/start: next, run 'cd $worktree' on its own and make every edit and run every script there"

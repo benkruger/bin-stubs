@@ -136,7 +136,7 @@ else
   while IFS= read -r path; do
     [ -z "$path" ] && continue
     case "$path" in
-      node_modules/* | dist/* | .flow-states/* | */node_modules/* | */.flow-states/*)
+      node_modules/* | dist/* | */node_modules/*)
         continue
         ;;
     esac

@@ -312,7 +312,7 @@ if [ "$changed_mode" -eq 1 ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; the
   while IFS= read -r path; do
     [ -n "$path" ] && [ -f "$path" ] || continue
     case "$path" in
-      .ci-timeout | */.ci-timeout | .flow-states/* | */.flow-states/*) continue ;;
+      .ci-timeout | */.ci-timeout) continue ;;
     esac
     picked_path "$path" || continue
     printf '%s\n' "$path"
@@ -453,20 +453,11 @@ if [ "${#selected[@]}" -eq 0 ] && [ "$run_root_app" -eq 0 ] && [ "$run_suite" -e
   exit 0
 fi
 
-BRANCH="$(git symbolic-ref -q --short HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
-case "$BRANCH" in
-  "." | "..") BRANCH="" ;;
-esac
-
-if stat -f %Fm / >/dev/null 2>&1; then
-  STAT_MTIME=(stat -f %Fm)
-else
-  STAT_MTIME=(stat -c %.9Y)
+STEPS_PER_APP=4
+reports=0
+if [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ] && [[ " ${leaf_args[*]-} " != *" --clean "* ]]; then
+  reports=1
 fi
-
-mtime_of() {
-  "${STAT_MTIME[@]}" "$1"
-}
 
 EXIT=0
 NAMES=()
@@ -533,8 +524,24 @@ consider_paths() {
   return 0
 }
 
+RAN_STEPS=0
+HELD_STEPS=0
+read_report() {
+  local kind
+  RAN_STEPS=0
+  HELD_STEPS=0
+  [ -f "$1" ] || return 0
+  while read -r kind _; do
+    case "$kind" in
+      saved) RAN_STEPS=$((RAN_STEPS + 1)) ;;
+      held) HELD_STEPS=$((HELD_STEPS + 1)) ;;
+    esac
+  done <"$1"
+}
+
+SUITE_REPORT=""
 run_suite_leaf() {
-  local sentinel="" mt_before="" rc=0 result args=() began only_checks
+  local rc=0 result args=() began only_checks
   if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
     args+=(--force)
   fi
@@ -560,22 +567,21 @@ run_suite_leaf() {
     done
     [ "$only_checks" -eq 0 ] || args+=("${suite_paths[@]}")
   fi
-  if [ "$PHASE" = "ci" ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ] && [ "$pins_only" -eq 0 ]; then
-    sentinel="$REPO_ROOT/.flow-states/$BRANCH/root-suite-sentinel"
-    if [ -f "$sentinel" ]; then
-      mt_before="$(mtime_of "$sentinel")"
-    fi
+  if [ "$reports" -eq 1 ] && [ "$pins_only" -eq 0 ]; then
+    SUITE_REPORT="$(mktemp "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
   fi
   began="${EPOCHSECONDS:-$(date +%s)}"
-  (cd "$REPO_ROOT" && "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) || rc=$?
+  (cd "$REPO_ROOT" && PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) || rc=$?
+  read_report "$SUITE_REPORT"
   if [ "$rc" -ne 0 ]; then
     result=FAIL
     EXIT=1
-  elif [ -n "$mt_before" ] && [ -f "$sentinel" ] && [ "$(mtime_of "$sentinel")" = "$mt_before" ]; then
+  elif [ "$RAN_STEPS" -eq 0 ] && [ "$HELD_STEPS" -gt 0 ]; then
     result=SKIP
   else
     result=PASS
   fi
+  [ -z "$SUITE_REPORT" ] || rm -f "$SUITE_REPORT"
   NAMES+=(suite)
   RESULTS+=("$result")
   TIMES+=("$((${EPOCHSECONDS:-$(date +%s)} - began))")
@@ -585,54 +591,20 @@ BG_DISPLAY=()
 BG_FOLDER=()
 BG_PID=()
 BG_LOG=()
-BG_SENT=()
-BG_MT=()
-BG_STEPS=()
+BG_REPORT=()
 BG_GROUP=()
 trap 'kill -TERM -- ${BG_GROUP[@]+"${BG_GROUP[@]}"} 2>/dev/null || true
-  for log in ${BG_LOG[@]+"${BG_LOG[@]}"}; do rm -f "$log" "$log.rc"; done
+  for log in ${BG_LOG[@]+"${BG_LOG[@]}"}; do rm -f "$log" "$log.rc" "$log.report"; done
+  [ -z "$SUITE_REPORT" ] || rm -f "$SUITE_REPORT"
   exit 130' INT TERM HUP
 
 if [ "$run_suite" -eq 1 ]; then
   run_suite_leaf
 fi
 
-steps_snapshot() {
-  local dir="$1/.flow-states/$BRANCH" step have=() files=() times=() t i=0
-  for step in format lint build test; do
-    if [ -f "$dir/ci-$step-sentinel" ]; then
-      have+=(1)
-      files+=("$dir/ci-$step-sentinel")
-    else
-      have+=(0)
-    fi
-  done
-  if [ "${#files[@]}" -gt 0 ]; then
-    while IFS= read -r t; do
-      times+=("$t")
-    done < <("${STAT_MTIME[@]}" "${files[@]}")
-  fi
-  for step in 0 1 2 3; do
-    if [ "${have[$step]}" -eq 1 ]; then
-      printf '%s\n' "${times[$i]:-}"
-      i=$((i + 1))
-    else
-      echo missing
-    fi
-  done
-}
-
-ran_every_step() {
-  local before="$1" after="$2" was now
-  [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ] || return 1
-  while IFS= read -r now && IFS= read -r was <&3; do
-    [ "$now" != missing ] && [ "$now" != "$was" ] || return 1
-  done < <(printf '%s\n' "$after") 3< <(printf '%s\n' "$before")
-}
-
 queue_one() {
   local display="$1" folder="$2" leaf="$3"
-  local sentinel="" mt_before="" args=() log
+  local report="" args=() log
   FILTERED=()
   if [ "$display" = "root" ]; then
     if ! consider_paths "__root__"; then
@@ -654,20 +626,14 @@ queue_one() {
     args+=(--changed)
   fi
   args+=("${FILTERED[@]+"${FILTERED[@]}"}")
-  if [ "$PHASE" = "ci" ] && [ "$changed_mode" -eq 0 ] && [ -n "$BRANCH" ]; then
-    sentinel="$folder/.flow-states/$BRANCH/ci-sentinel"
-    if [ -f "$sentinel" ]; then
-      mt_before="$(mtime_of "$sentinel")"
-    fi
-  fi
   log="$(mktemp "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
-  BG_STEPS+=("$(steps_snapshot "$folder")")
+  [ "$reports" -eq 0 ] || report="$log.report"
   set -m
   (
     read -r -n 1 -u 3 _
     rc=0
     began="${EPOCHSECONDS:-$(date +%s)}"
-    (cd "$folder" && APP_DIR="$folder" "$leaf" ${args[@]+"${args[@]}"}) >"$log" 2>&1 3>&- || rc=$?
+    (cd "$folder" && APP_DIR="$folder" PASSES_REPORT="$report" "$leaf" ${args[@]+"${args[@]}"}) >"$log" 2>&1 3>&- || rc=$?
     printf '%s %s %s\n' "$rc" "$began" "${EPOCHSECONDS:-$(date +%s)}" >"$log.rc"
     printf . >&3
   ) </dev/null &
@@ -677,8 +643,7 @@ queue_one() {
   BG_PID+=("$!")
   BG_GROUP+=("-$!")
   BG_LOG+=("$log")
-  BG_SENT+=("$sentinel")
-  BG_MT+=("$mt_before")
+  BG_REPORT+=("$report")
 }
 
 slots="$(mktemp -d "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
@@ -728,16 +693,17 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
   fi
   cat "${BG_LOG[$i]}"
   rm -f "${BG_LOG[$i]}" "${BG_LOG[$i]}.rc"
+  read_report "${BG_REPORT[$i]}"
   if [ "$rc" -ne 0 ]; then
     result=FAIL
     EXIT=1
-  elif [ -n "${BG_MT[$i]}" ] && [ -f "${BG_SENT[$i]}" ] && [ "$(mtime_of "${BG_SENT[$i]}")" = "${BG_MT[$i]}" ]; then
+  elif [ "$RAN_STEPS" -eq 0 ] && [ "$HELD_STEPS" -gt 0 ]; then
     result=SKIP
   else
     result=PASS
   fi
   full=0
-  ! { [ "$result" = PASS ] && ran_every_step "${BG_STEPS[$i]}" "$(steps_snapshot "${BG_FOLDER[$i]}")"; } || full=1
+  [ "$result" != PASS ] || [ "$RAN_STEPS" -ne "$STEPS_PER_APP" ] || full=1
   BG_RESULT+=("$result")
   BG_SECS+=("$secs")
   BG_FROM+=("$from")
@@ -774,13 +740,22 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
     ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "${BG_SECS[$i]}" "$(load_of "$i")"; then
     result=FAIL
     EXIT=1
-    rm -f "$folder/.flow-states/$BRANCH/ci-sentinel" "$folder/.flow-states/$BRANCH"/ci-*-sentinel
+    while read -r kind pass; do
+      [ "$kind" != saved ] || rm -f "$pass"
+    done <"${BG_REPORT[$i]}"
   fi
+  [ -z "${BG_REPORT[$i]}" ] || rm -f "${BG_REPORT[$i]}"
   NAMES+=("${BG_DISPLAY[$i]}")
   RESULTS+=("$result")
   TIMES+=("${BG_SECS[$i]}")
   i=$((i + 1))
 done
+
+if [ "$reports" -eq 1 ]; then
+  # shellcheck source=lib/passes.sh
+  . "$REPO_ROOT/bin/lib/passes.sh"
+  passes_prune
+fi
 
 duration() {
   local secs="$1"

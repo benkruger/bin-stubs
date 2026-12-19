@@ -55,7 +55,7 @@ while IFS= read -r path; do
   [ -z "$path" ] && continue
   [ -f "$path" ] || continue
   case "$path" in
-    node_modules/* | dist/* | .flow-states/* | */node_modules/* | */.flow-states/*)
+    node_modules/* | dist/* | */node_modules/*)
       continue
       ;;
     *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css) ;;

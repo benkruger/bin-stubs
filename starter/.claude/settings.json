@@ -29,6 +29,7 @@
       "Bash(git -C * push * -f)",
       "Bash(git -C * push * -f *)",
       "Bash(git -C * push * +*)",
+      "Edit(/.git/ci-passes/**)",
       "Edit(/bin/**)",
       "Edit(/tests/guards)",
       "Edit(/tests/lib/**)",

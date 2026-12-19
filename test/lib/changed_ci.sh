@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 
-changed_ci_mtime() {
-  if stat -f %Fm / >/dev/null 2>&1; then
-    stat -f %Fm "$1"
-  else
-    stat -c %.9Y "$1"
-  fi
-}
-
 formatted_edit() {
   local file
   file="$1/$(source_of "$2")"
@@ -27,7 +19,7 @@ formatted_edit() {
 }
 
 section_changed_ci() {
-  local repo app src bin step args_log sent sent_mt step_mt_before step_mt_after step_lines
+  local repo app src bin step args_log saved step_lines
   committed_app
   src="$(source_of "$lang")"
   unformat "$app" "$lang"
@@ -39,10 +31,8 @@ section_changed_ci() {
     "$lang ci --changed step order"
   expect_ok leaf "$app" "$lang" format --all
   expect_ok leaf "$app" "$lang" ci
-  sent="$(sentinel_file "$app")"
-  [ -f "$sent" ] || die "$lang plain ci wrote no sentinel"
-  sent_mt="$(changed_ci_mtime "$sent")"
-  step_mt_before="$(changed_ci_mtime "${sent%/*}/ci-format-sentinel")"
+  saved="$(passes_of "$repo")"
+  [ -n "$saved" ] || die "$lang plain ci wrote no sentinel"
   bin="$repo/bin/_$lang"
   args_log="$WORK/step-args-$lang"
   : >"$args_log"
@@ -56,7 +46,6 @@ EOF
     chmod +x "$bin/$step"
   done
   formatted_edit "$app" "$lang"
-  sleep 1
   expect_ok leaf "$app" "$lang" ci --changed
   for step in format lint test; do
     mv "$bin/$step.real" "$bin/$step"
@@ -93,17 +82,14 @@ EOF
       grep -qxF "test:test/models/add_test.rb" "$args_log" || die "$lang ci --changed did not test only the twin"
       ;;
   esac
-  assert_eq "$(changed_ci_mtime "$sent")" "$sent_mt" \
-    "$lang ci --changed touched ci-sentinel"
-  step_mt_after="$(changed_ci_mtime "${sent%/*}/ci-format-sentinel")"
-  assert_eq "$step_mt_after" "$step_mt_before" "$lang ci --changed touched a step sentinel"
+  assert_eq "$(passes_of "$repo")" "$saved" "$lang ci --changed wrote a sentinel"
   expect_ok leaf "$app" "$lang" ci
   grep -q "sentinel written" "${LAST_LOG}" || die "$lang plain ci skipped after ci --changed"
 }
 
 test_dispatch_changed_ci() {
   say "bin/ci --changed runs suite first, then changed app, writes no records, and plain bin/ci runs everything"
-  local repo sum order="$WORK/order" suite_sent sh_sent sh_step suite_mt sh_mt sh_step_mt
+  local repo sum order="$WORK/order" saved
   dispatch_repo
   cat >"$repo/tests/run" <<EOF
 #!/usr/bin/env bash
@@ -121,15 +107,10 @@ EOF
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "formatted"
   expect_ok "$repo/bin/ci"
-  suite_sent="$repo/.flow-states/main/root-suite-sentinel"
-  sh_sent="$repo/shell/.flow-states/main/ci-sentinel"
-  sh_step="$repo/shell/.flow-states/main/ci-format-sentinel"
-  [ -f "$suite_sent" ] && [ -f "$sh_sent" ] && [ -f "$sh_step" ] || die "plain bin/ci did not write its records"
-  suite_mt="$(changed_ci_mtime "$suite_sent")"
-  sh_mt="$(changed_ci_mtime "$sh_sent")"
-  sh_step_mt="$(changed_ci_mtime "$sh_step")"
+  saved="$(passes_of "$repo")"
+  grep -qF ./suite- <<<"$saved" || die "plain bin/ci did not write the suite's record"
+  grep -qF ./format- <<<"$saved" || die "plain bin/ci did not write an app's records"
   formatted_edit "$repo/shell" shell
-  sleep 1
   : >"$order"
   expect_ok "$repo/bin/ci" --changed
   sum="$(summary)"
@@ -137,12 +118,7 @@ EOF
   assert_eq "$(row_of shell "$sum")" "PASS" "bin/ci --changed changed app status"
   assert_eq "$(row_of python "$sum")" "SKIP" "bin/ci --changed unchanged app status"
   assert_eq "$(tr '\n' ' ' <"$order")" "suite shell " "bin/ci --changed ran suite before changed app"
-  assert_eq "$(changed_ci_mtime "$suite_sent")" "$suite_mt" \
-    "bin/ci --changed touched root-suite-sentinel"
-  assert_eq "$(changed_ci_mtime "$sh_sent")" "$sh_mt" \
-    "bin/ci --changed touched ci-sentinel"
-  assert_eq "$(changed_ci_mtime "$sh_step")" "$sh_step_mt" \
-    "bin/ci --changed touched step sentinel"
+  assert_eq "$(passes_of "$repo")" "$saved" "bin/ci --changed wrote a sentinel"
   expect_ok "$repo/bin/ci" --changed --files
   assert_eq "$(cat "${LAST_LOG}")" "shell/add" "bin/ci --changed --files"
   expect_ok "$repo/bin/ci"
@@ -157,25 +133,67 @@ EOF
 
 test_steps_no_record() {
   say "steps_init --no-record never skips a recorded step and writes no step record"
-  local dir="$WORK/steps-dir" log="$WORK/steps.log" ran="$WORK/steps.ran"
-  mkdir -p "$dir"
-  printf 'hash1\n' >"$dir/ci-format-sentinel"
+  local repo log="$WORK/steps.log" ran="$WORK/steps.ran"
+  repo="$(new_repo)"
+  keep "$repo"
+  mkdir -p "$repo/.git/ci-passes"
+  : >"$repo/.git/ci-passes/format-hash1"
+  cd "$repo" || return
+  # shellcheck source=../../bin/lib/passes.sh
+  . "$BIN_STUBS/bin/lib/passes.sh"
   # shellcheck source=../../bin/lib/steps.sh
   . "$BIN_STUBS/bin/lib/steps.sh"
   : >"$log"
-  steps_init "$dir" 0 "hash1" "$log" main '' --no-record
+  steps_init 0 "hash1" "$log" main '' --no-record
   start_step format bash -c "echo ran >'$ran'"
   start_step lint true
   finish_steps >"$WORK/steps.out"
   [ -f "$ran" ] || die "steps --no-record skipped a step whose sentinel held the hash"
   grep -q "unchanged since it passed" "$WORK/steps.out" && die "steps --no-record reported a skip"
-  [ ! -f "$dir/ci-lint-sentinel" ] || die "steps --no-record wrote a step sentinel"
-  assert_eq "$(cat "$dir/ci-format-sentinel")" "hash1" "steps --no-record altered existing sentinel"
+  assert_eq "$(passes_of "$repo")" "./format-hash1" "the sentinels after steps --no-record"
+  steps_init 0 "hash1" "$log" main ''
+  start_step format bash -c "echo again >'$ran'"
+  start_step lint true
+  finish_steps >"$WORK/steps.out"
+  assert_eq "$(cat "$ran")" "ran" "a step whose sentinel is in the store"
+  grep -qF "[1/2] format ✓ (unchanged since it passed)" "$WORK/steps.out" || die "steps did not report the step it skipped"
+  assert_eq "$(passes_of "$repo")" "$(printf '%s\n' ./format-hash1 ./lint-hash1)" "the sentinels after a recorded run"
+}
+
+test_passes() {
+  say "a sentinel is a file named by step and hash, in one store inside the repo's git folder"
+  local repo report="$WORK/passes.report"
+  repo="$(new_repo)"
+  keep "$repo"
+  cd "$repo" || return
+  export PASSES_REPORT="$report"
+  # shellcheck source=../../bin/lib/passes.sh
+  . "$BIN_STUBS/bin/lib/passes.sh"
+  assert_eq "$PASSES_DIR" "$(git rev-parse --path-format=absolute --git-common-dir)/ci-passes" "the store's folder"
+  assert_eq "$(bash -c 'printf %s "${PASSES_REPORT-unset}"')" "unset" "the report file a step's own programs see"
+  passes_held h1 format && die "a sentinel nothing saved was held"
+  pass_save format h1
+  pass_save lint h1
+  assert_eq "$(passes_of "$repo")" "$(printf '%s\n' ./format-h1 ./lint-h1)" "the saved sentinels"
+  passes_held h1 format lint build && die "a step with no sentinel was held beside two that have one"
+  passes_held h2 format && die "a sentinel for another hash was held"
+  passes_held h1 format lint || die "two saved sentinels were not held"
+  assert_eq "$(cat "$report")" "$(printf '%s\n' "saved $PASSES_DIR/format-h1" "saved $PASSES_DIR/lint-h1" \
+    "held $PASSES_DIR/format-h1" "held $PASSES_DIR/lint-h1")" "what a run reports it saved and held"
+  pass_save build h2
+  touch -t 202001010000 "$PASSES_DIR/format-h1" "$PASSES_DIR/lint-h1" "$PASSES_DIR/build-h2"
+  passes_held h1 format lint || die "two old sentinels were not held"
+  passes_prune
+  assert_eq "$(passes_of "$repo")" "$(printf '%s\n' ./format-h1 ./lint-h1)" \
+    "the sentinels a prune left: the old ones a run still holds"
+  passes_clean
+  assert_eq "$(passes_of "$repo")" "" "the sentinels a clean left"
+  [ -d "$PASSES_DIR" ] || die "a clean removed the store's folder"
 }
 
 test_root_tests_changed() {
-  say "bin/_root-tests --changed runs checks and tests/run without touching root-suite-sentinel"
-  local repo sent mt_before
+  say "bin/_root-tests --changed runs checks and tests/run and writes no sentinel"
+  local repo saved
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$BIN_STUBS/bin" "$repo/bin"
@@ -194,16 +212,13 @@ EOF
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "suite"
   expect_ok "$repo/bin/_root-tests"
-  sent="$repo/.flow-states/main/root-suite-sentinel"
-  [ -f "$sent" ] || die "bin/_root-tests wrote no sentinel"
-  mt_before="$(changed_ci_mtime "$sent")"
+  saved="$(passes_of "$repo")"
+  grep -qE '^\./suite-[0-9a-f]{64}$' <<<"$saved" || die "bin/_root-tests wrote no sentinel"
   rm -f "$repo/check.ran" "$repo/run.ran"
-  sleep 1
   expect_ok "$repo/bin/_root-tests" --changed
   [ -f "$repo/check.ran" ] || die "bin/_root-tests --changed skipped checks/"
   [ -f "$repo/run.ran" ] || die "bin/_root-tests --changed skipped tests/run"
-  assert_eq "$(changed_ci_mtime "$sent")" "$mt_before" \
-    "bin/_root-tests --changed touched root-suite-sentinel"
+  assert_eq "$(passes_of "$repo")" "$saved" "bin/_root-tests --changed wrote a sentinel"
 }
 
 test_changed_files_helper() {
@@ -211,7 +226,7 @@ test_changed_files_helper() {
   local repo out
   repo="$(new_repo)"
   keep "$repo"
-  mkdir -p "$repo/sub" "$repo/node_modules/pkg" "$repo/.flow-states/main" "$repo/web/src"
+  mkdir -p "$repo/sub" "$repo/node_modules/pkg" "$repo/web/src"
   printf 'a\n' >"$repo/keep.txt"
   printf 'b\n' >"$repo/drop.txt"
   printf '{}\n' >"$repo/web/package.json"
@@ -222,7 +237,6 @@ test_changed_files_helper() {
   rm "$repo/drop.txt"
   printf 'new\n' >"$repo/added.txt"
   printf 'pkg\n' >"$repo/node_modules/pkg/index.js"
-  printf 'state\n' >"$repo/.flow-states/main/x"
   printf 'nested\n' >"$repo/web/src/a.ts"
   out="$(
     cd "$repo" || exit 1
@@ -257,6 +271,36 @@ test_changed_files_helper() {
     deleted_twin_findings
   )"
   assert_eq "$out" "bin/ci: no mirrored test for src/a.ts → tests/a.test.ts" "deleted_twin_findings prefix for deleted twin"
+}
+
+removed_passes_findings() {
+  local target="$1" folder=".flow-""states" path
+  while IFS= read -r -d '' path; do
+    [ -f "$target/$path" ] || continue
+    if [[ "$path" == *"$folder"* ]]; then
+      printf 'removed folder present: %s\n' "$path"
+    fi
+    if grep -qF -- "$folder" "$target/$path"; then
+      printf 'removed folder mentioned: %s\n' "$path"
+    fi
+  done < <(git -C "$target" ls-files -z)
+}
+
+test_no_removed_passes_folder() {
+  say "no tracked file is in or mentions the removed per-branch folder of saved passes"
+  local findings scratch folder=".flow-""states"
+  findings="$(removed_passes_findings "$BIN_STUBS")"
+  assert_eq "$findings" "" "tracked repo files in or mentioning the removed folder"
+  scratch="$(new_repo)"
+  keep "$scratch"
+  mkdir -p "$scratch/$folder/main"
+  : >"$scratch/$folder/main/pass"
+  printf 'skip %s/* here\n' "$folder" >"$scratch/note.txt"
+  git -C "$scratch" add -f "$folder" note.txt
+  git -C "$scratch" commit -q -m "plant"
+  findings="$(removed_passes_findings "$scratch")"
+  assert_eq "$findings" "$(printf '%s\n' "removed folder present: $folder/main/pass" "removed folder mentioned: note.txt")" \
+    "planted folder and mention detection"
 }
 
 removed_changed_findings() {

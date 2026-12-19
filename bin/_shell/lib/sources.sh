@@ -32,7 +32,7 @@ is_source() {
     [ -n "$(printf '%s\n' "$1" | shell_sources)" ]
   else
     case "$1" in
-      test/* | .flow-states/* | */.flow-states/* | node_modules/* | */node_modules/*) return 1 ;;
+      test/* | node_modules/* | */node_modules/*) return 1 ;;
       *) return 0 ;;
     esac
   fi

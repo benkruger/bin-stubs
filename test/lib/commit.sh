@@ -492,11 +492,14 @@ test_commit_rounds() {
   commit_setup
 
   commit_case
+  mkdir -p "$WORK/rounds-tmp"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main "$msg"
+  commit TMPDIR="$WORK/rounds-tmp" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main "$msg"
   assert_rc 0 "a new finding each round until clean"
   assert_eq "$(sessions)" "audit fix verify fix verify fix verify fix verify fix verify " \
     "rounds that keep making progress"
+  assert_eq "$(find "$WORK/rounds-tmp" -mindepth 1)" "" "the temp files a review that ended clean left"
+  assert_eq "$(git -C "$repo" status --porcelain --ignored)" "" "the files a review that ended clean left in the repo"
 
   commit_case
   before="$(git -C "$repo" rev-parse HEAD)"
@@ -516,6 +519,7 @@ test_commit_rounds() {
   review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
   [ -f "$review_log/round-0-findings.json" ] && [ -f "$review_log/round-1-findings.json" ] &&
     [ -f "$review_log/round-1-fixed.txt" ] || die "the review log is missing a round"
+  assert_eq "${review_log%/*}" "${TMPDIR%/}" "the folder a refused review's log is kept in"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
