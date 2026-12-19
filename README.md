@@ -198,6 +198,7 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
   the tool is the way in.
 - Rewrite a file with `sed -i`, `perl -i`, `ruby -i` or `awk -i inplace`;
   the hook refuses those flags and points to the Edit tool.
+- Run `bin/ci --force`; the hook refuses it, and `bin/commit` runs `bin/ci`.
 - Edit `bin/`, `tests/guards`, `tests/run`, `tests/lib/`,
   `.claude/settings.json`, `.claude/hooks/` or `.githooks/` without the repo
   owner's go.

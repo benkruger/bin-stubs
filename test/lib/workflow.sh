@@ -601,6 +601,26 @@ test_hooks() {
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: only bin/commit stamps rules" "${LAST_LOG}" || die "no stamp block message for: $cmd"
   done
+  for cmd in "bin/ci --force" "./bin/ci --force" "bin/ci --changed --force" "bin/ci --jobs 2 --force" \
+    "cd app && bin/ci --force" "time bin/ci --force" "caffeinate -i bin/ci --force" "bash bin/ci --force" \
+    "sh -c 'bin/ci --force'" "eval bin/ci --force" "bin/ci '--force'" "bin/ci --fo\\rce" "bin/ci -- --force" \
+    "bin/_shell/ci --force" "bin/_dispatch ci --force" "\"\$(git rev-parse --show-toplevel)/bin/ci\" --force" \
+    "find . -maxdepth 0 -exec bin/ci --force \\;" "bin/ci --force 2>&1 | tail -n 5" "uv run bin/ci --force"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: bin/ci --force reruns" "${LAST_LOG}" || die "no ci-force block message for: $cmd"
+  done
+  for cmd in "f=--force; bin/ci \$f" "bin/ci \"\$@\"" "bin/ci --forc?" "bin/ci --{force,changed}" \
+    "echo --force | xargs bin/ci" "echo --force | xargs -I{} bin/ci {}" "bin/_dispatch \$phase --force"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: a command whose name or options come from" "${LAST_LOG}" || die "no expansion block message for: $cmd"
+  done
+  for cmd in "bin/ci --changed" "bin/ci --clean" "bin/ci --jobs 2" "bin/test --force" "bin/_dispatch test --force" \
+    "echo bin/ci --force" "grep -n -e --force bin/ci"; do
+    hook_on "$cmd"
+    assert_rc 0 "require-bin should allow: $cmd"
+  done
   for cmd in "sed -i '' 's/a/b/' f" "sed -i.bak 's/a/b/' f" "sed -Ei 's/a/b/' f" "sed -n -i 's/a/b/' f" \
     "sed --in-place 's/a/b/' f" "sed --in-place=.bak 's/a/b/' f" "sed -I '' 's/a/b/' f" "gsed -i 's/a/b/' f" \
     "/usr/bin/sed -i '' 's/a/b/' f" "sed -e 's/a/b/' -i f" "perl -pi -e 's/a/b/' f" "perl -0777 -pi -e 's/a/b/' f" \

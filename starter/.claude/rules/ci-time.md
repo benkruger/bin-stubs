@@ -8,5 +8,5 @@ slower run.
 
 - Make a slow app faster; only a passing `bin/ci` off `main` writes
   `.ci-timeout`.
-- When `bin/commit` times out, run `bin/ci --force`, then commit again.
-<!-- audited: 5626d968d938 -->
+- When `bin/commit` times out, run `bin/ci`, then commit again.
+<!-- audited: cce45b9e9804 -->
