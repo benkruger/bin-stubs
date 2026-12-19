@@ -13,6 +13,7 @@ case "$prompt" in
     while IFS= read -r f; do
       case "${FAKE_FIX:-}" in
         good) text="$(perl -pe 's/A BAD rule\./A GOOD rule/' "$f")" ;;
+        cut) text="$(grep -v 'A BAD rule' "$f")" ;;
         longer) text="$(perl -pe 's/A BAD rule\./A GOOD rule, said at length./' "$f")" ;;
         grow) text="$(cat "$f" && for _ in $(seq 1 50); do echo "- more"; done)" ;;
         long) text="$(perl -0pe 's/\n- y/ - y/' "$f")" ;;
@@ -431,6 +432,58 @@ test_commit_fix() {
   assert_rc 1 "a rule review with no cap in tests/guards"
   assert_eq "$(commit_json .detail)" "rule audit: tests/guards sets no MAX_RULE_LINES, MAX_RULE_CHARS or MAX_RULE_LINE_CHARS" \
     "a rule review with no cap in tests/guards"
+}
+
+test_commit_cuts() {
+  say "commit prints what its rule review cut and why"
+  local repo origin rule msg finding whole
+  commit_setup
+
+  commit_case
+  printf '# Probe\n\nA probe rule.\n' >"$rule"
+  commit -- main "$msg"
+  assert_rc 0 "a clean rule review"
+  assert_eq "$(commit_json 'has("review")')" "false" "a review that cut nothing"
+
+  commit_case
+  printf '# Probe\n\nA BAD rule.\n' >"$rule"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  assert_rc 0 "a fixed finding"
+  assert_eq "$(commit_json '.review | length')" "1" "the rules a fix changed"
+  assert_eq "$(commit_json '.review[0].file')" ".claude/rules/probe.md" "the rule a fix changed"
+  assert_eq "$(commit_json '.review[0].why | join("|")')" "r — BAD → say GOOD" "why the review changed a rule"
+  commit_json '.review[0].cut' | grep -qx -- "-A BAD rule." || die "bin/commit did not print the line its review cut"
+  commit_json '.review[0].cut' | grep -qx -- "+A GOOD rule" || die "bin/commit did not print the line its review wrote"
+  if commit_json '.review[0].cut' | grep -q "audited"; then
+    die "bin/commit reported the audit stamp as a cut"
+  fi
+
+  commit_case
+  whole='[{"file":".claude/rules/guard-tests.md","requirement":"said twice","offending":"- A BAD rule.","fix":"delete it"}]'
+  perl -0pi -e 's/\n<!-- audited/\n- A BAD rule.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
+  commit FAKE_AUDIT="$whole" FAKE_FIX=cut -- main "$msg"
+  assert_rc 1 "a rule edit its review cut whole"
+  assert_eq "$(commit_json .step)" "empty" "a commit its review left with no change"
+  assert_eq "$(commit_json '.review[0].file')" ".claude/rules/guard-tests.md" "the rule whose edit was cut whole"
+  assert_eq "$(commit_json '.review[0].why | join("|")')" "said twice — - A BAD rule. → delete it" \
+    "why the review cut a whole edit"
+  commit_json '.review[0].cut' | grep -qx -- "-- A BAD rule." || die "bin/commit did not print the edit its review cut whole"
+
+  commit_case
+  mkdir -p "$repo/checks"
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/checks/red"
+  chmod +x "$repo/checks/red"
+  printf '# Probe\n\nA BAD rule.\n' >"$rule"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  assert_rc 1 "a red bin/ci after a fix"
+  assert_eq "$(commit_json .step)" "ci" "a red bin/ci after a fix"
+  commit_json '.review[0].cut' | grep -qx -- "-A BAD rule." || die "a refusal after a fix did not print what the review cut"
+
+  commit_case
+  printf '# Probe\n\nA BAD rule.\n' >"$rule"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY="$finding" -- main "$msg"
+  assert_rc 1 "an unresolved finding after a fix"
+  commit_json '.review[0].cut' | grep -qx -- "+A GOOD rule" || die "a refused rule did not print what the fix wrote"
 }
 
 test_commit_rounds() {

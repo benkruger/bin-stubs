@@ -112,7 +112,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `.claude/rules/` holds one standard per file, each naming the check that
   enforces it, and the agent loads them every session.
 - `bin/commit` has a separate Claude session review every edited rule and
-  stamp it. The guards fail a rule whose stamp no longer matches its text.
+  stamp it, and prints what that review cut and why. The guards fail a rule
+  whose stamp no longer matches its text.
 
 ### Staying on the path
 

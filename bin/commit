@@ -48,9 +48,36 @@ bounded() {
   return "$rc"
 }
 
+rule_body() {
+  perl -0777 -pe 's/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/; s/\s*\z/\n/' "$1"
+}
+
+review_cuts() {
+  local f i=0 cuts='[]'
+  [ -f "$WORK/under-review" ] || return 0
+  while IFS= read -r f; do
+    rule_body "$WORK/before.$i" >"$WORK/cut.before"
+    : >"$WORK/cut.after"
+    [ ! -f "$f" ] || rule_body "$f" >"$WORK/cut.after"
+    i=$((i + 1))
+    ! cmp -s "$WORK/cut.before" "$WORK/cut.after" || continue
+    diff -u -L "a/$f" -L "b/$f" "$WORK/cut.before" "$WORK/cut.after" >"$WORK/cut.diff" || true
+    cuts="$(jq -c --arg file "$f" --rawfile cut "$WORK/cut.diff" --slurpfile rounds "$WORK/findings" \
+      '. + [{file: $file, cut: $cut, why: ([$rounds[][] | select(.file == $file)
+        | "\(.requirement) — \(.offending) → \(.fix)"] | unique)}]' <<<"$cuts")"
+  done <"$WORK/under-review"
+  printf '%s\n' "$cuts"
+}
+
+with_review() {
+  local cuts
+  cuts="$(review_cuts)" || cuts=""
+  jq -c --argjson cuts "${cuts:-[]}" 'if ($cuts | length) > 0 then . + {review: $cuts} else . end'
+}
+
 emit_error() {
   jq -cn --arg step "$1" --rawfile detail "$2" \
-    '{status: "error", step: $step, detail: $detail}'
+    '{status: "error", step: $step, detail: $detail}' | with_review
 }
 
 error_text() {
@@ -506,8 +533,7 @@ stamp_current() {
   stamp="$(grep -vE '^[[:space:]]*$' "$1" | tail -n 1 |
     sed -nE 's/^[[:space:]]*<!-- audited: ([0-9a-f]{12}) -->[[:space:]]*$/\1/p')"
   [ -n "$stamp" ] || return 1
-  [ "$stamp" = "$(perl -0777 -pe 's/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/; s/\s*\z/\n/' "$1" |
-    shasum -a 256 | cut -c1-12)" ]
+  [ "$stamp" = "$(rule_body "$1" | shasum -a 256 | cut -c1-12)" ]
 }
 
 committed_before() {
@@ -536,7 +562,7 @@ read_files() {
 }
 
 review_rules() {
-  local files=() list findings rechecked f round=0 log stopped over
+  local files=() list findings rechecked f i=0 round=0 log stopped over
   if ! list="$(rule_edits)"; then
     printf '%s' "rule audit: could not read the working tree's rule edits" >"$WORK/review"
     return 1
@@ -564,6 +590,13 @@ review_rules() {
   done
   log="$PWD/.flow-states/$branch/commit-review/$(date +%Y%m%dT%H%M%S)"
   mkdir -p "$log"
+  : >"$WORK/under-review"
+  : >"$WORK/findings"
+  for f in "${files[@]}"; do
+    cp "$f" "$WORK/before.$i"
+    printf '%s\n' "$f" >>"$WORK/under-review"
+    i=$((i + 1))
+  done
   audit_prompt "${files[@]}" >"$WORK/audit-prompt"
   if ! findings="$(review_session "$WORK/audit-prompt")"; then
     keep_session "$log/round-0-review-error.txt"
@@ -571,6 +604,7 @@ review_rules() {
     return 1
   fi
   printf '%s\n' "$findings" >"$log/round-0-findings.json"
+  printf '%s\n' "$findings" >>"$WORK/findings"
   stopped="clean"
   while [ "$(jq length <<<"$findings")" -gt 0 ]; do
     if [ "$round" -ge "$MAX_FIX_ROUNDS" ]; then
@@ -595,6 +629,7 @@ review_rules() {
       break
     fi
     printf '%s\n' "$rechecked" >"$log/round-$round-findings.json"
+    printf '%s\n' "$rechecked" >>"$WORK/findings"
     if [ "$(signature "$rechecked")" = "$(signature "$findings")" ]; then
       stopped="round $round found the same findings as the round before"
       break
@@ -743,4 +778,4 @@ if [ "$push" -eq 1 ] && ! git push origin "HEAD:$branch" >"$WORK/git.out" 2>"$WO
   emit_error push "$WORK/detail"
   exit 1
 fi
-jq -cn --arg sha "$sha" '{status: "ok", sha: $sha}'
+jq -cn --arg sha "$sha" '{status: "ok", sha: $sha}' | with_review
