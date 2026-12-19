@@ -1203,15 +1203,16 @@ if ! blocked="$(perl -e '
       check_python($args, $i);
       return;
     }
-    if ($xargs && !(defined $repl && $repl ne "") && $word =~ /\A(?:ruby|rails|rake|ci|_dispatch)\z/) {
+    my $gate = $word =~ /\A(?:ci|_dispatch|_root-tests)\z/;
+    if ($xargs && !(defined $repl && $repl ne "") && ($gate || $word =~ /\A(?:ruby|rails|rake)\z/)) {
       $args = [@$args, { t => "", lit => 0, unq => 1, name => undef }];
     }
-    if ($word eq "ci" || $word eq "_dispatch") {
+    if ($gate) {
       my @rest = @$args[$i + 1 .. $#$args];
       for (@rest) {
         block("expansion") unless $_->{lit};
       }
-      block("ci-force") if (grep { $_->{t} eq "--force" } @rest) && ($word eq "ci" || $rest[0]{t} eq "ci");
+      block("rerun") if (grep { $_->{t} =~ /\A--(?:force|clean)\z/ } @rest) && ($word ne "_dispatch" || $rest[0]{t} eq "ci");
     }
     if ($word eq "ruby") {
       $i = ruby_script($args, $i + 1);
@@ -1400,8 +1401,8 @@ case "$blocked" in
   stamp-rules)
     echo "Blocked: only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." >&2
     ;;
-  ci-force)
-    echo "Blocked: bin/ci --force reruns steps that already passed on this exact tree; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
+  rerun)
+    echo "Blocked: bin/ci --force and --clean make steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
     ;;
   in-place)
     echo "Blocked: sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." >&2

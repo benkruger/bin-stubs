@@ -605,19 +605,24 @@ test_hooks() {
     "cd app && bin/ci --force" "time bin/ci --force" "caffeinate -i bin/ci --force" "bash bin/ci --force" \
     "sh -c 'bin/ci --force'" "eval bin/ci --force" "bin/ci '--force'" "bin/ci --fo\\rce" "bin/ci -- --force" \
     "bin/_shell/ci --force" "bin/_dispatch ci --force" "\"\$(git rev-parse --show-toplevel)/bin/ci\" --force" \
-    "find . -maxdepth 0 -exec bin/ci --force \\;" "bin/ci --force 2>&1 | tail -n 5" "uv run bin/ci --force"; do
+    "find . -maxdepth 0 -exec bin/ci --force \\;" "bin/ci --force 2>&1 | tail -n 5" "uv run bin/ci --force" \
+    "bin/ci --clean" "./bin/ci --clean" "bin/ci --clean --force" "bash bin/ci --clean" "bin/ci '--clean'" \
+    "bin/_python/ci --clean" "bin/_dispatch ci --clean" "cd app && bin/ci --clean && bin/ci" \
+    "bin/_root-tests --force" "bin/_root-tests --clean" "sh -c 'bin/_root-tests --clean'"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: bin/ci --force reruns" "${LAST_LOG}" || die "no ci-force block message for: $cmd"
+    grep -q "Blocked: bin/ci --force and --clean make steps" "${LAST_LOG}" || die "no rerun block message for: $cmd"
   done
   for cmd in "f=--force; bin/ci \$f" "bin/ci \"\$@\"" "bin/ci --forc?" "bin/ci --{force,changed}" \
-    "echo --force | xargs bin/ci" "echo --force | xargs -I{} bin/ci {}" "bin/_dispatch \$phase --force"; do
+    "echo --force | xargs bin/ci" "echo --force | xargs -I{} bin/ci {}" "bin/_dispatch \$phase --force" \
+    "c=--clean; bin/ci \$c" "echo --clean | xargs bin/_root-tests" "bin/_root-tests \$flag"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: a command whose name or options come from" "${LAST_LOG}" || die "no expansion block message for: $cmd"
   done
-  for cmd in "bin/ci --changed" "bin/ci --clean" "bin/ci --jobs 2" "bin/test --force" "bin/_dispatch test --force" \
-    "echo bin/ci --force" "grep -n -e --force bin/ci"; do
+  for cmd in "bin/ci --changed" "bin/ci --jobs 2" "bin/test --force" "bin/_dispatch test --force" \
+    "echo bin/ci --force" "grep -n -e --force bin/ci" "bin/_root-tests" "bin/_root-tests checks/glob-latest" \
+    "echo bin/ci --clean" "grep -n -e --clean bin/ci" "bin/format --check"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done
