@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin="the TypeScript and JavaScript test apps under test/ override minimatch to latest, because @eslint/config-array, @typescript-eslint/typescript-estree and c8's test-exclude pull minimatch versions npm audit fails for GHSA-g3hv-75wg-m249"
+pin="the JavaScript test app under test/ overrides minimatch to latest, because c8's test-exclude 8.0.0 pulls minimatch 10.2.6, which npm audit fails for GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4"
 pins=minimatch
-revisit=2026-12-20
+revisit=2027-01-18
 if [[ "$(date +%F)" < "$revisit" ]]; then
   exit 0
 fi
 echo "checks/minimatch-latest: revisit date $revisit reached. Pin ($pins): $pin." >&2
-echo "  If npm audit passes both test apps without it, delete the minimatch" >&2
-echo "  overrides in test/lib/seeds.sh and this check. Otherwise set a new date." >&2
+echo "  If npm audit passes the JavaScript test app without it, delete the minimatch" >&2
+echo "  override in test/lib/seeds.sh and this check. Otherwise set a new date." >&2
 exit 1

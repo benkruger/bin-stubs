@@ -337,8 +337,6 @@ test_pins() {
   say "every pin a test app makes has a dated check"
   local lang found found_name want="" root
   root="$(cd "$HERE/.." && pwd)"
-  export PICOMATCH_DIR="$WORK/picomatch"
-  mkdir -p "$PICOMATCH_DIR"
   for lang in typescript javascript python rails; do
     "seed_$lang" "$WORK/pins/$lang"
   done

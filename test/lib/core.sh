@@ -980,33 +980,21 @@ test_changed_empty() {
 }
 
 test_suite_run() {
-  say "tests/run holds kit scripts to bash and mktemp templates, names the picomatch fix's files and runs the guards"
+  say "tests/run holds kit scripts to bash and mktemp templates and runs the guards"
   local repo log left
   repo="$(new_repo)"
   keep "$repo"
   log="$repo/guards.log"
-  mkdir -p "$repo/tests" "$repo/test/lib" "$repo/starter/tests" "$repo/bin" "$repo/python" "$repo/checks"
+  mkdir -p "$repo/tests" "$repo/test/lib" "$repo/starter/tests" "$repo/bin"
   cp "$BIN_STUBS/tests/run" "$repo/tests/run"
   cp "$HERE/lib/harness.sh" "$repo/test/lib/harness.sh"
   printf '%s\n' '#!/usr/bin/env bash' "echo guards >>\"$log\"" >"$repo/starter/tests/run"
-  cat >"$repo/checks/picomatch-fix" <<'EOF'
-#!/usr/bin/env bash
-echo "delete test/picomatch-ghsa-fc5q-39xc-vjpf.patch, its entry in test/lib/seeds.sh and the check in tests/run" >&2
-exit 1
-EOF
-  chmod +x "$repo/checks/picomatch-fix" "$repo/starter/tests/run"
+  chmod +x "$repo/starter/tests/run"
   echo "one" >"$repo/bin/tool"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "suite"
   expect_ok "$repo/tests/run"
   assert_eq "$(cat "$log")" "guards" "the guards tests/run runs"
-  for left in "python/fix.md uses picomatch" "python/picomatch-notes.md notes"; do
-    printf '%s\n' "${left#* }" >"$repo/${left%% *}"
-    expect_fail "$repo/tests/run"
-    grep -qF "checks/picomatch-fix names no step for ${left%% *}, which holds the fix" "${LAST_LOG}" ||
-      die "tests/run passed ${left%% *}, which holds the picomatch fix its revisit steps never name"
-    rm "$repo/${left%% *}"
-  done
   mkdir -p "$WORK/git-all"
   cat >"$WORK/git-all/git" <<EOF
 #!/usr/bin/env bash

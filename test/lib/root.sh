@@ -44,7 +44,6 @@ root_section() {
   case "$lang" in
     typescript | javascript)
       cp -cR "$TEMPLATE/$lang/." "$app" 2>/dev/null || cp -R "$TEMPLATE/$lang/." "$app"
-      [ ! -L "$app/node_modules/picomatch" ] || ln -sfn "$PICOMATCH_DIR" "$app/node_modules/picomatch"
       ;;
     rails)
       cp "$repo/.gitignore" "$WORK/root.gitignore"

@@ -42,24 +42,6 @@ shared_template() {
   TEMPLATE="$(cat "$dir/repo")"
 }
 
-shared_picomatch() {
-  if [ -z "${BIN_TEST_SHARED:-}" ]; then
-    fixed_picomatch >/dev/null
-    return 0
-  fi
-  if mkdir "$PICOMATCH_DIR.lock" 2>/dev/null; then
-    if fixed_picomatch >/dev/null; then
-      : >"$PICOMATCH_DIR.ready"
-    else
-      : >"$PICOMATCH_DIR.failed"
-    fi
-  fi
-  while [ ! -f "$PICOMATCH_DIR.ready" ]; do
-    [ ! -f "$PICOMATCH_DIR.failed" ] || die "the shared picomatch did not build"
-    sleep 1
-  done
-}
-
 ensure_template() {
   local repo app
   [ -n "${TEMPLATE:-}" ] || committed_app
@@ -458,8 +440,6 @@ language_sections() {
     return 0
   fi
   say "$lang: $*"
-  PICOMATCH_DIR="${BIN_TEST_SHARED:-$WORK}/picomatch"
-  [ "$lang" != typescript ] || shared_picomatch
   run_all "$WORK/logs" run_section "$@"
   leaked="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 \( -name 'bin-*' -o -name 'run-quiet.*' \))"
   [ -z "$leaked" ] || die "$lang scripts left temp files behind: $leaked"

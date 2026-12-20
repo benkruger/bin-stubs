@@ -124,7 +124,6 @@ check_case() {
 
 test_check_glob_latest() { check_case glob-latest; }
 test_check_minimatch_latest() { check_case minimatch-latest; }
-test_check_picomatch_fix() { check_case picomatch-fix; }
 test_check_typescript_6_0() { check_case typescript-6.0; }
 
 sources_case() {

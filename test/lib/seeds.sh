@@ -6,17 +6,6 @@ leaf() {
   (cd "$app" && APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/$script" "$@")
 }
 
-fixed_picomatch() {
-  local dir="${PICOMATCH_DIR:-$WORK/picomatch}"
-  if [ ! -d "$dir" ]; then
-    mkdir -p "$dir"
-    (cd "$dir/.." && npm pack picomatch@4.0.7 --silent >/dev/null)
-    tar -xzf "$dir/../picomatch-4.0.7.tgz" -C "$dir" --strip-components=1
-    patch -s -p1 -d "$dir" -i "$HERE/picomatch-ghsa-fc5q-39xc-vjpf.patch"
-  fi
-  printf '%s\n' "$dir"
-}
-
 seed_typescript() {
   local app="$1"
   mkdir -p "$app"
@@ -36,14 +25,10 @@ seed_typescript() {
     "typescript": "~6.0.0",
     "typescript-eslint": "latest",
     "vitest": "latest"
-  },
-  "overrides": {
-    "minimatch": "latest"
   }
 }
 EOF
   (cd "$app" && npm pkg set "packageManager=npm@$(npm --version)")
-  (cd "$app" && npm pkg set "overrides.picomatch=file:$(fixed_picomatch)")
   cat >"$app/eslint.config.js" <<'EOF'
 import js from "@eslint/js";
 import json from "@eslint/json";

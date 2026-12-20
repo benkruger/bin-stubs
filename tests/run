@@ -36,24 +36,6 @@ while IFS= read -r -d '' path; do
 done <"$WORK/files"
 stop_spin "✓"
 
-if [ -f "$REPO/checks/picomatch-fix" ]; then
-  say "the picomatch fix's revisit steps name every file that holds it"
-  mkdir -p "$WORK/late"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo 2999-01-01' >"$WORK/late/date"
-  chmod +x "$WORK/late/date"
-  steps="$(PATH="$WORK/late:$PATH" "$REPO/checks/picomatch-fix" 2>&1)" || true
-  while IFS= read -r -d '' path; do
-    case "$path" in
-      checks/*) continue ;;
-    esac
-    [ -f "$REPO/$path" ] || continue
-    if [[ "$path" == *[pP][iI][cC][oO][mM][aA][tT][cC][hH]* ]] || grep -qIi picomatch "$REPO/$path"; then
-      [[ "$steps" == *"$path"* ]] || die "checks/picomatch-fix names no step for $path, which holds the fix"
-    fi
-  done <"$WORK/files"
-  stop_spin "✓"
-fi
-
 say "repo guards (starter suite on this repo)"
 expect_ok "$REPO/starter/tests/run"
 stop_spin "✓"

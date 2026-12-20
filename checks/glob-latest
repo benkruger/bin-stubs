@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin="the JavaScript test app under test/ overrides glob to latest, because c8's test-exclude pulls a glob version npm audit fails for GHSA-3g3m-2fjr-6pw4"
+pin="the JavaScript test app under test/ overrides glob to latest, because c8's test-exclude 8.0.0 pulls glob 13.0.7, which npm audit fails for GHSA-qxr8-q827-836c and GHSA-c6wh-w8c3-cv3g"
 pins=glob
-revisit=2026-12-20
+revisit=2027-01-18
 if [[ "$(date +%F)" < "$revisit" ]]; then
   exit 0
 fi
