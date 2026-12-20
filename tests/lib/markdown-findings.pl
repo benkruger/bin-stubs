@@ -28,10 +28,11 @@ sub check_markdown {
   my $lines = ($body =~ tr/\n//);
   my $chars = length decode('UTF-8', $body);
   my @lines = split /\n/, $text;
+  my $end = $rule ? front_end(@lines) : undef;
+  $lines -= $end + 1 if defined $end && paths_only(@lines);
   print "$path: $lines lines (cap $max_lines)\n" if $lines > $max_lines;
   print "$path: $chars characters (cap $max_chars)\n" if $chars > $max_chars;
   my @shown = @lines;
-  my $end = $rule ? front_end(@lines) : undef;
   splice @shown, 0, $end + 1 if defined $end;
   my ($lead) = grep { !/^[[:space:]]*$/ } @shown;
   print "$path: does not lead with an H1\n"

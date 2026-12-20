@@ -165,6 +165,7 @@ over_bounds() {
     $body =~ s/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/;
     $body =~ s/\s*\z/\n/;
     my $lines = ($body =~ tr/\n//);
+    $lines -= ($1 =~ tr/\n//) if $body =~ /\A(---\npaths:[^\n]*\n(?:[ \t]+-[ \t]+\S[^\n]*\n)*---\n)/;
     my $text = decode("UTF-8", $body);
     my @over;
     push @over, "$lines lines (cap $ENV{RULE_LINES})" if $lines > $ENV{RULE_LINES};

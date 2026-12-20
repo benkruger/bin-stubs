@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/*.{sh,bash}"
+  - "**/{bin,test}/**"
+---
 # Shell Standards
 
 A shell app, a folder no other language claims holding an executable
@@ -10,4 +15,5 @@ A shell app, a folder no other language claims holding an executable
   or `.bash` ending: `bin/ci` gets `test/bin/ci_test.sh`.
 - `test/run` holds the checks no one script owns.
 - Write each twin to run in parallel, sharing files only in `BIN_TEST_SHARED`.
-<!-- audited: e2de62021c4c -->
+- The one comment kept is a `# shellcheck source=` line.
+<!-- audited: 6ff6208bfbc3 -->

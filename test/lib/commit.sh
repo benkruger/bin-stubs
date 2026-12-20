@@ -400,6 +400,25 @@ test_commit_fix() {
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' && die "a rule over a cap was stamped"
 
   commit_case
+  {
+    printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
+    for i in $(seq 1 19); do printf -- '- Line %s.\n' "$i"; done
+  } >"$rule"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  assert_rc 1 "a scoped rule over the line count cap"
+  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 lines (cap 20)" \
+    "a scoped rule over the line count cap, its paths: list not counted"
+
+  commit_case
+  {
+    printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
+    for i in $(seq 1 18); do printf -- '- Line %s.\n' "$i"; done
+  } >"$rule"
+  commit -- main "$msg"
+  assert_rc 0 "a scoped rule at the line count cap"
+  tail -n 1 "$rule" | grep -qE '^<!-- audited: ' || die "bin/commit counted a rule's paths: list toward its line cap"
+
+  commit_case
   printf '# Probe\n\n- %s\n' "$(printf 'wide%.0s' $(seq 1 30))" >"$rule"
   commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
   assert_rc 1 "a rule with a line over the line cap"

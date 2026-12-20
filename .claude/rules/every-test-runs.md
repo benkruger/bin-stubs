@@ -1,3 +1,10 @@
+---
+paths:
+  - "**/{test,tests,e2e,spec}/**"
+  - "**/*{.test,.spec,_test,Tests}.*"
+  - "**/*.{rs,xctestplan,xcscheme}"
+  - "**/{package.json,pyproject.toml,Cargo.toml,vitest.config.*}"
+---
 # Every Test Runs
 
 Every test runs on every `bin/ci` and passes; a test that cannot pass is
@@ -7,4 +14,4 @@ fixed or deleted in the change that finds it.
 
 - `tests/guards` fails a skip, focus, todo or expected-fail mark and a test
   or target left out of the run.
-<!-- audited: 2ded729029bb -->
+<!-- audited: 3b9c2cbb4c80 -->

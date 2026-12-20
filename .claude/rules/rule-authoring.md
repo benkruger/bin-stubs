@@ -1,3 +1,7 @@
+---
+paths:
+  - "**/.claude/rules/**"
+---
 # Rule Authoring
 
 A rule holds only what the agent needs, said once and briefly.
@@ -17,4 +21,4 @@ A rule holds only what the agent needs, said once and briefly.
   frontmatter, a bad H1, a `NARRATIVE_HEADING`, `BACKWARD_FACING` wording,
   a missing cited rule and an unmatched stamp.
 - Edit a rule only through `bin/commit`; a fix only cuts.
-<!-- audited: 29e11a84c714 -->
+<!-- audited: 0614b3d95af6 -->

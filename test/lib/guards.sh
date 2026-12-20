@@ -24,6 +24,14 @@ plant_bad_rules() {
   printf -- '---\nname: front\n---\n\n# Front\n' >"$rules/front.md"
   printf -- '---\npaths:\n  - "src/**/*.ts"\n---\n\n# Scoped\n\nA rule for TypeScript files.\n' >"$rules/scoped.md"
   printf -- '---\npaths:\n  - "src/**/*.ts"\nname: mixed\n---\n\n# Mixed\n' >"$rules/mixed.md"
+  {
+    printf -- '---\npaths:\n  - "src/**/*.ts"\n  - "lib/**/*.ts"\n---\n# Roomy\n\n'
+    for _ in $(seq 1 18); do printf -- '- A line.\n'; done
+  } >"$rules/roomy.md"
+  {
+    printf -- '---\npaths:\n  - "src/**/*.ts"\n---\n# Full\n\n'
+    for _ in $(seq 1 19); do printf -- '- A line.\n'; done
+  } >"$rules/full.md"
   printf '# Story\n\n## %s\n\nText.\n' Why >"$rules/story.md"
   local heading n=0
   for heading in Rationale Background History Cross-references "How to apply" Cross-reference; do
@@ -61,7 +69,7 @@ check_bad_rules() {
   local narrative="narrative heading; an H2 is a constraint, a scope or ## The Rule"
   for msg in "wide.md: 2109 characters (cap 2000)" "wide.md:3: 2100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
     "late.md: does not lead with an H1" "twice.md: 2 H1 headings (want 1)" \
-    "old.md: $backward" "moved.md: $backward" \
+    "old.md: $backward" "moved.md: $backward" "full.md: 21 lines (cap 20)" \
     "front.md: frontmatter other than a paths: list, the only frontmatter a rule takes" \
     "mixed.md: frontmatter other than a paths: list, the only frontmatter a rule takes" "story.md: $narrative" \
     "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
@@ -86,6 +94,7 @@ check_bad_rules() {
   ! grep -qE "fenced\.md: [0-9]+ H1 headings" "${LAST_LOG}" || die "a # line inside a code fence counted as an H1"
   ! grep -qF "present.md: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
   ! grep -qE "scoped\.md: (frontmatter|does not lead|0 H1)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"
+  ! grep -qE "roomy\.md: [0-9]+ lines" "${LAST_LOG}" || die "a rule's paths: list counted toward its line cap"
 }
 
 plant_bad_claude() {

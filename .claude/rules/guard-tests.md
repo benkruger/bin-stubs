@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/.claude/rules/**"
+  - "**/tests/{guards,run,lib/**}"
+---
 # Guard Tests
 
 Every standard has a check `bin/ci` runs.
@@ -8,4 +13,4 @@ Every standard has a check `bin/ci` runs.
   check that fails it.
 - A cap is set once in `tests/guards` and pinned in `tests/run`; change
   both together.
-<!-- audited: 91ae3d3393bc -->
+<!-- audited: 632d7100d4d9 -->

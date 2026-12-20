@@ -1,3 +1,8 @@
+---
+paths:
+  - "**/*.{py,pyi}"
+  - "**/{pyproject.toml,setup.cfg,uv.lock,.python-version}"
+---
 # Python Standards
 
 A Python app passes Ruff, `mypy --strict` and pytest at 100% coverage, and
@@ -5,9 +10,8 @@ a warning fails the test that raises it.
 
 ## The Rule
 
-- Each source `<dir>/<name>.py` (under `src/` when it exists), bar a
-  package's `__init__.py`, has its twin `tests/<dir>/test_<name>.py`, or
-  `tests/<dir>/<name>_test.py` when only that exists.
-- mypy checks every `.py`, `.pyi` and Python-shebang script.
+- mypy checks every `.py`, `.pyi` and Python-shebang script, and reads only
+  `[tool.mypy]`; `tests/guards` fails the rest.
 - `.python-version` pins Python, and uv never downloads one: install it.
-<!-- audited: a9b4712ecd0b -->
+- `uv run` never syncs; `tests/guards` fails one that does.
+<!-- audited: b08e4bfd40e2 -->

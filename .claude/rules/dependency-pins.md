@@ -1,3 +1,9 @@
+---
+paths:
+  - "**/checks/**"
+  - "**/{package.json,package-lock.json,Gemfile,Gemfile.lock}"
+  - "**/{pyproject.toml,uv.lock,Cargo.toml,Cargo.lock,Package.swift}"
+---
 # Dependency Pins
 
 A dependency held back, overridden, patched or installed from outside its
@@ -10,4 +16,4 @@ registry is a pin, kept only as long as its reason.
   days out.
 - On the revisit date, drop the pin if its reason is gone, or set a new
   date and restate the reason.
-<!-- audited: 0add6317c5a9 -->
+<!-- audited: 8d5fdb77fd54 -->
