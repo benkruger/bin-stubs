@@ -626,9 +626,11 @@ test_interrupt() {
     chmod +x "$repo/$name/test/run"
   done
   slow_to_stop "$repo/bin/_shell/build"
+  mkdir "$repo/tests"
+  slow_to_stop "$repo/tests/run"
   home="$(tmp_home "$repo")"
   for sig in INT HUP; do
-    stopped_clean "bin/ci" "$sig" "$home" 6 "$repo/bin/ci" --jobs 2 --force
+    stopped_clean "bin/ci" "$sig" "$home" 9 "$repo/bin/ci" --jobs 2 --force
   done
   slow_git_interrupt "$repo" "diff -z" lint "while listing the changed files"
   slow_git_interrupt "$repo" "add -u" ci "while hashing an app's tree"

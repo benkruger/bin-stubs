@@ -228,15 +228,20 @@ test_shell_shared_folder() {
   [ ! -e "$(head -n 1 "$record")" ] || die "shell bin/test left the twins' shared folder behind"
 }
 
+fake_cpus() {
+  local real
+  real="$(command -v getconf)"
+  mkdir -p "$1"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "if [ \"\${1:-}\" = _NPROCESSORS_ONLN ]; then" \
+    "  echo $2" '  exit 0' 'fi' "exec \"$real\" \"\$@\"" >"$1/getconf"
+  chmod +x "$1/getconf"
+}
+
 test_shell_free_slot() {
   say "shell bin/test starts the next twin as soon as any running one ends"
-  local lang=shell repo app stub="$WORK/two-cpus" started="$WORK/last-started" real name
+  local lang=shell repo app stub="$WORK/two-cpus" started="$WORK/last-started" name
   fresh_app
-  real="$(command -v getconf)"
-  mkdir -p "$stub"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "if [ \"\${1:-}\" = _NPROCESSORS_ONLN ]; then" \
-    '  echo 2' '  exit 0' 'fi' "exec \"$real\" \"\$@\"" >"$stub/getconf"
-  chmod +x "$stub/getconf"
+  fake_cpus "$stub" 2
   for name in aa zz; do
     printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
     chmod +x "$app/$name"
@@ -246,6 +251,147 @@ test_shell_free_slot() {
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"$started\"" >"$app/test/zz_test.sh"
   chmod +x "$app/test/aa_test.sh" "$app/test/zz_test.sh"
   expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+}
+
+swept_copy() {
+  mkdir "$WORK"
+  committed_app
+  [ -d "$app" ] || die "committed_app made no copy of the shared app"
+  sweep_work
+}
+
+test_copy_swept() {
+  say "a test's copy of a shared app goes when its work folder goes"
+  local shared="$WORK/shared" repo app
+  mkdir -p "$shared/template-shell/template/repo.one/shell"
+  WORK="$WORK/inner" lang=shell BIN_TEST_SHARED="$shared" TEMPLATE="$shared/template-shell/template/repo.one" swept_copy
+  [ -d "$shared/copies" ] || die "the copy was not made beside the shared app"
+  assert_eq "$(find "$shared/copies" -mindepth 1 | head -n 1)" "" "what a swept test left in the shared copies folder"
+}
+
+test_shell_lint_batches() {
+  say "shell bin/lint runs shellcheck on every CPU and prints each batch whole, in order"
+  local lang=shell repo app stub="$WORK/two-cpus" name
+  fresh_app
+  fake_cpus "$stub" 2
+  for name in aa bb cc dd; do
+    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
+    chmod +x "$app/$name"
+  done
+  cat >"$stub/shellcheck" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+: >"$MEET/$$"
+for _ in $(seq 1 100); do
+  [ "$(find "$MEET" -type f | wc -l)" -lt 2 ] || break
+  sleep 0.1
+done
+[ "$(find "$MEET" -type f | wc -l)" -ge 2 ] || echo "shellcheck ran one batch at a time"
+shift 3
+printf 'checked %s\n' "$@"
+case " $* " in
+  *" cc "*)
+    sleep 0.3
+    exit 1
+    ;;
+esac
+exit 2
+EOF
+  chmod +x "$stub/shellcheck"
+  export MEET="$WORK/meet"
+  mkdir "$MEET"
+  run_log env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/lint" --all
+  unset MEET
+  assert_rc 2 "shell bin/lint with one batch that exits 1 and one that exits 2"
+  assert_eq "$(cat "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" "what shell bin/lint printed"
+}
+
+meets() {
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"\$MEET/$1\"" "for _ in \$(seq 1 100); do" \
+    "  [ ! -e \"\$MEET/$2\" ] || exit 0" '  sleep 0.1' 'done' "echo \"the $1 never ran beside the $2\" >&2" 'exit 1'
+}
+
+test_suite_beside_apps() {
+  say "bin/ci and bin/test run the repo suite beside the apps, and bin/format runs it before them"
+  local repo run words
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_dir "$HERE/../bin" "$repo/bin"
+  mkdir -p "$repo/a/test" "$repo/tests"
+  printf '%s\n' '#!/usr/bin/env bash' >"$repo/a/test/run"
+  meets suite app >"$repo/tests/run"
+  meets app suite >"$repo/bin/_shell/ci"
+  cp "$repo/bin/_shell/ci" "$repo/bin/_shell/test"
+  chmod +x "$repo/a/test/run" "$repo/tests/run"
+  export MEET="$WORK/meet"
+  for run in "ci --a --suite" "test --a --suite" "ci --changed"; do
+    read -r -a words <<<"$run"
+    mkdir "$MEET"
+    expect_ok "$repo/bin/${words[0]}" "${words[@]:1}"
+    assert_eq "$(row_of suite "$(summary)")" "PASS" "the suite bin/$run ran beside its app"
+    assert_eq "$(row_of a "$(summary)")" "PASS" "the app bin/$run ran beside its suite"
+    rm -r "$MEET"
+  done
+  mkdir "$MEET"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'sleep 0.5' ": >\"\$MEET/suite\"" >"$repo/bin/_root-format"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "[ -e \"\$MEET/suite\" ]" >"$repo/bin/_shell/format"
+  expect_ok "$repo/bin/format" --all
+  assert_eq "$(row_of a "$(summary)")" "PASS" "the app bin/format ran after the suite"
+  unset MEET
+}
+
+timed_twin() {
+  printf '%s\n' '#!/usr/bin/env bash' "echo $2" >"$1/$2"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "echo $2 >>\"$3\"" "${@:4}" >"$1/test/$2_test.sh"
+  chmod +x "$1/$2" "$1/test/$2_test.sh"
+}
+
+test_shell_longest_first() {
+  say "shell bin/test starts the twins that took longest first, by the times its last full run saved"
+  local lang=shell repo app stub="$WORK/one-cpu" seen="$WORK/started" times name before tab
+  tab="$(printf '\t')"
+  fresh_app
+  fake_cpus "$stub" 1
+  times="$(git -C "$app" rev-parse --path-format=absolute --git-common-dir)/test-times"
+  for name in aa mm zz; do
+    timed_twin "$app" "$name" "$seen"
+  done
+  printf '%s\t%s\t%s\n' 9 shell test/zz_test.sh 1 shell test/aa_test.sh 7 other test/aa_test.sh >"$times"
+  printf 'not a time\n' >>"$times"
+  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  assert_eq "$(tr '\n' ' ' <"$seen")" "mm zz aa " "the start order: a twin with no time, then the longest"
+  for name in aa add mm zz; do
+    grep -qE "^[0-9]+${tab}shell${tab}test/${name}_test\.sh\$" "$times" || die "a full run saved no time for $name: $(cat "$times")"
+  done
+  grep -qx "7${tab}other${tab}test/aa_test.sh" "$times" || die "a full run dropped another app's time"
+  assert_eq "$(wc -l <"$times" | tr -d ' ')" 5 "the lines a full run left in the times file"
+
+  timed_twin "$app" mm "$seen" 'sleep 1.1'
+  timed_twin "$app" zz "$seen" 'exit 1'
+  printf '%s\t%s\t%s\n' 9 shell test/zz_test.sh >"$times"
+  expect_fail env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  grep -qx "9${tab}shell${tab}test/zz_test.sh" "$times" || die "a twin that failed lost its saved time: $(cat "$times")"
+  grep -qE "^[1-9][0-9]*${tab}shell${tab}test/mm_test\.sh\$" "$times" || die "a twin that slept saved no seconds: $(cat "$times")"
+
+  before="$(cat "$times")"
+  expect_ok leaf "$app" "$lang" test test/aa_test.sh
+  assert_eq "$(cat "$times")" "$before" "the times file after a run of one named twin"
+
+  rm "$app/mm" "$app/test/mm_test.sh"
+  timed_twin "$app" zz "$seen"
+  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  grep -q "mm_test" "$times" && die "a full run kept the time of a twin that is gone"
+
+  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stub/cut"
+  chmod +x "$stub/cut"
+  : >"$seen"
+  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the order cannot be worked out"
+  rm "$stub/cut" "$times"
+  mkdir "$times"
+  : >"$seen"
+  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the times file cannot be read or written"
 }
 
 test_shell_format() { lang_format shell; }

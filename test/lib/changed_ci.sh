@@ -88,7 +88,7 @@ EOF
 }
 
 test_dispatch_changed_ci() {
-  say "bin/ci --changed runs suite first, then changed app, writes no records, and plain bin/ci runs everything"
+  say "bin/ci --changed runs the suite and the changed app, writes no records, and plain bin/ci runs everything"
   local repo sum order="$WORK/order" saved
   dispatch_repo
   cat >"$repo/tests/run" <<EOF
@@ -117,7 +117,7 @@ EOF
   assert_eq "$(row_of suite "$sum")" "PASS" "bin/ci --changed suite status"
   assert_eq "$(row_of shell "$sum")" "PASS" "bin/ci --changed changed app status"
   assert_eq "$(row_of python "$sum")" "SKIP" "bin/ci --changed unchanged app status"
-  assert_eq "$(tr '\n' ' ' <"$order")" "suite shell " "bin/ci --changed ran suite before changed app"
+  assert_eq "$(sort "$order" | tr '\n' ' ')" "shell suite " "what bin/ci --changed ran"
   assert_eq "$(passes_of "$repo")" "$saved" "bin/ci --changed wrote a sentinel"
   expect_ok "$repo/bin/ci" --changed --files
   assert_eq "$(cat "${LAST_LOG}")" "shell/add" "bin/ci --changed --files"

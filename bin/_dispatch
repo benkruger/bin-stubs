@@ -571,7 +571,8 @@ run_suite_leaf() {
     SUITE_REPORT="$(tmp_file report)"
   fi
   began="${EPOCHSECONDS:-$(date +%s)}"
-  (cd "$REPO_ROOT" && PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) || rc=$?
+  (cd "$REPO_ROOT" && PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) 3>&- &
+  wait "$!" || rc=$?
   read_report "$SUITE_REPORT"
   if [ "$rc" -ne 0 ]; then
     result=FAIL
@@ -592,7 +593,7 @@ BG_PID=()
 BG_LOG=()
 BG_REPORT=()
 
-if [ "$run_suite" -eq 1 ]; then
+if [ "$run_suite" -eq 1 ] && [ "$PHASE" = format ]; then
   run_suite_leaf
 fi
 
@@ -652,6 +653,10 @@ fi
 for name in "${selected[@]+"${selected[@]}"}"; do
   queue_one "$name" "$REPO_ROOT/$name" "$(leaf_of "$REPO_ROOT/$name")"
 done
+if [ "$run_suite" -eq 1 ] && [ "$PHASE" != format ]; then
+  run_suite_leaf
+fi
+
 apps_progress() {
   local waiting="$1" pid="$2" log finished secs
   while [ ! -f "$waiting.rc" ] && kill -0 "$pid" 2>/dev/null; do

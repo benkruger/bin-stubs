@@ -64,6 +64,7 @@ committed_app() {
   copy="$(mktemp -d "$copy/copy.XXXXXX")"
   rmdir "$copy"
   cp -cR "${TEMPLATE%/*}" "$copy" 2>/dev/null || cp -R "${TEMPLATE%/*}" "$copy"
+  [ "${copy#"$WORK"/}" != "$copy" ] || litter "$copy"
   repo="$copy/${TEMPLATE##*/}"
   keep "$repo"
   app="$repo/$lang"

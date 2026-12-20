@@ -86,7 +86,11 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
 - `bin/ci` runs an app's four steps (format check, lint, build and test) at
   once. It runs up to `--jobs N` apps at once, by default half the CPUs,
-  capped at 4.
+  capped at 4, and the repo's suite beside them. `bin/format` rewrites
+  files, so it runs its suite first.
+- A shell app's twin tests start longest first, so short ones fill the end
+  of the run. Each full run saves how long every twin took in the repo's
+  `.git/test-times`.
 - **Sentinels.** Each step that passes writes a sentinel: an empty file in
   the repo's `.git/ci-passes/`, named for the step and a hash of everything
   the step reads:
