@@ -171,18 +171,26 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
 Copy into the root of the target repo:
 
-- `bin/`;
-- everything in `starter/`: `CLAUDE.md`, `.claude/` (settings, hooks, rules
-  and the `full-audit` skill), `.githooks/`, `tests/`, and `.gitattributes`,
-  which marks the files bin-stubs ships as vendored so a root shell app
-  needs no twin tests for them;
+- `bin/`, `tests/`, `.githooks/`, `.claude/hooks/` and `.claude/skills/`;
+- the rules in `.claude/rules/`, less its `bin-stubs/` folder, which holds
+  the rules only this repo follows;
 - for each language an app uses, the files in `<language>/.claude/rules/`,
   into the repo's `.claude/rules/`.
 
-Merge into an existing `CLAUDE.md`, `.claude/settings.json` or
-`.gitattributes` rather than replacing it. The guards fail a settings file
-whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
-400 lines or 12,000 characters. Then run `bin/dependencies` and `bin/ci`.
+Then give the repo three files of its own:
+
+- `.claude/settings.json`: this repo's, plus a deny on editing `bin/**`,
+  `tests/guards`, `tests/lib/**`, `tests/run`, `.claude/hooks/**`,
+  `.githooks/**`, `.claude/settings.json` and `.claude/settings.local.json`,
+  each as `Edit(/<path>)` and `Edit(/.worktrees/*/<path>)`;
+- `.gitattributes`: those paths, less the two settings files, marked
+  `linguist-vendored`, so a root shell app needs no twin tests for them;
+- `CLAUDE.md`: one H1 and what is true of that repo alone.
+
+Merge into a file the repo already has rather than replacing it. The guards
+fail a settings file whose hooks do not run `.claude/hooks/require-bin`, and
+a `CLAUDE.md` over 400 lines or 12,000 characters. Then run
+`bin/dependencies` and `bin/ci`.
 
 ## Scripts
 

@@ -273,8 +273,8 @@ test_changed_files_helper() {
   assert_eq "$out" "bin/ci: no mirrored test for src/a.ts → tests/a.test.ts" "deleted_twin_findings prefix for deleted twin"
 }
 
-removed_passes_findings() {
-  local target="$1" folder=".flow-""states" path
+removed_folder_findings() {
+  local target="$1" folder="$2" path
   while IFS= read -r -d '' path; do
     [ -f "$target/$path" ] || continue
     if [[ "$path" == *"$folder"* ]]; then
@@ -286,21 +286,23 @@ removed_passes_findings() {
   done < <(git -C "$target" ls-files -z)
 }
 
-test_no_removed_passes_folder() {
-  say "no tracked file is in or mentions the removed per-branch folder of saved passes"
-  local findings scratch folder=".flow-""states"
-  findings="$(removed_passes_findings "$BIN_STUBS")"
-  assert_eq "$findings" "" "tracked repo files in or mentioning the removed folder"
-  scratch="$(new_repo)"
-  keep "$scratch"
-  mkdir -p "$scratch/$folder/main"
-  : >"$scratch/$folder/main/pass"
-  printf 'skip %s/* here\n' "$folder" >"$scratch/note.txt"
-  git -C "$scratch" add -f "$folder" note.txt
-  git -C "$scratch" commit -q -m "plant"
-  findings="$(removed_passes_findings "$scratch")"
-  assert_eq "$findings" "$(printf '%s\n' "removed folder present: $folder/main/pass" "removed folder mentioned: note.txt")" \
-    "planted folder and mention detection"
+test_no_removed_folders() {
+  say "no tracked file is in or mentions a removed folder"
+  local findings scratch folder
+  for folder in ".flow-""states" "start""er/"; do
+    findings="$(removed_folder_findings "$BIN_STUBS" "$folder")"
+    assert_eq "$findings" "" "tracked repo files in or mentioning $folder"
+    scratch="$(new_repo)"
+    keep "$scratch"
+    mkdir -p "$scratch/${folder%/}/main"
+    : >"$scratch/${folder%/}/main/pass"
+    printf 'skip %s here\n' "$folder" >"$scratch/note.txt"
+    git -C "$scratch" add -f "${folder%/}" note.txt
+    git -C "$scratch" commit -q -m "plant"
+    findings="$(removed_folder_findings "$scratch" "$folder" | sort)"
+    assert_eq "$findings" "$(printf '%s\n' "removed folder mentioned: note.txt" "removed folder present: ${folder%/}/main/pass")" \
+      "planted folder and mention detection for $folder"
+  done
 }
 
 removed_changed_findings() {

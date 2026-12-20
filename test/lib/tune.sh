@@ -205,7 +205,7 @@ EOF
 
 skill_findings() {
   local root="$1" file name script
-  for file in "$root"/starter/.claude/skills/*/SKILL.md; do
+  for file in "$root"/.claude/skills/*/SKILL.md; do
     [ -f "$file" ] || continue
     name="${file%/SKILL.md}"
     name="${name##*/}"
@@ -224,11 +224,11 @@ test_skills() {
   local found want plant="$WORK/skills"
   found="$(skill_findings "$BIN_STUBS")"
   [ -z "$found" ] || die "$found"
-  mkdir -p "$plant/starter/.claude/skills/tidy" "$plant/bin"
+  mkdir -p "$plant/.claude/skills/tidy" "$plant/bin"
   printf '%s\n' '#!/usr/bin/env bash' >"$plant/bin/ci"
   chmod +x "$plant/bin/ci"
   printf '%s\n' '---' 'name: tidy-up' 'description:' '---' '' '# Tidy' '' "Run \`bin/ci\`, then \`bin/sweep\`." \
-    >"$plant/starter/.claude/skills/tidy/SKILL.md"
+    >"$plant/.claude/skills/tidy/SKILL.md"
   want=$(printf '%s\n' "the tidy skill is not named for its folder" "the tidy skill has no description" \
     "the tidy skill names bin/sweep, which is not a script here")
   assert_eq "$(skill_findings "$plant")" "$want" "a planted skill"

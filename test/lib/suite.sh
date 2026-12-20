@@ -30,6 +30,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/plants.sh"
 # shellcheck source=core.sh
 . "$HERE/lib/core.sh"
+# shellcheck source=scripts.sh
+. "$HERE/lib/scripts.sh"
 # shellcheck source=language.sh
 . "$HERE/lib/language.sh"
 # shellcheck source=twins.sh

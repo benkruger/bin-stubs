@@ -65,7 +65,7 @@ run_log() {
 hook_on() {
   LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
   if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |
-    "$HERE/../starter/.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
+    "$HERE/../.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
     LAST_RC=0
   else
     LAST_RC=$?
@@ -87,6 +87,45 @@ row_of() {
 copy_dir() {
   mkdir -p "$2"
   cp -cR "$1/." "$2/" 2>/dev/null || cp -R "$1/." "$2/"
+}
+
+GATE_PATHS='["bin/**","tests/guards","tests/lib/**","tests/run",".claude/settings.json",".claude/settings.local.json"'
+GATE_PATHS+=',".claude/hooks/**",".githooks/**"]'
+
+prime_settings() {
+  jq --argjson paths "$GATE_PATHS" '.permissions.deny += [$paths[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' \
+    "${BASH_SOURCE[0]%/*}/../../.claude/settings.json"
+}
+
+prime_attributes() {
+  local path name
+  while IFS= read -r path; do
+    case "$path" in
+      .claude/settings*) ;;
+      'bin/**')
+        for name in "${BASH_SOURCE[0]%/*}"/../../bin/*; do
+          case "${name##*/}" in
+            _* | lib) ;;
+            *) printf 'bin/%s linguist-vendored\n' "${name##*/}" ;;
+          esac
+        done
+        printf '%s linguist-vendored\n' 'bin/_*' 'bin/_*/**' 'bin/lib/**'
+        ;;
+      *) printf '%s linguist-vendored\n' "$path" ;;
+    esac
+  done < <(jq -r '.[]' <<<"$GATE_PATHS")
+}
+
+prime_repo() {
+  local root="${BASH_SOURCE[0]%/*}/../.." path
+  printf '# Project\n' >"$1/CLAUDE.md"
+  for path in .claude/hooks .claude/skills .githooks tests; do
+    copy_dir "$root/$path" "$1/$path"
+  done
+  mkdir -p "$1/.claude/rules"
+  cp "$root"/.claude/rules/*.md "$1/.claude/rules/"
+  prime_settings >"$1/.claude/settings.json"
+  prime_attributes >"$1/.gitattributes"
 }
 
 stub_suite() {
@@ -166,7 +205,7 @@ build/
 coverage/
 .bundle/
 EOF
-  cp "$(dirname "${BASH_SOURCE[0]}")/../../starter/.gitattributes" "$d/.gitattributes"
+  prime_attributes >"$d/.gitattributes"
   git -C "$d" add .gitignore .gitattributes
   git -C "$d" commit -q -m init
   printf '%s\n' "$d"

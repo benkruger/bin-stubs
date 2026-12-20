@@ -12,9 +12,9 @@ Every language ships the same gate and contract, so repos behave alike.
   on a full pass, skips a step whose sentinel holds the tree hash unless
   `--force`, and `--clean` clears it; `bin/ci --changed` runs the four steps
   on changed files without saving a sentinel; `bin/format --check` rewrites
-  nothing, while `bin/format` rewrites unformatted code.
+  nothing.
 - Step programs given no paths and no `--all` read `changed_files`.
 - A behavior added to one language lands in every language it applies to,
   in the same change, with its case in each script's twin; the twins fail
   a language that breaks this contract.
-<!-- audited: 2f3f56e5b0d3 -->
+<!-- audited: ee8693ea682f -->

@@ -125,13 +125,13 @@ test_merge() {
   repo="$(new_repo)"
   keep "$repo"
   origin="$WORK/merge-origin.git"
-  copy_dir "$HERE/../starter" "$repo"
+  prime_repo "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
   stand_in_ci "$repo"
   echo ".worktrees/" >>"$repo/.gitignore"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
-  git -C "$repo" commit -q -m starter
+  git -C "$repo" commit -q -m primed
   git init -q --bare "$origin"
   git -C "$repo" remote add origin "$origin"
   git -C "$repo" push -q -u origin main
@@ -300,12 +300,12 @@ test_complete() {
   repo="$(new_repo)"
   keep "$repo"
   origin="$WORK/complete-origin.git"
-  copy_dir "$HERE/../starter" "$repo"
+  prime_repo "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
   echo ".worktrees/" >>"$repo/.gitignore"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
-  git -C "$repo" commit -q -m starter
+  git -C "$repo" commit -q -m primed
   git init -q --bare "$origin"
   git -C "$repo" remote add origin "$origin"
   git -C "$repo" push -q -u origin main
@@ -424,7 +424,7 @@ EOF
 }
 
 test_hooks() {
-  say "starter hooks"
+  say "hooks"
   local cmd
   for cmd in "bun test" "cd app && cargo build" "bundle exec rubocop -A" \
     "RAILS_ENV=test bundle exec rails test" "npx biome check ." "uv run pytest" \
@@ -716,7 +716,7 @@ test_hooks() {
   done
   mkdir -p "$WORK/no-shfmt"
   ln -sf "$(command -v jq)" "$WORK/no-shfmt/jq"
-  run_log env PATH="$WORK/no-shfmt:/usr/bin:/bin" "$HERE/../starter/.claude/hooks/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
+  run_log env PATH="$WORK/no-shfmt:/usr/bin:/bin" "$HERE/../.claude/hooks/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
   assert_rc 2 "require-bin with no shfmt"
   grep -qx "require-bin hook: shfmt is not installed, so no command can be checked; a person has to run brew install shfmt" "${LAST_LOG}" ||
     die "require-bin ran with no shfmt to read the command"
@@ -724,7 +724,7 @@ test_hooks() {
 
 test_session_start() {
   say "session-start runs bin/ci once when a cloud session starts"
-  run_log env -u CLAUDE_CODE_REMOTE "$HERE/../starter/.claude/hooks/session-start"
+  run_log env -u CLAUDE_CODE_REMOTE "$HERE/../.claude/hooks/session-start"
   assert_rc 0 "session-start outside the cloud"
   [ ! -s "${LAST_LOG}" ] || die "session-start ran something outside the cloud"
   local cloud="$WORK/cloud" source
@@ -733,12 +733,12 @@ test_session_start() {
   chmod +x "$cloud/bin/ci"
   for source in resume clear compact; do
     run_log env CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$cloud" \
-      "$HERE/../starter/.claude/hooks/session-start" < <(printf '{"source":"%s"}\n' "$source")
+      "$HERE/../.claude/hooks/session-start" < <(printf '{"source":"%s"}\n' "$source")
     assert_rc 0 "session-start on $source"
     [ ! -s "${LAST_LOG}" ] || die "session-start ran bin/ci again on $source"
   done
   run_log env CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$cloud" \
-    "$HERE/../starter/.claude/hooks/session-start" < <(printf '{"source":"startup"}\n')
+    "$HERE/../.claude/hooks/session-start" < <(printf '{"source":"startup"}\n')
   assert_rc 0 "session-start on startup"
   grep -qx "bin/ci ran" "${LAST_LOG}" || die "session-start did not run bin/ci when a cloud session started"
 }

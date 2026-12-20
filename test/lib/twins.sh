@@ -96,15 +96,15 @@ test_pre_commit() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  run_log in_dir "$repo" "$BIN_STUBS/starter/.githooks/pre-commit"
+  run_log in_dir "$repo" "$BIN_STUBS/.githooks/pre-commit"
   assert_rc 1 "a commit with no marker"
   grep -q "commit with bin/commit <branch> <msgfile>" "${LAST_LOG}" || die "the pre-commit hook passed a commit bin/commit did not make"
   printf 'nonce-1\n' >"$repo/.git/flow-commit-marker"
-  run_log in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-2 "$BIN_STUBS/starter/.githooks/pre-commit"
+  run_log in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-2 "$BIN_STUBS/.githooks/pre-commit"
   assert_rc 1 "a commit whose nonce does not match the marker"
   [ ! -e "$repo/.git/flow-commit-marker" ] || die "the pre-commit hook left its marker behind"
   printf 'nonce-1\n' >"$repo/.git/flow-commit-marker"
-  expect_ok in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-1 "$BIN_STUBS/starter/.githooks/pre-commit"
+  expect_ok in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-1 "$BIN_STUBS/.githooks/pre-commit"
 }
 
 check_case() {

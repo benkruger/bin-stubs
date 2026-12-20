@@ -81,12 +81,12 @@ real_ci() { cp "$HERE/../bin/ci" "$repo/bin/ci"; }
 commit_base() {
   local base="$WORK/commit-base" repo
   repo="$(new_repo)"
-  copy_dir "$HERE/../starter" "$repo"
+  prime_repo "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
   stand_in_ci "$repo"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
-  git -C "$repo" commit -q -m starter
+  git -C "$repo" commit -q -m primed
   mkdir -p "$base"
   mv "$repo" "$base/repo"
   git init -q --bare "$base/origin.git"

@@ -1,11 +1,12 @@
 # Script Standards
 
-Every script here meets `starter/.claude/rules/script-standards.md`, because
-it runs unattended in other people's repos.
+Every bash script is strict, formatted and shellcheck-clean; `tests/guards`
+fails the rest.
 
 ## The Rule
 
-- Every script starts with `#!/usr/bin/env bash`; `tests/run` fails any
-  other shebang.
-- Delete a script nothing calls.
-<!-- audited: 50ad0499bba3 -->
+- An entry point is executable and its first command is
+  `set -euo pipefail`; a sourced helper (`lib/*.sh`, `_run_quiet`) is not
+  an entry point.
+- `bin/lint` reports nothing and `bin/format --check` rewrites nothing.
+<!-- audited: 99e2ab163e33 -->

@@ -1,56 +1,35 @@
 #!/usr/bin/env bash
 
 settings_findings() {
-  local root="$1"
-  local paths='["bin/**","tests/guards","tests/lib/**","tests/run",".claude/settings.json",".claude/settings.local.json",".claude/hooks/**",".githooks/**"]'
-  local gate
-  gate="$(jq -c '[.[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' <<<"$paths")"
-  jq -e --argjson gate "$gate" '$gate - .permissions.deny == []' "$root/starter/.claude/settings.json" >/dev/null ||
-    echo "the starter's settings do not deny editing the gate"
-  jq -e '.permissions.deny | index("Edit(/.git/ci-passes/**)")' "$root/starter/.claude/settings.json" >/dev/null ||
-    echo "the starter's settings do not deny editing the saved passes"
-  jq -e --argjson gate "$gate" --slurpfile mine "$root/.claude/settings.json" \
-    '(.permissions.deny -= $gate) == $mine[0]' "$root/starter/.claude/settings.json" >/dev/null ||
-    echo "this repo's settings are not the starter's less the gate-edit denies"
-}
-
-link_findings() {
-  local root="$1"
-  [ "$(readlink "$root/.claude/hooks")" = ../starter/.claude/hooks ] ||
-    echo "this repo's .claude/hooks is not a link to the starter's"
-  [ "$(readlink "$root/.claude/skills")" = ../starter/.claude/skills ] ||
-    echo "this repo's .claude/skills is not a link to the starter's"
-  [ "$(readlink "$root/.claude/rules/rule-authoring.md")" = ../../starter/.claude/rules/rule-authoring.md ] ||
-    echo "this repo's rule-authoring.md is not a link to the starter's"
+  local own="$1" primed="$2" gate
+  gate="$(jq -c '[.[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' <<<"$GATE_PATHS")"
+  jq -e '.permissions.deny | index("Edit(/.git/ci-passes/**)")' "$own" >/dev/null ||
+    echo "this repo's settings do not deny editing the saved passes"
+  jq -e --argjson gate "$gate" '$gate - .permissions.deny == []' "$primed" >/dev/null ||
+    echo "a fresh repo's settings do not deny editing the gate"
+  jq -e --argjson gate "$gate" --slurpfile own "$own" '(.permissions.deny -= $gate) == $own[0]' "$primed" >/dev/null ||
+    echo "a fresh repo's settings are not this repo's plus the gate-edit denies"
 }
 
 test_settings() {
   say "settings"
-  local found want plant="$WORK/settings"
-  found="$(settings_findings "$BIN_STUBS")"
+  local found want plant="$WORK/settings" own="$BIN_STUBS/.claude/settings.json"
+  mkdir -p "$plant"
+  prime_settings >"$plant/primed.json"
+  found="$(settings_findings "$own" "$plant/primed.json")"
   [ -z "$found" ] || die "$found"
-  mkdir -p "$plant/starter/.claude" "$plant/.claude"
-  jq '.permissions.deny -= ["Edit(/tests/guards)"]' "$BIN_STUBS/starter/.claude/settings.json" >"$plant/starter/.claude/settings.json"
-  jq '.permissions.allow += ["Bash(extra)"]' "$BIN_STUBS/.claude/settings.json" >"$plant/.claude/settings.json"
-  want=$(printf '%s\n' "the starter's settings do not deny editing the gate" \
-    "this repo's settings are not the starter's less the gate-edit denies")
-  assert_eq "$(settings_findings "$plant")" "$want" "planted settings"
-  jq '.permissions.deny -= ["Edit(/.worktrees/*/bin/**)"]' "$BIN_STUBS/starter/.claude/settings.json" >"$plant/starter/.claude/settings.json"
-  cp "$BIN_STUBS/.claude/settings.json" "$plant/.claude/settings.json"
-  assert_eq "$(settings_findings "$plant")" "the starter's settings do not deny editing the gate" \
-    "starter settings that leave a worktree's gate editable"
-  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$BIN_STUBS/starter/.claude/settings.json" >"$plant/starter/.claude/settings.json"
-  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$BIN_STUBS/.claude/settings.json" >"$plant/.claude/settings.json"
-  assert_eq "$(settings_findings "$plant")" "the starter's settings do not deny editing the saved passes" \
-    "settings that leave the saved passes editable"
-  found="$(link_findings "$BIN_STUBS")"
-  [ -z "$found" ] || die "$found"
-  mkdir -p "$plant/.claude/hooks" "$plant/.claude/rules" "$plant/.claude/skills"
-  printf '# Rule Authoring\n' >"$plant/.claude/rules/rule-authoring.md"
-  want=$(printf '%s\n' "this repo's .claude/hooks is not a link to the starter's" \
-    "this repo's .claude/skills is not a link to the starter's" \
-    "this repo's rule-authoring.md is not a link to the starter's")
-  assert_eq "$(link_findings "$plant")" "$want" "planted copies in place of the links"
+  jq '.permissions.deny -= ["Edit(/tests/guards)"]' "$plant/primed.json" >"$plant/open.json"
+  jq '.permissions.allow += ["Bash(extra)"]' "$own" >"$plant/own.json"
+  want=$(printf '%s\n' "a fresh repo's settings do not deny editing the gate" \
+    "a fresh repo's settings are not this repo's plus the gate-edit denies")
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json")" "$want" "planted settings"
+  jq '.permissions.deny -= ["Edit(/.worktrees/*/bin/**)"]' "$plant/primed.json" >"$plant/open.json"
+  assert_eq "$(settings_findings "$own" "$plant/open.json")" "a fresh repo's settings do not deny editing the gate" \
+    "fresh settings that leave a worktree's gate editable"
+  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$own" >"$plant/own.json"
+  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$plant/primed.json" >"$plant/open.json"
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json")" \
+    "this repo's settings do not deny editing the saved passes" "settings that leave the saved passes editable"
 }
 
 test_scan() {
@@ -352,12 +331,12 @@ test_qa_rails() {
   grep -q "bin/qa: the run printed a warning" "${LAST_LOG}" || die "rails bin/qa passed a warning"
 }
 
-test_starter() {
-  say "starter in a fresh repo"
+test_fresh_repo() {
+  say "bin-stubs's files in a fresh repo"
   local repo lang probe token form line
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/starter" "$repo"
+  prime_repo "$repo"
   copy_dir "$BIN_STUBS/bin" "$repo/bin"
   for lang in typescript javascript python rails rust ios shell; do
     copy_dir "$BIN_STUBS/$lang/.claude" "$repo/.claude"
@@ -375,9 +354,9 @@ EOF
   chmod +x "$repo/checks/probe"
   export PROBE_FILE="$check_probe"
   expect_ok "$repo/bin/ci"
-  assert_eq "$(row_of suite "$(summary)")" "PASS" "starter suite through bin/ci"
-  in_run "$WORK/starter-tmp" expect_ok "$repo/tests/run"
-  [ -z "$(left_in "$WORK/starter-tmp")" ] || die "the starter's tests/run left temp files: $(left_in "$WORK/starter-tmp")"
+  assert_eq "$(row_of suite "$(summary)")" "PASS" "the guard suite through bin/ci"
+  in_run "$WORK/fresh-tmp" expect_ok "$repo/tests/run"
+  [ -z "$(left_in "$WORK/fresh-tmp")" ] || die "a fresh repo's tests/run left temp files: $(left_in "$WORK/fresh-tmp")"
   touch "$check_probe"
   expect_fail "$repo/bin/ci"
   grep -q "checks/probe failed" "${LAST_LOG}" || die "a failing check did not fail bin/ci"
@@ -980,75 +959,6 @@ test_changed_empty() {
   run_log "$repo/bin/lint"
   assert_rc 1 "bin/lint with no app"
   grep -qx "bin/lint: no app or suite to run" "${LAST_LOG}" || die "bin/lint ran with no app or suite"
-}
-
-test_suite_run() {
-  say "tests/run holds kit scripts to bash and the temp helper and runs the guards"
-  local repo log left
-  repo="$(new_repo)"
-  keep "$repo"
-  log="$repo/guards.log"
-  mkdir -p "$repo/tests" "$repo/test/lib" "$repo/starter/tests" "$repo/bin/lib"
-  cp "$BIN_STUBS/tests/run" "$repo/tests/run"
-  cp "$HERE/lib/harness.sh" "$repo/test/lib/harness.sh"
-  cp "$BIN_STUBS/bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
-  printf '%s\n' '#!/usr/bin/env bash' "echo guards >>\"\$(dirname \"\$0\")/../../guards.log\"" >"$repo/starter/tests/run"
-  chmod +x "$repo/starter/tests/run"
-  echo "one" >"$repo/bin/tool"
-  git -C "$repo" add -A
-  git -C "$repo" commit -q -m "suite"
-  expect_ok "$repo/tests/run"
-  assert_eq "$(cat "$log")" "guards" "the guards tests/run runs"
-  mkdir -p "$WORK/git-all"
-  cat >"$WORK/git-all/git" <<EOF
-#!/usr/bin/env bash
-for arg in "\$@"; do
-  [ "\$arg" != ls-files ] || exit 128
-done
-exec "$(command -v git)" "\$@"
-EOF
-  chmod +x "$WORK/git-all/git"
-  : >"$log"
-  expect_fail env PATH="$WORK/git-all:$PATH" "$repo/tests/run"
-  grep -q "tests/run: git could not list the repo's files" "${LAST_LOG}" || die "tests/run passed a repo listing that failed"
-  [ ! -s "$log" ] || die "tests/run ran the guards after git could not list the repo's files"
-  printf '#!/bin/sh\necho posix\n' >"$repo/bin/posix"
-  expect_fail "$repo/tests/run"
-  grep -qF "bin/posix: shebang is #!/bin/sh" "${LAST_LOG}" || die "tests/run passed a kit script that is not bash"
-  rm "$repo/bin/posix"
-  local maker=mktemp form
-  for form in "\$($maker)" "\$($maker -t probe)" "\$( $maker -q )" "\`$maker -d\`"; do
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"$form\"" "rm -rf \"\$log\"" >"$repo/test/scratch"
-    expect_fail "$repo/tests/run"
-    grep -qF "test/scratch:3: a temp file made with no template lands outside the run folder on macOS" "${LAST_LOG}" ||
-      die "tests/run passed a test script whose temp file has no template: $form"
-  done
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"\$($maker -t probe.XXXXXX)\"" "rm -f \"\$log\"" \
-    >"$repo/test/scratch"
-  expect_ok "$repo/tests/run"
-  rm "$repo/test/scratch"
-  for form in "log=\"\$($maker -t probe.XXXXXX)\"" "log=\"\${TMPDIR:-.}/probe\"" "log=/tmp/probe" "log=\"/private/tmp/probe\"" \
-    "trap 'rm -f probe' EXIT"; do
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "$form" >"$repo/bin/scratch"
-    expect_fail "$repo/tests/run"
-    grep -qF "bin/scratch:3: handles a temp file itself; take temp files and exit work from bin/lib/tmp.sh" "${LAST_LOG}" ||
-      die "tests/run passed a kit script that handles a temp file itself: $form"
-  done
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"\$(dirname \"\$0\")/lib/tmp.sh\"" "log=\"\$(tmp_file probe)\"" \
-    "cache=\"\$PWD/tmp/cache\"" "trap 'exit 130' INT TERM" "echo \"\$log \$cache\"" >"$repo/bin/scratch"
-  expect_ok "$repo/tests/run"
-  rm "$repo/bin/scratch"
-  in_run "$WORK/parts-tmp" expect_ok env -u NODE_COMPILE_CACHE "$repo/tests/run" --force
-  left="$(left_in "$WORK/parts-tmp")"
-  [ -z "$left" ] || die "tests/run left temp files: $left"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
-    "mktemp \"\${TMPDIR:?}/tool.XXXXXX\" >/dev/null" >"$WORK/leaves-tmp"
-  chmod +x "$WORK/leaves-tmp"
-  in_run "$WORK/work-tmp" expect_ok "$WORK/leaves-tmp"
-  [ -z "$(left_in "$WORK/work-tmp")" ] || die "a test's tool left temp files: $(left_in "$WORK/work-tmp")"
-  in_run "$WORK/parts-tmp" expect_ok env -u NODE_COMPILE_CACHE /bin/bash "$repo/tests/run" --force
-  left="$(left_in "$WORK/parts-tmp")"
-  [ -z "$left" ] || die "tests/run under /bin/bash left temp files: $left"
 }
 
 rust_offline() {

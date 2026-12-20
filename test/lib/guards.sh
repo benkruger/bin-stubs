@@ -30,7 +30,7 @@ plant_bad_rules() {
     n=$((n + 1))
     printf '# Story\n\n## %s\n\nText.\n' "$heading" >"$rules/story$n.md"
   done
-  printf '# Cite\n\nSee \x60%s\x60, \x60%s\x60 and \x60%s\x60.\n' nowhere.md starter/.claude/rules/gone.md \
+  printf '# Cite\n\nSee \x60%s\x60, \x60%s\x60 and \x60%s\x60.\n' nowhere.md shell/.claude/rules/gone.md \
     .claude/rules/cite.md >"$rules/cite.md"
   mkdir -p "$rules/web"
   printf '# Api\n\nSee \x60auth.md\x60 and \x60cite.md\x60.\n' >"$rules/web/api.md"
@@ -66,7 +66,7 @@ check_bad_rules() {
     "mixed.md: frontmatter other than a paths: list, the only frontmatter a rule takes" "story.md: $narrative" \
     "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
     "story4.md: $narrative" "story5.md: $narrative" "story6.md: $narrative" \
-    "cite.md: cites missing nowhere.md" "cite.md: cites missing starter/.claude/rules/gone.md" \
+    "cite.md: cites missing nowhere.md" "cite.md: cites missing shell/.claude/rules/gone.md" \
     "linked.md: links to a file outside every .claude/rules folder, which bin/commit never reviews or stamps"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
@@ -108,8 +108,8 @@ bare_guards() {
   local repo
   repo="$(new_repo)"
   mkdir -p "$repo/tests" "$repo/bin/lib"
-  cp "$HERE/../starter/tests/guards" "$repo/tests/guards"
-  cp -R "$HERE/../starter/tests/lib" "$repo/tests/lib"
+  cp "$HERE/../tests/guards" "$repo/tests/guards"
+  cp -R "$HERE/../tests/lib" "$repo/tests/lib"
   cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
   printf '%s\n' "$repo"
 }
@@ -645,7 +645,7 @@ test_shellcheck_cache() {
   local repo stub calls real
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../starter" "$repo"
+  prime_repo "$repo"
   mkdir -p "$repo/bin/lib"
   cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
   stub="$WORK/stub"
