@@ -239,18 +239,11 @@ fake_cpus() {
 
 test_shell_free_slot() {
   say "shell bin/test starts the next twin as soon as any running one ends"
-  local lang=shell repo app stub="$WORK/two-cpus" started="$WORK/last-started" name
+  local lang=shell repo app stub="$WORK/two-cpus"
   fresh_app
   fake_cpus "$stub" 2
-  for name in aa zz; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
-    chmod +x "$app/$name"
-  done
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "for _ in \$(seq 1 100); do" \
-    "  [ ! -e \"$started\" ] || exit 0" '  sleep 0.1' 'done' 'exit 1' >"$app/test/aa_test.sh"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"$started\"" >"$app/test/zz_test.sh"
-  chmod +x "$app/test/aa_test.sh" "$app/test/zz_test.sh"
-  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  meeting_twins "$WORK/last-started"
+  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
 }
 
 swept_copy() {
@@ -300,10 +293,17 @@ EOF
   chmod +x "$stub/shellcheck"
   export MEET="$WORK/meet"
   mkdir "$MEET"
-  run_log env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/lint" --all
-  unset MEET
+  run_log on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/lint" --all
   assert_rc 2 "shell bin/lint with one batch that exits 1 and one that exits 2"
   assert_eq "$(cat "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" "what shell bin/lint printed"
+  fake_cpus "$stub" 1
+  rm -r "$MEET"
+  mkdir "$MEET"
+  run_log on_cpus "$stub" BIN_KNOB_BATCHES=2 APP_DIR="$app" "$repo/bin/_shell/lint" --all
+  unset MEET
+  assert_rc 2 "shell bin/lint on one core with its batches knob at 2"
+  assert_eq "$(cat "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" \
+    "what shell bin/lint printed with its batches knob at 2"
 }
 
 meets() {
@@ -358,7 +358,7 @@ test_shell_longest_first() {
   done
   printf '%s\t%s\t%s\n' 9 shell test/zz_test.sh 1 shell test/aa_test.sh 7 other test/aa_test.sh >"$times"
   printf 'not a time\n' >>"$times"
-  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   assert_eq "$(tr '\n' ' ' <"$seen")" "mm zz aa " "the start order: a twin with no time, then the longest"
   for name in aa add mm zz; do
     grep -qE "^[0-9]+${tab}shell${tab}test/${name}_test\.sh\$" "$times" || die "a full run saved no time for $name: $(cat "$times")"
@@ -369,7 +369,7 @@ test_shell_longest_first() {
   timed_twin "$app" mm "$seen" 'sleep 1.1'
   timed_twin "$app" zz "$seen" 'exit 1'
   printf '%s\t%s\t%s\n' 9 shell test/zz_test.sh >"$times"
-  expect_fail env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  expect_fail on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   grep -qx "9${tab}shell${tab}test/zz_test.sh" "$times" || die "a twin that failed lost its saved time: $(cat "$times")"
   grep -qE "^[1-9][0-9]*${tab}shell${tab}test/mm_test\.sh\$" "$times" || die "a twin that slept saved no seconds: $(cat "$times")"
 
@@ -379,18 +379,18 @@ test_shell_longest_first() {
 
   rm "$app/mm" "$app/test/mm_test.sh"
   timed_twin "$app" zz "$seen"
-  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   grep -q "mm_test" "$times" && die "a full run kept the time of a twin that is gone"
 
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stub/cut"
   chmod +x "$stub/cut"
   : >"$seen"
-  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the order cannot be worked out"
   rm "$stub/cut" "$times"
   mkdir "$times"
   : >"$seen"
-  expect_ok env PATH="$stub:$PATH" APP_DIR="$app" "$repo/bin/_shell/test" --all
+  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the times file cannot be read or written"
 }
 

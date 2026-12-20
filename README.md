@@ -109,6 +109,21 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast.
 
+### Tuned to the computer it runs on
+
+- Six settings say how many things run at once: `apps`, a shell app's test
+  `files`, the four `steps`, the `batches` a script hands its tool, the
+  `tools` one step starts, and the `tests` in one test file. Each has a
+  formula on the CPU count, so a computer nobody tuned still runs.
+- `bin/tune` finds the fastest values for one computer. It copies the repo
+  to a temp folder with no sentinels, runs the whole `bin/ci` there at each
+  setting, prints every time, and writes that computer's line in
+  `.ci-knobs`, as in `200854e0c7cd files=27 steps=4`. Commit the file.
+- A setting comes from `BIN_KNOB_<NAME>` in the environment first, then the
+  computer's line, then the formula. Another computer's line is ignored.
+- Run `bin/tune` on a new repo, on a computer with no line, and when
+  `bin/ci` has slowed. The `tune-ci` skill walks the agent through it.
+
 ### Temp files in one place
 
 - Every script takes its temp files from `bin/lib/tmp.sh`, which keeps them
@@ -186,6 +201,8 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 - `bin/scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
   `files <pathspec>`.
 - `bin/query "<sql>"` runs a read-only database query.
+- `bin/tune` times `bin/ci` at each setting on this computer and saves the
+  fastest in `.ci-knobs`.
 - `bin/merge` squashes a branch onto `main` through `bin/commit`;
   `bin/cleanup` removes the branches, and their worktrees, whose work is in
   `main`.

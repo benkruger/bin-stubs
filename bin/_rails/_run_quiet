@@ -2,16 +2,30 @@
 
 # shellcheck source=../lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/tmp.sh"
+# shellcheck source=../lib/cpus.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/cpus.sh"
 
 QUIET_PIDS=()
 QUIET_LABELS=()
 QUIET_LOGS=()
 
+quiet_together() {
+  knob tools
+  POOL=0
+  if [ "$KNOB" -gt 0 ]; then
+    pool_open "$KNOB" "$(tmp_dir run-quiet)/slots"
+  fi
+}
+
 start_quiet() {
   local label="$1" log
   shift
   log="$(tmp_file run-quiet)"
-  "$@" >"$log" 2>&1 </dev/null &
+  if [ "$POOL" -gt 0 ]; then
+    pooled "$@" >"$log" 2>&1 </dev/null &
+  else
+    "$@" >"$log" 2>&1 </dev/null &
+  fi
   QUIET_PIDS+=("$!")
   QUIET_LABELS+=("$label")
   QUIET_LOGS+=("$log")
@@ -33,6 +47,7 @@ finish_quiet() {
   QUIET_PIDS=()
   QUIET_LABELS=()
   QUIET_LOGS=()
+  POOL=0
   return "$rc"
 }
 

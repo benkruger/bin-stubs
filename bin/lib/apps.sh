@@ -94,6 +94,20 @@ workspace_member() {
   ' "$parent" "${d##*/}"
 }
 
+app_folders() {
+  local root="$1" d name
+  for d in "$root"/*/; do
+    [ -d "$d" ] || continue
+    name="${d%/}"
+    name="${name##*/}"
+    case "$name" in
+      bin | tests | checks | node_modules | vendor | target | .*) continue ;;
+    esac
+    ! git -C "$root" check-ignore -q "$name/" 2>/dev/null || continue
+    printf '%s\n' "$name"
+  done
+}
+
 is_app_dir() {
   local d="$1" x
   ! workspace_member "$d" || return 1

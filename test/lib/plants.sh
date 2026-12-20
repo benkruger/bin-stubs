@@ -3,6 +3,7 @@
 kit_plants() {
   mkdir -p "$1/tests/lib"
   printf 'root = true\n' >"$1/.editorconfig"
+  printf 'elsewhere files=2\n' >"$1/.ci-knobs"
   printf 'use strict;\n' >"$1/tests/lib/check.pl"
   [ "$2" != javascript ] || printf '{}\n' | tee "$1/.c8rc" >"$1/.nycrc"
 }
@@ -16,8 +17,8 @@ green_tally() {
 }
 
 kit_checked() {
-  ! grep -qE "\.editorconfig|check\.pl|\.c8rc|\.nycrc" "${LAST_LOG}" || die "$2 failed a kit file or tool config"
-  rm -rf "$1/.editorconfig" "$1/tests/lib" "$1/.c8rc" "$1/.nycrc"
+  ! grep -qE "\.editorconfig|\.ci-knobs|check\.pl|\.c8rc|\.nycrc" "${LAST_LOG}" || die "$2 failed a kit file or tool config"
+  rm -rf "$1/.editorconfig" "$1/.ci-knobs" "$1/tests/lib" "$1/.c8rc" "$1/.nycrc"
 }
 
 lint_leaves_no_cache() {

@@ -15,6 +15,8 @@ STRICT_FLAGS='["alwaysStrict", "noImplicitAny", "noImplicitThis", "strictBindCal
 tsc="$root/node_modules/.bin/tsc"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/cpus.sh
+. "$here/../lib/cpus.sh"
 scratch="$(tmp_dir bin-typescript-build)"
 config="$scratch/shown.json"
 listed="$scratch/listed"
@@ -50,14 +52,24 @@ if [ "$root_app" -eq 1 ]; then
   done
 fi
 
-"$tsc" --showConfig >"$config" 2>&1 &
-shown=$!
+knob tools
+shown=""
+shown_rc=0
+if [ "$KNOB" -eq 1 ]; then
+  "$tsc" --showConfig >"$config" 2>&1 || shown_rc=$?
+else
+  "$tsc" --showConfig >"$config" 2>&1 &
+  shown=$!
+fi
 status=0
 if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
   npm run build || status=1
 fi
 [ "${#siblings[@]}" -gt 0 ] || "$tsc" --noEmit || status=1
-if ! wait "$shown"; then
+if [ -n "$shown" ]; then
+  wait "$shown" || shown_rc=$?
+fi
+if [ "$shown_rc" -ne 0 ]; then
   cat "$config" >&2
   exit 1
 fi

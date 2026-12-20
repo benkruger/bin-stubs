@@ -387,7 +387,7 @@ test_steps_stop() {
       slow_to_stop "$repo/bin/_$lang/$name"
     done
     app="$(cd "$repo/$lang" && pwd)"
-    stopped_clean "$lang ci" INT "$home" 12 env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
+    stopped_clean "$lang ci" INT "$home" 12 env BIN_KNOB_STEPS=4 PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
     for name in format lint test; do
       printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_$lang/$name"
     done

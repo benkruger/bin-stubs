@@ -2,6 +2,8 @@
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN_STUBS="$(cd "$HERE/.." && pwd)"
+# shellcheck source=../../bin/lib/cpus.sh
+. "$BIN_STUBS/bin/lib/cpus.sh"
 # shellcheck source=harness.sh
 . "$HERE/lib/harness.sh"
 # shellcheck source=seeds.sh
@@ -32,6 +34,10 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/language.sh"
 # shellcheck source=twins.sh
 . "$HERE/lib/twins.sh"
+# shellcheck source=knobs.sh
+. "$HERE/lib/knobs.sh"
+# shellcheck source=tune.sh
+. "$HERE/lib/tune.sh"
 # shellcheck source=lint_plants.sh
 . "$HERE/lib/lint_plants.sh"
 # shellcheck source=build_plants.sh

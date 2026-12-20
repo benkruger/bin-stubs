@@ -226,8 +226,15 @@ run_all() {
   local logs="$1" runner="$2" name rc failed=0 i=0 pids=()
   shift 2
   mkdir -p "$logs"
+  knob tests
+  rm -f "$logs/slots"
+  pool_open "$KNOB" "$logs/slots"
   for name in "$@"; do
-    "$runner" "$name" >"$logs/$name" 2>&1 &
+    if [ "$POOL" -gt 0 ]; then
+      pooled "$runner" "$name" >"$logs/$name" 2>&1 &
+    else
+      "$runner" "$name" >"$logs/$name" 2>&1 &
+    fi
     pids+=("$!")
   done
   for name in "$@"; do
@@ -237,5 +244,6 @@ run_all() {
     cat "$logs/$name"
     [ "$rc" -eq 0 ] || failed=1
   done
+  POOL=0
   return "$failed"
 }

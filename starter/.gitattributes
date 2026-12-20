@@ -14,6 +14,7 @@ bin/scan linguist-vendored
 bin/stamp-rules linguist-vendored
 bin/start linguist-vendored
 bin/test linguist-vendored
+bin/tune linguist-vendored
 bin/_* linguist-vendored
 bin/_*/** linguist-vendored
 bin/lib/** linguist-vendored

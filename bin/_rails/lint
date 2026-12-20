@@ -50,6 +50,7 @@ elif [ "${#NESTED_APPS[@]}" -gt 0 ]; then
   all=0
 fi
 
+quiet_together
 if [ "$all" -eq 1 ]; then
   start_quiet "rails (rubocop)" bundle exec rubocop --no-parallel --enable-pending-cops --format quiet --display-cop-names \
     ${layout[@]+"${layout[@]}"}

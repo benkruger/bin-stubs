@@ -2,6 +2,8 @@
 
 # shellcheck source=tmp.sh
 . "${BASH_SOURCE[0]%/*}/tmp.sh"
+# shellcheck source=cpus.sh
+. "${BASH_SOURCE[0]%/*}/cpus.sh"
 
 STEP_NAMES=()
 STEP_PIDS=()
@@ -19,6 +21,11 @@ steps_init() {
   STEPS_NO_RECORD=0
   [ "${6:-}" != "--no-record" ] || STEPS_NO_RECORD=1
   trap 'tmp_stop 5; exit 130' INT TERM HUP
+  knob steps
+  POOL=0
+  if [ "$KNOB" -lt 4 ]; then
+    pool_open "$KNOB" "$(tmp_dir bin-steps)/slots"
+  fi
 }
 
 start_step() {
@@ -31,7 +38,11 @@ start_step() {
     return 0
   fi
   step_log="$STEPS_LOG.$name"
-  "$@" >"$step_log" 2>&1 &
+  if [ "$POOL" -gt 0 ]; then
+    pooled "$@" >"$step_log" 2>&1 &
+  else
+    "$@" >"$step_log" 2>&1 &
+  fi
   STEP_PIDS+=("$!")
   STEP_LOGS+=("$step_log")
 }

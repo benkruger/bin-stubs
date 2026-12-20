@@ -5,6 +5,8 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/cpus.sh
+. "$here/../lib/cpus.sh"
 
 # shellcheck source=lib/scripts.sh
 . "$here/lib/scripts.sh"
@@ -21,7 +23,8 @@ while IFS= read -r path; do
 done < <(printf '%s\n' "$listing" | shell_scripts)
 [ "${#scripts[@]}" -gt 0 ] || exit "$fail"
 parsed="$(tmp_dir bin-shell-build)"
-jobs="$(getconf _NPROCESSORS_ONLN)"
+knob batches
+jobs="$KNOB"
 parse_every() {
   local i
   local opts

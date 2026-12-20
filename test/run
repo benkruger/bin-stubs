@@ -2,4 +2,4 @@
 set -euo pipefail
 # shellcheck source=lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite.sh"
-run_tests test_settings test_copies_match test_die_fixture test_helper_failure test_runs_in_work test_copy_swept test_pins test_mac_only_on_mac test_mac_only_off_mac test_sections_ios_on_mac test_sections_ios_off_mac test_sections_shell_off_mac test_no_removed_changed_command test_no_removed_passes_folder
+run_tests test_settings test_copies_match test_die_fixture test_helper_failure test_runs_in_work test_copy_swept test_knob_tests test_skills test_pins test_mac_only_on_mac test_mac_only_off_mac test_sections_ios_on_mac test_sections_ios_off_mac test_sections_shell_off_mac test_no_removed_changed_command test_no_removed_passes_folder

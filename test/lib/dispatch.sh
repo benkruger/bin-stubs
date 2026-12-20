@@ -227,6 +227,9 @@ EOF
   printf 'x\n' >"$repo/a/x.txt"
   expect_fail perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/build"
   assert_eq "$(row_of a "$(summary)")" "FAIL" "an app whose run left no result"
+  run_log within 60 env BIN_KNOB_APPS=1 "$repo/bin/build"
+  assert_rc 1 "bin/build, one app at a time, with two apps that each kill their own run"
+  assert_eq "$(row_of root "$(summary)") $(row_of a "$(summary)")" "FAIL FAIL" "two apps that each kill their own run, one at a time"
 }
 
 test_dispatch_path_args() {
@@ -539,7 +542,7 @@ test_root_check() {
 
 test_steps() {
   say "bin/ci runs an app's four steps at once"
-  local repo name lang app serial="" stubs="$WORK/steps-stubs"
+  local repo lang app serial="" stubs="$WORK/steps-stubs"
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -548,22 +551,10 @@ test_steps() {
   chmod +x "$stubs/npm"
   export RUNNING="$WORK/steps-running"
   for lang in typescript javascript python rails rust ios shell; do
-    mkdir -p "$repo/$lang" "$RUNNING"
-    printf '%s\n' "$lang" >"$repo/$lang/app.txt"
-    for name in format lint build test; do
-      cat >"$repo/bin/_$lang/$name" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-touch "$RUNNING/$$"
-sleep 1
-find "$RUNNING" -type f | wc -l >>"$RUNNING.counts"
-rm "$RUNNING/$$"
-EOF
-    done
-    rm -f "$RUNNING.counts"
+    counting_steps "$repo" "$lang"
     app="$(cd "$repo/$lang" && pwd)"
-    expect_ok env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
-    [ "$(sort -n "$RUNNING.counts" | tail -n 1 | tr -d ' ')" -ge 2 ] || serial+=" $lang"
+    expect_ok untuned PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
+    [ "$(most_at_once)" -ge 2 ] || serial+=" $lang"
   done
   unset RUNNING
   [ -z "$serial" ] || die "bin/ci ran its steps one at a time:$serial"
@@ -572,41 +563,17 @@ EOF
 test_jobs() {
   mac_only test_jobs || return 0
   say "the dispatcher caps how many apps run at once"
-  local repo name cap
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
-  for name in a b c d e; do
-    mkdir -p "$repo/$name/test"
-    printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
-    chmod +x "$repo/$name/test/run"
-  done
-  cat >"$repo/bin/_shell/build" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-touch "$RUNNING/$$"
-if [ "${APP_DIR##*/}" = a ]; then
-  for _ in $(seq 1 100); do
-    [ "$(find "$RUNNING" -type f | wc -l)" -lt 2 ] || break
-    sleep 0.1
-  done
-fi
-find "$RUNNING" -type f | wc -l >>"$RUNNING.counts"
-printf '%s\n' "$*" >>"$RUNNING.args"
-sleep 0.3
-rm "$RUNNING/$$"
-EOF
-  export RUNNING="$WORK/running"
-  mkdir -p "$RUNNING"
+  local repo cap
+  jobs_repo
   expect_ok "$repo/bin/build" --jobs 2
-  assert_eq "$(sort -n "$RUNNING.counts" | tail -n 1 | tr -d ' ')" 2 "the most apps --jobs 2 ran at once"
+  assert_eq "$(most_at_once)" 2 "the most apps --jobs 2 ran at once"
   grep -q -- "--jobs" "$RUNNING.args" && die "the dispatcher passed --jobs to an app"
   cap=$(($(getconf _NPROCESSORS_ONLN) / 2))
   [ "$cap" -ge 1 ] || cap=1
   [ "$cap" -le 4 ] || cap=4
   : >"$RUNNING.counts"
-  expect_ok "$repo/bin/build"
-  [ "$(sort -n "$RUNNING.counts" | tail -n 1 | tr -d ' ')" -le "$cap" ] || die "ran more than $cap apps at once"
+  expect_ok untuned "$repo/bin/build"
+  [ "$(most_at_once)" -le "$cap" ] || die "ran more than $cap apps at once"
   expect_fail "$repo/bin/build" --jobs 0
   grep -q "takes a whole number of at least 1" "${LAST_LOG}" || die "--jobs 0 was accepted"
   run_log script -q /dev/null "$repo/bin/build" --jobs 2
