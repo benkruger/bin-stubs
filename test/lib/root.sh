@@ -141,15 +141,6 @@ root_types() {
   jq 'del(.compilerOptions.types)' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
   mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
   in_run "$WORK/leak-tmp" expect_ok leaf "$app" typescript build --all
-  cp "$app/node_modules/typescript/package.json" "$WORK/typescript.keep"
-  jq '.version = "5.9.3"' "$WORK/typescript.keep" >"$app/node_modules/typescript/package.json"
-  in_run "$WORK/leak-tmp" expect_fail env FLOW_CHECKED_APP="$app" APP_DIR="$app" "$app/bin/_typescript/build" --all
-  grep -qF "bin/build: $WORK/leak-tmp/node_modules/@types would add its type packages to this check" "${LAST_LOG}" ||
-    die "a root typescript app's build let type packages above its temp folder into the type check"
-  jq '.compilerOptions.types = []' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
-  mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
-  in_run "$WORK/leak-tmp" expect_ok env FLOW_CHECKED_APP="$app" APP_DIR="$app" "$app/bin/_typescript/build" --all
-  cp "$WORK/typescript.keep" "$app/node_modules/typescript/package.json"
   return 0
 }
 

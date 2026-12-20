@@ -20,25 +20,8 @@ config="$scratch/shown.json"
 listed="$scratch/listed"
 
 type_lookup_dir() {
-  local app above="" at="$scratch" dir levels=() major
-  app="$(pwd -P)"
-  major="$(jq -r '.version | split(".")[0]' node_modules/typescript/package.json 2>/dev/null)" || major=""
-  if [[ ! "$major" =~ ^[0-9]+$ ]] || [ "$major" -lt 6 ]; then
-    jq -e '.compilerOptions | has("types")' "$config" >/dev/null || above="${scratch%/*}"
-  fi
-  while [ -n "$above" ]; do
-    case "$app/" in
-      "$above"/*) ;;
-      *)
-        if [ -e "$above/node_modules/@types" ]; then
-          echo "bin/build: $above/node_modules/@types would add its type packages to this check; delete $above/node_modules or set types in tsconfig.json" >&2
-          return 1
-        fi
-        ;;
-    esac
-    above="${above%/*}"
-  done
-  dir="$app"
+  local at="$scratch" dir levels=()
+  dir="$(pwd -P)"
   while [ -n "$dir" ]; do
     levels=("$dir" ${levels[@]+"${levels[@]}"})
     dir="${dir%/*}"

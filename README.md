@@ -209,9 +209,6 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 - "run bin/dependencies": packages are missing or do not match the lockfile.
 - A toolchain mismatch names the pinned version; install that version.
 - An app slower than its recorded `.ci-timeout` fails; make it faster.
-- "would add its type packages to this check": TypeScript before 6 found an
-  `@types` folder above `/tmp`'s temp folders; delete the `node_modules` it
-  names, or set `types` in `tsconfig.json`.
 
 ## What the agent never does
 
