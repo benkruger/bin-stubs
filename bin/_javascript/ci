@@ -4,6 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 
 force=0
 clean=0
@@ -114,9 +116,8 @@ if [ "$changed" -eq 1 ]; then
   label="$(basename "$root")"
   echo ""
   echo "═══ $label ════════════════════════════════════"
-  log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
-  audit_log="$(mktemp "${TMPDIR:-/tmp}/bin-audit.XXXXXX")"
-  trap 'rm -f "$log" "$log".* "$audit_log"' EXIT
+  log="$(tmp_file bin-ci)"
+  audit_log="$(tmp_file bin-audit)"
   npm audit --audit-level=moderate >"$audit_log" 2>&1 &
   audit_pid=$!
   # shellcheck source=../lib/steps.sh
@@ -156,8 +157,7 @@ fi
 pre_hash="$(tree_hash)"
 
 if [[ "$force" -eq 0 ]] && passes_held "$pre_hash" format lint build test; then
-  audit_log="$(mktemp "${TMPDIR:-/tmp}/bin-audit.XXXXXX")"
-  trap 'rm -f "$audit_log"' EXIT
+  audit_log="$(tmp_file bin-audit)"
   if ! npm audit --audit-level=moderate >"$audit_log" 2>&1; then
     audit_red "$audit_log"
     exit 1
@@ -168,8 +168,7 @@ fi
 label="$(basename "$root")"
 echo ""
 echo "═══ $label ════════════════════════════════════"
-log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
-trap 'rm -f "$log" "$log".*' EXIT
+log="$(tmp_file bin-ci)"
 
 if ! packages_check "$root"; then
   echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
@@ -177,8 +176,7 @@ if ! packages_check "$root"; then
 fi
 export FLOW_CHECKED_APP="$root"
 
-audit_log="$(mktemp "${TMPDIR:-/tmp}/bin-audit.XXXXXX")"
-trap 'rm -f "$log" "$log".* "$audit_log"' EXIT
+audit_log="$(tmp_file bin-audit)"
 npm audit --audit-level=moderate >"$audit_log" 2>&1 &
 audit_pid=$!
 

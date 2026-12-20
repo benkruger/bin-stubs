@@ -41,13 +41,16 @@ for cap in "${CAPS[@]}"; do
   fi
 done
 
-probe="$(mktemp -d "${TMPDIR:-/tmp}/guards-caps.XXXXXX")"
-trap 'rm -rf "$probe"' EXIT
-mkdir -p "$probe/tests" "$probe/.claude/rules"
+ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
+# shellcheck source=/dev/null
+. "$ROOT/bin/lib/tmp.sh"
+probe="$(tmp_dir guards-caps)"
+mkdir -p "$probe/tests" "$probe/.claude/rules" "$probe/bin/lib"
 cp "$HERE/guards" "$probe/tests/guards"
 cp -R "$HERE/lib" "$probe/tests/lib"
+cp "$ROOT/bin/lib/tmp.sh" "$probe/bin/lib/tmp.sh"
 git -C "$probe" init -q
-printf '/tests/\n' >"$probe/.gitignore"
+printf '/tests/\n/bin/\n' >"$probe/.gitignore"
 head -c 65537 /dev/zero | tr '\0' 'a' >"$probe/big.txt"
 {
   printf '# Long\n\n'
@@ -86,7 +89,5 @@ for finding in "big.txt: 65537 bytes, over the 65536-byte cap" ".claude/rules/lo
       ;;
   esac
 done
-rm -rf "$probe"
-trap - EXIT
 
 exec "$HERE/guards"

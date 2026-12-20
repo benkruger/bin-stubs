@@ -3,13 +3,17 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 packages_check "$root" || exit 1
 
-log="$(mktemp "${TMPDIR:-/tmp}/bin-rails-qa.XXXXXX")"
-trap 'rm -f "$log"' EXIT
+# shellcheck source=lib/coverage.sh
+. "$here/lib/coverage.sh"
+coverage_home
+log="$(tmp_file bin-rails-qa)"
 rc=0
 bundle exec rails test:system "$@" 2>&1 | tee "$log" || rc=$?
 if [ "$rc" -ne 0 ] && { [ "$rc" -ne 2 ] ||

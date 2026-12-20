@@ -28,9 +28,10 @@ fail() {
   echo "guards: $*" >&2
   failures=$((failures + 1))
 }
-scan_errors="$(mktemp "${TMPDIR:-/tmp}/guards.XXXXXX")"
-scan_failures="$(mktemp "${TMPDIR:-/tmp}/guards-failures.XXXXXX")"
-trap 'rm -f "$scan_errors" "$scan_failures"' EXIT
+# shellcheck source=/dev/null
+. "$ROOT/bin/lib/tmp.sh"
+scan_errors="$(tmp_file guards)"
+scan_failures="$(tmp_file guards-failures)"
 export scan_errors scan_failures
 
 grep_scan() {

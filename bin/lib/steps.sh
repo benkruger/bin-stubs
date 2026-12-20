@@ -1,20 +1,11 @@
 #!/usr/bin/env bash
 
+# shellcheck source=tmp.sh
+. "${BASH_SOURCE[0]%/*}/tmp.sh"
+
 STEP_NAMES=()
 STEP_PIDS=()
 STEP_LOGS=()
-
-steps_stop() {
-  local pid
-  for pid in "${STEP_PIDS[@]+"${STEP_PIDS[@]}"}"; do
-    [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
-  done
-  for pid in "${STEP_PIDS[@]+"${STEP_PIDS[@]}"}"; do
-    [ -z "$pid" ] || wait "$pid" 2>/dev/null || true
-  done
-  rm -f "$STEPS_LOG" "$STEPS_LOG".*
-  exit 130
-}
 
 steps_init() {
   STEP_NAMES=()
@@ -27,7 +18,7 @@ steps_init() {
   STEPS_WARNINGS="$5"
   STEPS_NO_RECORD=0
   [ "${6:-}" != "--no-record" ] || STEPS_NO_RECORD=1
-  trap steps_stop INT TERM HUP
+  trap 'tmp_stop 5; exit 130' INT TERM HUP
 }
 
 start_step() {
@@ -79,7 +70,6 @@ finish_steps() {
       echo "bin/ci: step '$name' printed a warning (above); a warning fails the gate" >>"$STEPS_LOG"
       rc=1
     fi
-    rm -f "${STEP_LOGS[$i]}"
     mark="✓"
     if [ "$rc" -eq 0 ]; then
       [ "$STEPS_NO_RECORD" -ne 0 ] || pass_save "$name" "$STEPS_HASH"

@@ -2,9 +2,8 @@
 
 # shellcheck source=../../lib/deletions.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
-
-APP_FILES_LISTED=""
-trap 'rm -f "${APP_FILES_LISTED:-}"' EXIT
+# shellcheck source=../../lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
 at_repo_root() {
   if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
@@ -26,24 +25,19 @@ app_file() {
 }
 
 app_files() {
-  local path root_app links=""
+  local path root_app links="" listed
   if [ "${1:-}" = --links ]; then
     links=1
     shift
   fi
   APP_FILES=()
   root_app="$(at_repo_root)"
-  APP_FILES_LISTED="$(mktemp "${TMPDIR:-/tmp}/bin-ios-files.XXXXXX")"
-  if ! git ls-files -z --cached --others --exclude-standard -- "$@" >"$APP_FILES_LISTED"; then
-    rm -f "$APP_FILES_LISTED"
-    return 1
-  fi
+  listed="$(tmp_file bin-ios-files)"
+  git ls-files -z --cached --others --exclude-standard -- "$@" >"$listed" || return 1
   while IFS= read -r -d '' path; do
     app_file "$path" "$root_app" "$links" || continue
     APP_FILES+=("$path")
-  done <"$APP_FILES_LISTED"
-  rm -f "$APP_FILES_LISTED"
-  APP_FILES_LISTED=""
+  done <"$listed"
 }
 
 swift_files() {

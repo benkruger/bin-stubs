@@ -3,6 +3,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 packages_check "$PWD" || exit 1
@@ -64,8 +66,7 @@ mirror_check() {
 }
 
 if [ "$check" -eq 1 ]; then
-  mirror="$(mktemp -d "${TMPDIR:-/tmp}/bin-ios-format.XXXXXX")"
-  trap 'rm -rf "$mirror" "${APP_FILES_LISTED:-}"' EXIT
+  mirror="$(tmp_dir bin-ios-format)"
   rc=0
   mirror_check || rc=$?
   [ "$rc" -eq 2 ] || exit "$rc"

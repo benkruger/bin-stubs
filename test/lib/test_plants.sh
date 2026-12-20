@@ -32,7 +32,7 @@ section_test_plants() {
       expect_fail leaf "$app" "$lang" test
       grep -q "LoadTests.swift: 0%" "${LAST_LOG}" || die "$lang let a source named like a test escape coverage"
       rm "$app/Sources/App/LoadTests.swift"
-      mkdir -p "$WORK/cut-coverage/stubs" "$WORK/cut-coverage/tmp"
+      mkdir -p "$WORK/cut-coverage/stubs"
       cat >"$WORK/cut-coverage/stubs/xcrun" <<EOF
 #!/usr/bin/env bash
 if [ "\$1 \$2" = "llvm-cov export" ]; then
@@ -41,11 +41,11 @@ fi
 exec "$(command -v xcrun)" "\$@"
 EOF
       chmod +x "$WORK/cut-coverage/stubs/xcrun"
-      run_log env PATH="$WORK/cut-coverage/stubs:$PATH" TMPDIR="$WORK/cut-coverage/tmp" APP_DIR="$app" \
+      in_run "$WORK/cut-coverage/tmp" run_log env PATH="$WORK/cut-coverage/stubs:$PATH" APP_DIR="$app" \
         perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/test"
       [ "$LAST_RC" -ne 0 ] || die "$lang test passed a run cut short while exporting coverage"
       [ ! -e "$app/.coverage.json" ] || die "$lang test left its coverage in the app when cut short"
-      ! compgen -G "$WORK/cut-coverage/tmp/bin-ios-coverage.*" >/dev/null || die "$lang test left its coverage file when cut short"
+      [ -z "$(scripts_left "$WORK/cut-coverage/tmp")" ] || die "$lang test left temp files when cut short: $(scripts_left "$WORK/cut-coverage/tmp")"
       cp "$app/Package.swift" "$WORK/package.keep"
       perl -0pi -e 's/^([ \t]*)(\.target\(name: "App"\),\n)/$1$2$1.target(name: "Tool"),\n/m' "$app/Package.swift"
       grep -q 'target(name: "Tool")' "$app/Package.swift" || die "ios untested target plant did not land"
@@ -161,6 +161,12 @@ rails_test_plants() {
   rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures" "$app/test/dummy"
   decoy_coverage "$app" rb
   cp "$app/test/test_helper.rb" "$WORK/helper.keep"
+  perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  coverage_dir 'elsewhere'\n/" "$app/test/test_helper.rb"
+  expect_ok leaf "$app" "$lang" test --all
+  grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
+    die "$lang test lost the coverage of an app that names its own coverage folder"
+  [ ! -e "$app/coverage" ] && [ ! -e "$app/elsewhere" ] || die "$lang test wrote SimpleCov's results inside the app"
+  cp "$WORK/helper.keep" "$app/test/test_helper.rb"
   perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  skip '\/app\/'\n/" "$app/test/test_helper.rb"
   expect_fail leaf "$app" "$lang" test --all
   grep -q "app/models/add.rb has no coverage row" "${LAST_LOG}" || die "$lang let a SimpleCov filter hide a source"

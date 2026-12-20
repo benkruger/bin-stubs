@@ -2,13 +2,14 @@
 
 # shellcheck source=scripts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/scripts.sh"
+# shellcheck source=../../lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
 root_vendored() {
   local attrs
-  attrs="$(mktemp -d "${TMPDIR:-/tmp}/bin-shell-attrs.XXXXXX")"
+  attrs="$(tmp_dir bin-shell-attrs)"
   git init -q "$attrs" && cp .gitattributes "$attrs/" &&
     git -C "$attrs" check-attr --stdin linguist-vendored | awk -F': ' '$3 == "set" || $3 == "true" { print $1 }'
-  rm -rf "$attrs"
 }
 
 shell_sources() {

@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
+
+# shellcheck source=../lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/tmp.sh"
+
 QUIET_PIDS=()
 QUIET_LABELS=()
 QUIET_LOGS=()
 
-quiet_dir() {
-  if [ -z "${QUIET_DIR:-}" ]; then
-    QUIET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/run-quiet.XXXXXX")"
-    trap 'rm -rf "$QUIET_DIR"' EXIT
-  fi
-}
-
 start_quiet() {
   local label="$1" log
   shift
-  quiet_dir
-  log="$(mktemp "$QUIET_DIR/log.XXXXXX")"
+  log="$(tmp_file run-quiet)"
   "$@" >"$log" 2>&1 </dev/null &
   QUIET_PIDS+=("$!")
   QUIET_LABELS+=("$label")
@@ -33,7 +29,6 @@ finish_quiet() {
     else
       echo "  ✓ ${QUIET_LABELS[$i]}"
     fi
-    rm -f "${QUIET_LOGS[$i]}"
   done
   QUIET_PIDS=()
   QUIET_LABELS=()

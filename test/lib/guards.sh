@@ -107,9 +107,10 @@ check_bad_claude() {
 bare_guards() {
   local repo
   repo="$(new_repo)"
-  mkdir -p "$repo/tests"
+  mkdir -p "$repo/tests" "$repo/bin/lib"
   cp "$HERE/../starter/tests/guards" "$repo/tests/guards"
   cp -R "$HERE/../starter/tests/lib" "$repo/tests/lib"
+  cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
   printf '%s\n' "$repo"
 }
 
@@ -645,6 +646,8 @@ test_shellcheck_cache() {
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../starter" "$repo"
+  mkdir -p "$repo/bin/lib"
+  cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
   stub="$WORK/stub"
   calls="$WORK/shellcheck-calls"
   real="$(command -v shellcheck)"

@@ -45,8 +45,7 @@ die() {
     cat "${LAST_LOG}" >&2
   fi
   local kept
-  if [ -n "${KEEP:-}" ] && [ -d "$KEEP" ] && kept="$(mktemp -d "${FIXTURE_DIR:-${TMPDIR:-/tmp}}/bin-stubs-fixture.XXXXXX")" &&
-    mv "$KEEP" "$kept/"; then
+  if [ -n "${KEEP:-}" ] && [ -d "$KEEP" ] && kept="$(BIN_TMP_HOME="$FIXTURE_HOME" tmp_keep fixture)" && mv "$KEEP" "$kept/"; then
     echo "fixture: $kept/${KEEP##*/}" >&2
   fi
   exit 1
@@ -114,18 +113,38 @@ litter() { printf '%s\n' "$1" >>"$WORK/litter"; }
 sweep_work() {
   local path
   while IFS= read -r path; do
-    rm -f "$path"
+    rm -rf "$path"
   done < <(find "$WORK" -name litter -type f -exec cat {} + 2>/dev/null)
   rm -rf "$WORK"
 }
 
+ALONE=(env -u BIN_TMP_HOME -u BIN_TMP_RUN -u BIN_TMP_OWNER)
+
+alone() { "${ALONE[@]}" "$@"; }
+
+in_run() {
+  local dir="$1"
+  shift
+  mkdir -p "$dir"
+  BIN_TMP_RUN="$dir" BIN_TMP_OWNER="$$" TMPDIR="$dir" "$@"
+}
+
+left_in() {
+  [ ! -d "$1" ] || (cd "$1" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ')
+}
+
+scripts_left() {
+  [ ! -d "$1" ] || (cd "$1" && find . -mindepth 1 -maxdepth 2 -path './[0-9]*' | LC_ALL=C sort | tr '\n' ' ')
+}
+
 start_work() {
-  FIXTURE_DIR="${TMPDIR:-/tmp}"
-  WORK="$(mktemp -d "$FIXTURE_DIR/bin-stubs-tests.XXXXXX")"
+  # shellcheck source=../../bin/lib/tmp.sh
+  . "${BASH_SOURCE[0]%/*}/../../bin/lib/tmp.sh"
+  FIXTURE_HOME="$BIN_TMP_HOME"
+  WORK="$(tmp_dir tests)"
   export NODE_COMPILE_CACHE="$WORK/node-compile-cache"
-  export TMPDIR="$WORK/tmp"
-  mkdir -p "$TMPDIR"
-  trap 'stop_spin; sweep_work' EXIT
+  tmp_nest "$WORK/tmp" "$WORK/home"
+  tmp_on_exit 'stop_spin; sweep_work'
   set -o errtrace
   shopt -s inherit_errexit
   trap 'echo "FAIL: ${SAY:-suite}: line $LINENO exited $?: $BASH_COMMAND" >&2' ERR

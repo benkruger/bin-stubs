@@ -105,6 +105,23 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast.
 
+### Temp files in one place
+
+- Every script takes its temp files from `bin/lib/tmp.sh`, which keeps them
+  in one folder per branch: `/tmp/<repo>-<id>/<branch>`, with `main` for the
+  repo root.
+- The command you run makes one folder there for its run and points `TMPDIR`
+  at it, so its tools write there too. It deletes the folder when it ends. A
+  run cut short stops what it started, waits for it, then deletes.
+- A run that was killed leaves its folder; the next run on that branch
+  deletes it.
+- What should outlive a run goes in `kept/` there: a failed `bin/qa`'s
+  report and a refused rule review's log. `bin/start` wipes a new branch's
+  folder, `bin/cleanup` deletes the folder of every branch that is gone, and
+  anything kept for 7 days is deleted.
+- SimpleCov's results and the TypeScript build's scratch config go there
+  too, so a run writes nothing into the app.
+
 ### Guards and rules
 
 - `tests/guards` runs inside `bin/ci` and checks what no single tool covers:
@@ -192,6 +209,9 @@ whose hooks do not run `.claude/hooks/require-bin`, and a `CLAUDE.md` over
 - "run bin/dependencies": packages are missing or do not match the lockfile.
 - A toolchain mismatch names the pinned version; install that version.
 - An app slower than its recorded `.ci-timeout` fails; make it faster.
+- "would add its type packages to this check": TypeScript before 6 found an
+  `@types` folder above `/tmp`'s temp folders; delete the `node_modules` it
+  names, or set `types` in `tsconfig.json`.
 
 ## What the agent never does
 

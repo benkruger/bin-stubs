@@ -6,6 +6,8 @@ GATE_DRIVER="${BASH_SOURCE[1]%/*}"
 [ "$GATE_DRIVER" != "${BASH_SOURCE[1]}" ] || GATE_DRIVER=.
 # shellcheck source=apps.sh
 . "${GATE_LIB:-/}/apps.sh"
+# shellcheck source=tmp.sh
+. "${GATE_LIB:-/}/tmp.sh"
 GATE_LIB="$(cd "${GATE_LIB:-/}" && pwd)"
 GATE_DRIVER="$(cd "${GATE_DRIVER:-/}" && pwd)"
 
@@ -168,9 +170,7 @@ untracked_kept() {
 
 content_tree() {
   local dir real prefix tree rc=0
-  dir="$(mktemp -d "${TMPDIR:-/tmp}/bin-lib-tree-sentinel.XXXXXX")"
-  trap 'rm -rf "$dir"' EXIT
-  trap 'exit 130' INT TERM HUP
+  dir="$(tmp_dir bin-lib-tree-sentinel)"
   real="$(git rev-parse --path-format=absolute --git-path index)" || rc=$?
   [ "$rc" -ne 0 ] || [ ! -f "$real" ] || cp "$real" "$dir/index" || rc=$?
   prefix="$(git rev-parse --show-prefix)" || rc=$?
@@ -181,8 +181,6 @@ content_tree() {
       GIT_INDEX_FILE="$dir/index" git rm -r -q --cached --ignore-unmatch -- ':(glob)**/.ci-timeout' "$@" &&
       tree="$(GIT_INDEX_FILE="$dir/index" git write-tree ${prefix:+"--prefix=$prefix"})" || rc=$?
   fi
-  rm -rf "$dir"
-  trap - EXIT INT TERM HUP
   [ "$rc" -eq 0 ] || return "$rc"
   printf '%s\n' "$tree"
 }

@@ -15,6 +15,8 @@ export UV_NO_SYNC=1
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 # shellcheck source=../lib/deletions.sh
@@ -27,10 +29,9 @@ else
   export PYTHONPATH="${root}${PYTHONPATH:+:$PYTHONPATH}"
 fi
 
-covjson="$(mktemp "${TMPDIR:-/tmp}/bin-python-test.XXXXXX")"
-covrc="$(mktemp "${TMPDIR:-/tmp}/bin-python-test.XXXXXX")"
-covdata="$(mktemp -d "${TMPDIR:-/tmp}/bin-python-test.XXXXXX")"
-trap 'rm -rf "$covjson" "$covrc" "$covdata"' EXIT
+covjson="$(tmp_file bin-python-test)"
+covrc="$(tmp_file bin-python-test)"
+covdata="$(tmp_dir bin-python-test)"
 export COVERAGE_FILE="$covdata/.coverage" PYTHONDONTWRITEBYTECODE=1
 cat >"$covrc" <<'EOF'
 [run]

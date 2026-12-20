@@ -14,8 +14,9 @@ if [ "$#" -eq 0 ]; then
   echo "usage: bin/stamp-rules <rule file>..." >&2
   exit 2
 fi
-tmp="$(mktemp "${TMPDIR:-/tmp}/bin-stamp-rules.XXXXXX")"
-trap 'rm -f "$tmp"' EXIT
+# shellcheck source=lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
+tmp="$(tmp_file bin-stamp-rules)"
 for f in "$@"; do
   stamp_one "$f"
 done

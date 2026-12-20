@@ -340,10 +340,9 @@ EOF
   expect_ok leaf "$app" "$lang" format --all
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "xcode app"
-  mkdir -p "$WORK/xcode-tmp"
-  TMPDIR="$WORK/xcode-tmp" expect_ok leaf "$app" "$lang" ci
-  leaked="$(find "$WORK/xcode-tmp" -mindepth 1 -maxdepth 1 -name 'bin-*')"
-  [ -z "$leaked" ] || die "ios ci left temp files: $(printf '%s' "$leaked" | tr '\n' ' ')"
+  in_run "$WORK/xcode-tmp" expect_ok leaf "$app" "$lang" ci
+  leaked="$(scripts_left "$WORK/xcode-tmp")"
+  [ -z "$leaked" ] || die "ios ci left temp files: $leaked"
   grep -q -- "-showdestinations .*xcode-test" "$calls" ||
     die "ios test looked up its destination in the build step's derived data, which the build step holds"
   IOS_DESTINATION="platform=macOS,arch=$(uname -m)"
@@ -441,7 +440,7 @@ language_sections() {
   fi
   say "$lang: $*"
   run_all "$WORK/logs" run_section "$@"
-  leaked="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 \( -name 'bin-*' -o -name 'run-quiet.*' \))"
+  leaked="$(scripts_left "$BIN_TMP_RUN")"
   [ -z "$leaked" ] || die "$lang scripts left temp files behind: $leaked"
   stop_spin "✓"
 }

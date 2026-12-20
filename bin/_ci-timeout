@@ -69,8 +69,9 @@ if [ "$branch" = main ]; then
   exit 0
 fi
 
-next="$(mktemp "${TMPDIR:-/tmp}/bin-ci-timeout.XXXXXX")"
-trap 'rm -f "$next"' EXIT
+# shellcheck source=lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
+next="$(tmp_file bin-ci-timeout)"
 if [ -f "$file" ]; then
   awk -v h="$host" -v n="$load" -v s="$took" '
     $1 == h && (NF != 3 || $2 == n) { if (!done) print h " " n " " s; done = 1; next }

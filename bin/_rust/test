@@ -3,6 +3,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 export CARGO_NET_OFFLINE=true
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
@@ -40,8 +42,7 @@ if ! command -v rustup >/dev/null 2>&1 && [ -z "${LLVM_COV:-}" ]; then
   fi
 fi
 
-log="$(mktemp "${TMPDIR:-/tmp}/bin-rust-test.XXXXXX")"
-trap 'rm -f "$log"' EXIT
+log="$(tmp_file bin-rust-test)"
 rc=0
 cargo llvm-cov --workspace --fail-under-lines 100 "$@" | tee "$log" || rc=$?
 measured="$(awk '/^-+$/ { rule++; next } rule == 1 && NF { n++ } END { print n + 0 }' "$log")"

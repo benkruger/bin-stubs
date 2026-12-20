@@ -13,6 +13,8 @@ set -- ${args[@]+"${args[@]}"}
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
@@ -23,8 +25,7 @@ if [ -z "${CI:-}" ]; then
 fi
 packages_check "$PWD" || exit 1
 
-covdir="$(mktemp -d "${TMPDIR:-/tmp}/bin-typescript-test.XXXXXX")"
-trap 'rm -rf "$covdir"' EXIT
+covdir="$(tmp_dir bin-typescript-test)"
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"

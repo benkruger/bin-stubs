@@ -231,7 +231,7 @@ EOF
 
 test_dispatch_path_args() {
   say "a path argument selects the app that owns it"
-  local repo app sum form want args
+  local repo app sum form want args step
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -296,12 +296,15 @@ EOF
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   printf '%s\n' '#!/usr/bin/env bash' "echo \$1" >"$repo/bad.sh"
   cp "$repo/bad.sh" "$repo/a/bad.sh"
+  step=lint
   for form in . ./ "$repo" "$repo/"; do
-    expect_fail "$repo/bin/lint" "$form"
+    expect_fail "$repo/bin/$step" "$form"
     sum="$(summary)"
-    assert_eq "$(row_of root "$sum")" "FAIL" "bin/lint $form on the root app"
-    assert_eq "$(row_of a "$sum")" "FAIL" "bin/lint $form on app a"
-    assert_eq "$(row_of b "$sum")" "PASS" "bin/lint $form on app b"
+    assert_eq "$(row_of root "$sum")" "FAIL" "bin/$step $form on the root app"
+    assert_eq "$(row_of a "$sum")" "FAIL" "bin/$step $form on app a"
+    assert_eq "$(row_of b "$sum")" "PASS" "bin/$step $form on app b"
+    grep -q "bad.sh" "${LAST_LOG}" || die "bin/$step $form failed on something other than the planted file"
+    step=build
   done
   rm "$repo/bad.sh" "$repo/a/bad.sh"
   rm -r "$repo/test"
@@ -613,7 +616,7 @@ EOF
 
 test_interrupt() {
   say "Ctrl-C stops every process the dispatcher started"
-  local repo name pid rc tries left leaked tmp sig
+  local repo name home sig
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -622,44 +625,20 @@ test_interrupt() {
     printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
     chmod +x "$repo/$name/test/run"
   done
-  cat >"$repo/bin/_shell/build" <<'EOF'
-#!/usr/bin/env bash
-sleep 60 &
-printf '%s\n' "$$" "$!" "$PPID" >>"$PIDS"
-wait
-EOF
+  slow_to_stop "$repo/bin/_shell/build"
+  home="$(tmp_home "$repo")"
   for sig in INT HUP; do
-    tmp="$WORK/interrupt-tmp-$sig"
-    mkdir -p "$tmp"
-    export PIDS="$WORK/pids-$sig"
-    TMPDIR="$tmp" perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' "$repo/bin/ci" --jobs 2 --force >/dev/null 2>&1 &
-    pid=$!
-    until [ -f "$PIDS" ] && [ "$(wc -l <"$PIDS")" -ge 6 ]; do
-      kill -0 "$pid" 2>/dev/null || die "bin/ci exited before both apps started"
-      sleep 0.1
-    done
-    kill "-$sig" -- "-$pid"
-    rc=0
-    wait "$pid" || rc=$?
-    assert_eq "$rc" 130 "the dispatcher's exit after SIG$sig"
-    tries=0
-    while left="$(ps -o pid= -p "$(paste -sd, - <"$PIDS")")"; do
-      tries=$((tries + 1))
-      [ "$tries" -le 50 ] || die "SIG$sig left $(printf '%s' "$left" | wc -l | tr -d ' ') process(es) running"
-      sleep 0.1
-    done
-    unset PIDS
-    leaked="$(find "$tmp" -mindepth 1)"
-    [ -z "$leaked" ] || die "SIG$sig left temp files: $(printf '%s' "$leaked" | tr '\n' ' ')"
+    stopped_clean "bin/ci" "$sig" "$home" 6 "$repo/bin/ci" --jobs 2 --force
   done
   slow_git_interrupt "$repo" "diff -z" lint "while listing the changed files"
   slow_git_interrupt "$repo" "add -u" ci "while hashing an app's tree"
 }
 
 slow_git_interrupt() {
-  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git" tmp pid rc=0 leaked
-  tmp="$WORK/slow-tmp-$phase"
-  mkdir -p "$stubs" "$tmp"
+  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git" home pid rc=0
+  home="$(tmp_home "$repo")"
+  litter "${home%/*}"
+  mkdir -p "$stubs"
   cat >"$stubs/git" <<EOF
 #!/usr/bin/env bash
 case " \$* " in
@@ -671,8 +650,8 @@ esac
 exec "$(command -v git)" "\$@"
 EOF
   chmod +x "$stubs/git"
-  PATH="$stubs:$PATH" TMPDIR="$tmp" perl -e 'setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV' "$repo/bin/$phase" \
-    >/dev/null 2>&1 &
+  "${ALONE[@]}" PATH="$stubs:$PATH" \
+    perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$repo/bin/$phase" >/dev/null 2>&1 &
   pid=$!
   until [ -f "$WORK/slow-$phase" ]; do
     kill -0 "$pid" 2>/dev/null || die "bin/$phase exited before git was slow $when"
@@ -681,8 +660,7 @@ EOF
   kill -INT -- "-$pid"
   wait "$pid" || rc=$?
   [ "$rc" -ne 0 ] || die "bin/$phase passed when interrupted $when"
-  leaked="$(find "$tmp" -mindepth 1)"
-  [ -z "$leaked" ] || die "Ctrl-C $when left temp files: $(printf '%s' "$leaked" | tr '\n' ' ')"
+  [ ! -e "${home%/*}" ] || die "Ctrl-C $when left temp files: $(left_in "${home%/*}")"
 }
 
 test_ci_time() {
@@ -1044,21 +1022,15 @@ test_app_language() {
 test_die_fixture() {
   say "a failed test keeps its fixture"
   local script="$WORK/dies" kept
-  mkdir -p "$WORK/kept"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
     "keep \"\$repo\"" "echo kept >\"\$repo/marker\"" 'die "on purpose"' >"$script"
   chmod +x "$script"
-  run_log env TMPDIR="$WORK/kept" "$script"
+  run_log "$script"
   assert_rc 1 "a test that dies"
   kept="$(sed -n 's/^fixture: //p' "${LAST_LOG}")"
   [ -n "$kept" ] && [ -f "$kept/marker" ] || die "a failed test's fixture was gone: $kept"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
-    "keep \"\$repo\"" "echo kept >\"\$repo/marker\"" 'fails() { die "on purpose"; }' "TMPDIR=\"\$WORK/inner\" fails" \
-    >"$script"
-  run_log env TMPDIR="$WORK/kept" "$script"
-  assert_rc 1 "a test that dies under a TMPDIR inside its work folder"
-  kept="$(sed -n 's/^fixture: //p' "${LAST_LOG}")"
-  [ -n "$kept" ] && [ -f "$kept/marker" ] || die "a fixture kept under a test's own TMPDIR was swept: $kept"
+  litter "${kept%/*}"
+  [[ "$kept" == "$BIN_TMP_HOME"/kept/fixture.??????/repo.* ]] || die "a failed test's fixture was kept outside $BIN_TMP_HOME/kept: $kept"
 }
 
 test_helper_failure() {

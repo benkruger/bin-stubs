@@ -1392,7 +1392,7 @@ case "$blocked" in
     echo "Blocked: an array subscript holding \$(, \${ or a backtick runs code when bash evaluates it; write the command out." >&2
     ;;
   expansion)
-    echo "Blocked: a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in trap 'rm -f \"\$tmp\"' EXIT." >&2
+    echo "Blocked: a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in grep -n \"\$name\" README.md." >&2
     ;;
   push-expansion)
     echo "Blocked: a git push argument built from an expansion cannot be checked; name it, as in git push -u origin HEAD." >&2

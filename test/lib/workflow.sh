@@ -2,7 +2,7 @@
 
 test_start() {
   say "bin/start opens a worktree that skips what main passed, with nothing copied"
-  local repo wt sum fetched
+  local repo wt sum fetched stale
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -57,7 +57,11 @@ test_start() {
   : >"$repo/ios/.build/xcode-packages/workspace-state.json"
   : >"$repo/ios/.build/debug/App"
 
+  stale="$(dirname "$(tmp_home "$repo")")/feature"
+  mkdir -p "$stale/kept/old"
+  litter "${stale%/*}"
   expect_ok "$repo/bin/start" feature
+  [ ! -e "$stale" ] || die "bin/start left the temp files an earlier branch of that name left behind"
   tail -n 1 "${LAST_LOG}" | grep -qxF "bin/start: next, run 'cd .worktrees/feature' on its own and make every edit and run every script there" ||
     die "bin/start did not end by naming the cd into its worktree"
   grep -qxF "bin/start: feature at .worktrees/feature from main $(git -C "$repo" rev-parse main | cut -c 1-12), with 1 .venv link(s), 1 node_modules clone(s) and 1 Swift package clone(s)" \
@@ -241,7 +245,7 @@ test_merge() {
 
 test_cleanup() {
   say "bin/cleanup removes branches whose work is in main"
-  local repo branch wts
+  local repo branch wts homes
   repo="$(new_repo)"
   keep "$repo"
   copy_dir "$HERE/../bin" "$repo/bin"
@@ -267,8 +271,13 @@ test_cleanup() {
   done
   echo "edit" >>"$wts/dirty/dirty.txt"
   git -C "$repo" switch -q -c here
+  homes="$(dirname "$(tmp_home "$repo")")"
+  mkdir -p "$homes/merged/kept" "$homes/open/kept" "$homes/gone/kept"
+  litter "$homes"
 
   expect_ok "$repo/bin/cleanup"
+  [ ! -e "$homes/merged" ] && [ ! -e "$homes/gone" ] || die "bin/cleanup left the temp files of a branch that is gone"
+  [ -d "$homes/open/kept" ] || die "bin/cleanup deleted the temp files of a branch it kept"
   grep -qx "bin/cleanup: kept here: checked out at the repo root" "${LAST_LOG}" ||
     die "bin/cleanup did not keep the branch the root has checked out"
   for branch in merged squashed plain; do

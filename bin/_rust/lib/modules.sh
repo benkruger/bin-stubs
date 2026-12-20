@@ -2,16 +2,17 @@
 
 # shellcheck source=../../lib/apps.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
+# shellcheck source=../../lib/tmp.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
 orphan_sources() {
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   local dir rc=0 listing path top apps=()
-  dir="$(mktemp -d "${TMPDIR:-/tmp}/bin-rust-modules.XXXXXX")"
+  dir="$(tmp_dir bin-rust-modules)"
   cargo fmt -- --check --verbose --color never >"$dir/out" 2>"$dir/err" || rc=$?
   if grep -q '^error' "$dir/err" || { [ "$rc" -ne 0 ] && ! grep -q '^Diff in ' "$dir/out"; }; then
     cat "$dir/err" >&2
     echo "bin/build: cargo fmt could not read the module tree" >&2
-    rm -rf "$dir"
     return 1
   fi
   rc=0
@@ -57,7 +58,6 @@ orphan_sources() {
       }
       print "file\t$path\n";
     }' "$dir/out")" || rc=$?
-  rm -rf "$dir"
   [ "$rc" -eq 0 ] || return "$rc"
   [ -n "$listing" ] || return 0
   if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then

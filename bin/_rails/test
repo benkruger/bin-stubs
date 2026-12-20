@@ -4,6 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 # shellcheck source=../lib/deletions.sh
@@ -14,8 +16,8 @@ packages_check "$PWD" || exit 1
 . "$here/_run_quiet"
 
 export RAILS_ENV=test
-quiet_dir
-cat >"$QUIET_DIR/warning_filter.rb" <<'RUBY'
+work="$(tmp_dir bin-rails-test)"
+cat >"$work/warning_filter.rb" <<'RUBY'
 # frozen_string_literal: true
 
 return if defined?(WarningFilter)
@@ -39,8 +41,11 @@ end
 
 Warning.extend(WarningFilter)
 RUBY
-export RUBYLIB="${QUIET_DIR}${RUBYLIB:+:$RUBYLIB}"
+export RUBYLIB="${work}${RUBYLIB:+:$RUBYLIB}"
 export RUBYOPT="-w -rwarning_filter"
+# shellcheck source=lib/coverage.sh
+. "$here/lib/coverage.sh"
+coverage_home
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
@@ -145,17 +150,16 @@ set -- ${targets[@]+"${targets[@]}"}
 if [ -f config/database.yml ]; then
   run_quiet "rails (db:test:prepare)" bundle exec rails db:test:prepare
 fi
-resultset=coverage/.resultset.json
-rm -f "$resultset"
+resultset="$BIN_COVERAGE_PATH/.resultset.json"
 echo "  → rails test"
 rc=0
-bundle exec rails test ${options[@]+"${options[@]}"} "$@" | tee "$QUIET_DIR/rails-test.log" || rc=$?
+bundle exec rails test ${options[@]+"${options[@]}"} "$@" | tee "$work/rails-test.log" || rc=$?
 if [ "$rc" -ne 0 ] && { [ "$all" -eq 1 ] || [ "$rc" -ne 2 ] ||
-  ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$QUIET_DIR/rails-test.log"; }; then
+  ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$work/rails-test.log"; }; then
   exit "$rc"
 fi
 if [ ! -f "$resultset" ]; then
-  echo "bin/test: SimpleCov wrote no $resultset; test/test_helper.rb starts it" >&2
+  echo "bin/test: SimpleCov wrote no results; test/test_helper.rb starts it" >&2
   exit 1
 fi
 sources=()
@@ -168,16 +172,16 @@ if [ "$named" -eq 1 ]; then
     [ ! -f "$src" ] || listed "$src" || sources+=("$src")
   done < <(tests_to_check "$@")
 elif [ "$all" -eq 1 ]; then
-  git ls-files -z --cached --others --exclude-standard -- 'app/*.rb' 'lib/*.rb' >"$QUIET_DIR/sources"
+  git ls-files -z --cached --others --exclude-standard -- 'app/*.rb' 'lib/*.rb' >"$work/sources"
   while IFS= read -r -d '' src; do
     [ -f "$src" ] && sources+=("$src")
-  done <"$QUIET_DIR/sources"
-  git ls-files -z --cached --others --exclude-standard -- '*_test.rb' >"$QUIET_DIR/tests"
+  done <"$work/sources"
+  git ls-files -z --cached --others --exclude-standard -- '*_test.rb' >"$work/tests"
   while IFS= read -r -d '' path; do
     if [ -f "$path" ] && is_stray_test "$path"; then
       strays+=("$path")
     fi
-  done <"$QUIET_DIR/tests"
+  done <"$work/tests"
 else
   listing="$(lang_changed_files)"
   while IFS= read -r path; do
@@ -220,7 +224,7 @@ if [ "${#sources[@]}" -gt 0 ]; then
         | ([$hits[] | .[]]) as $b
         | "\($src)\t\([$l[] | select(. > 0)] | length)/\($l | length)\t\([$b[] | select(. > 0)] | length)/\($b | length)"
       end' "$resultset" --args "${sources[@]}")"; then
-    echo "bin/test: could not read $resultset" >&2
+    echo "bin/test: could not read SimpleCov's results" >&2
     exit 1
   fi
   while IFS=$'\t' read -r src lines branches; do

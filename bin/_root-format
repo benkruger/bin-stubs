@@ -2,6 +2,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib/tmp.sh
+. "$ROOT/bin/lib/tmp.sh"
 
 check=0
 named=()
@@ -19,8 +21,7 @@ done
 scripts=()
 markdown=()
 shebang='^#!(.*[^[:alnum:]_])?bash([^[:alnum:]_]|$)'
-listed="$(mktemp "${TMPDIR:-/tmp}/bin-root-format.XXXXXX")"
-trap 'rm -f "$listed"' EXIT
+listed="$(tmp_file bin-root-format)"
 git ls-files -z --cached --others --exclude-standard -- ${named[@]+"${named[@]}"} >"$listed"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] && [ ! -L "$path" ] || continue
@@ -55,8 +56,7 @@ if [ "${#markdown[@]}" -gt 0 ] && [ "$check" -eq 0 ]; then
     echo "bin/format: markdownlint-cli2 is not installed (brew install markdownlint-cli2)" >&2
     exit 1
   fi
-  out="$(mktemp "${TMPDIR:-/tmp}/bin-root-format.XXXXXX")"
-  trap 'rm -f "$out"' EXIT
+  out="$(tmp_file bin-root-format)"
   rc=0
   markdownlint-cli2 --fix "${markdown[@]/#/:}" >"$out" 2>&1 || rc=$?
   if [ "$rc" -gt 1 ]; then

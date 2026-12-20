@@ -3,6 +3,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 packages_check "$PWD" || exit 1
@@ -83,8 +85,7 @@ PY
 xcode_test() {
   local destination bundle
   destination="$(xcode_destination "$root/.build/xcode-test")"
-  results="$(mktemp -d "${TMPDIR:-/tmp}/bin-xcresult.XXXXXX")"
-  trap 'rm -rf "$results"' EXIT
+  results="$(tmp_dir bin-xcresult)"
   bundle="$results/Result.xcresult"
   xcodebuild test "${XCODE_ARGS[@]}" -disableAutomaticPackageResolution -destination "$destination" \
     -derivedDataPath "$root/.build/xcode-test" -enableCodeCoverage YES -resultBundlePath "$bundle" "$@"
@@ -121,8 +122,7 @@ done
 for binary in "${binaries[@]}"; do
   [ ! -d "$binary.dSYM" ] || mv "$binary.dSYM" "$binary.dSYM.aside"
 done
-coverage="$(mktemp "${TMPDIR:-/tmp}/bin-ios-coverage.XXXXXX")"
-trap 'rm -f "$coverage"' EXIT
+coverage="$(tmp_file bin-ios-coverage)"
 cov_rc=0
 roots="$(perl -e 'print join "|", map { quotemeta } @ARGV' "$(pwd -P)" "$PWD")"
 xcrun llvm-cov export "${binaries[0]}" ${objects[@]+"${objects[@]}"} -instr-profile "$prof" -format=text \

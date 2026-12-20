@@ -842,7 +842,7 @@ EOF
       printf '%s\n' '# frozen_string_literal: true' '' "require_relative '../config/environment'" "require 'rails/test_help'" \
         >"$app/test/test_helper.rb"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: SimpleCov wrote no coverage/.resultset.json; test/test_helper.rb starts it" "${LAST_LOG}" ||
+      grep -qxF "bin/test: SimpleCov wrote no results; test/test_helper.rb starts it" "${LAST_LOG}" ||
         die "$lang passed a run SimpleCov wrote no results for"
       mv "$WORK/helper.keep" "$app/test/test_helper.rb"
       mv "$app/app/models/add.rb" "$WORK/add.keep"
@@ -864,7 +864,7 @@ exec "$(command -v jq)" "\$@"
 EOF
       chmod +x "$stubs/jq"
       PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: could not read coverage/.resultset.json" "${LAST_LOG}" ||
+      grep -qxF "bin/test: could not read SimpleCov's results" "${LAST_LOG}" ||
         die "$lang passed a coverage report jq could not read"
       mkdir -p "$WORK/split-workers"
       cat >"$WORK/split-workers/bundle" <<EOF
@@ -875,8 +875,8 @@ case " \$* " in
     jq 'def half(\$keep): .coverage |= map_values(.lines |= (to_entries
       | map(if .value == null or .key % 2 == \$keep then .value else 0 end)));
       (to_entries[0].value) as \$run | {"worker-0": (\$run | half(0)), "worker-1": (\$run | half(1))}' \
-      coverage/.resultset.json >coverage/.split.json
-    mv coverage/.split.json coverage/.resultset.json
+      "\$BIN_COVERAGE_PATH/.resultset.json" >"\$BIN_COVERAGE_PATH/.split"
+    mv "\$BIN_COVERAGE_PATH/.split" "\$BIN_COVERAGE_PATH/.resultset.json"
     ;;
 esac
 EOF

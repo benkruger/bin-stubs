@@ -4,6 +4,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 # shellcheck source=../test/lib/harness.sh
 . "$REPO/test/lib/harness.sh"
+# shellcheck source=../bin/lib/tmp.sh
+. "$REPO/bin/lib/tmp.sh"
 
 for arg in "$@"; do
   case "$arg" in
@@ -15,12 +17,14 @@ for arg in "$@"; do
   esac
 done
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/bin-stubs-run.XXXXXX")"
-trap 'stop_spin; rm -rf "$WORK"' EXIT
+WORK="$(tmp_dir bin-stubs-run)"
+tmp_on_exit stop_spin
 
-say "every kit script is bash and gives mktemp a template"
-maker=mktemp
-BARE_TEMP="(\\\$\\(|\`)[[:space:]]*$maker([[:space:]][^)\`]*)?[[:space:]]*(\\)|\`)"
+say "every kit script is bash and takes its temp files from bin/lib/tmp.sh"
+BARE_TEMP="(\\\$\\(|\`)[[:space:]]*mk[t]emp([[:space:]][^)\`]*)?[[:space:]]*(\\)|\`)"
+OWN_TEMP="(^|[^A-Za-z0-9_])(mk[t]emp|TMP[D]IR)([^A-Za-z0-9_]|\$)"
+OWN_TEMP+="|(^|[[:space:]\"'=(:[-])(/private|/var)?/t[m]p(/|[^A-Za-z0-9_.-]|\$)"
+OWN_TEMP+="|(^|[^A-Za-z0-9_])trap[[:space:]].*[[:space:]]EX[I]T([^A-Za-z0-9_]|\$)"
 git -C "$REPO" ls-files -z --cached --others --exclude-standard >"$WORK/files" ||
   die "tests/run: git could not list the repo's files"
 while IFS= read -r -d '' path; do
@@ -31,8 +35,17 @@ while IFS= read -r -d '' path; do
     "#!"*) [ "$first" = "#!/usr/bin/env bash" ] || die "$path: shebang is $first" ;;
     *) continue ;;
   esac
-  bare="$(grep -nE "$BARE_TEMP" "$REPO/$path" | grep -v XXXXXX | head -n 1 | cut -d: -f1)" || true
-  [ -z "$bare" ] || die "$path:$bare: mktemp with no template ignores TMPDIR on macOS"
+  case "$path" in
+    bin/lib/tmp.sh) ;;
+    test/*)
+      bare="$(grep -nE "$BARE_TEMP" "$REPO/$path" | grep -v XXXXXX | head -n 1 | cut -d: -f1)" || true
+      [ -z "$bare" ] || die "$path:$bare: a temp file made with no template lands outside the run folder on macOS"
+      ;;
+    *)
+      own="$(grep -nE "$OWN_TEMP" "$REPO/$path" | head -n 1 | cut -d: -f1)" || true
+      [ -z "$own" ] || die "$path:$own: handles a temp file itself; take temp files and exit work from bin/lib/tmp.sh"
+      ;;
+  esac
 done <"$WORK/files"
 stop_spin "✓"
 

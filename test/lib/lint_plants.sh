@@ -135,7 +135,7 @@ EOF
       grep -q "App/Bad.swift:1:5: error: \[AlwaysUseLowerCamelCase\]" "${LAST_LOG}" ||
         die "$lang let a swift-format finding outside Sources through"
       rm -r "$app/App"
-      mkdir -p "$WORK/cut-listing/stubs" "$WORK/cut-listing/tmp"
+      mkdir -p "$WORK/cut-listing/stubs"
       cat >"$WORK/cut-listing/stubs/git" <<EOF
 #!/usr/bin/env bash
 if [ "\$1" = ls-files ]; then
@@ -144,10 +144,10 @@ fi
 exec "$(command -v git)" "\$@"
 EOF
       chmod +x "$WORK/cut-listing/stubs/git"
-      run_log env PATH="$WORK/cut-listing/stubs:$PATH" TMPDIR="$WORK/cut-listing/tmp" APP_DIR="$app" \
+      in_run "$WORK/cut-listing/tmp" run_log env PATH="$WORK/cut-listing/stubs:$PATH" APP_DIR="$app" \
         perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/lint" --all
       [ "$LAST_RC" -ne 0 ] || die "$lang lint passed a run cut short while listing its files"
-      ! compgen -G "$WORK/cut-listing/tmp/bin-ios-files.*" >/dev/null || die "$lang lint left its file list when cut short"
+      [ -z "$(scripts_left "$WORK/cut-listing/tmp")" ] || die "$lang lint left temp files when cut short: $(scripts_left "$WORK/cut-listing/tmp")"
       ;;
     python)
       notebook "$app"

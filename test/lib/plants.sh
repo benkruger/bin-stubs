@@ -22,11 +22,10 @@ kit_checked() {
 
 lint_leaves_no_cache() {
   local app="$1" lang="$2"
-  mkdir -p "$WORK/lint-tmp"
-  run_log env -u NODE_COMPILE_CACHE TMPDIR="$WORK/lint-tmp" APP_DIR="$app" \
+  in_run "$WORK/lint-tmp" run_log env -u NODE_COMPILE_CACHE APP_DIR="$app" \
     "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/lint" --all
   assert_rc 0 "$lang lint on a clean app"
-  [ ! -e "$WORK/lint-tmp/node-compile-cache" ] || die "$lang lint left a compile cache in TMPDIR"
+  [ -z "$(left_in "$WORK/lint-tmp")" ] || die "$lang lint left temp files, a compile cache among them: $(left_in "$WORK/lint-tmp")"
 }
 
 notebook() {
@@ -119,9 +118,11 @@ ios_remote_packages() {
 }
 
 rails_cut_short() {
-  local app="$1" script="$2" stubs="$WORK/cut-quiet/stubs" tmp="$WORK/cut-quiet/tmp"
+  local app="$1" script="$2" stubs="$WORK/cut-quiet/stubs" home
   shift 2
-  mkdir -p "$stubs" "$tmp"
+  mkdir -p "$stubs"
+  home="$(tmp_home "$app")"
+  litter "${home%/*}"
   cat >"$stubs/bundle" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
@@ -136,21 +137,18 @@ EOF
   chmod +x "$stubs/bundle"
   cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
   printf '\n' >>"$app/test/models/add_test.rb"
-  run_log env PATH="$stubs:$PATH" TMPDIR="$tmp" APP_DIR="$app" \
+  run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" \
     perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/$script" "$@"
   mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
   [ "$LAST_RC" -ne 0 ] || die "rails $script passed a run cut short"
-  ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails $script left its quiet logs when cut short: $(left_in "$tmp")"
-  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails $script left its log when cut short: $(left_in "$tmp")"
-}
-
-left_in() {
-  (cd "$1" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ')
+  [ ! -e "${home%/*}" ] || die "rails $script left temp files when cut short: $(left_in "${home%/*}")"
 }
 
 rails_step_killed() {
-  local app="$1" stubs="$WORK/killed-step/stubs" tmp="$WORK/killed-step/tmp"
-  mkdir -p "$stubs" "$tmp"
+  local app="$1" stubs="$WORK/killed-step/stubs" home
+  mkdir -p "$stubs"
+  home="$(tmp_home "$app")"
+  litter "${home%/*}"
   cat >"$stubs/bundle" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
@@ -165,12 +163,11 @@ EOF
   chmod +x "$stubs/bundle"
   cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
   printf '\n' >>"$app/test/models/add_test.rb"
-  run_log env PATH="$stubs:$PATH" TMPDIR="$tmp" APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/ci" --changed
+  run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/ci" --changed
   mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
   [ "$LAST_RC" -ne 0 ] || die "rails ci passed with its build step killed"
   grep -qF "step 'build' failed" "${LAST_LOG}" || die "rails ci did not report its killed build step"
-  ! compgen -G "$tmp/run-quiet.*" >/dev/null || die "rails ci left a killed step's quiet logs: $(left_in "$tmp")"
-  ! compgen -G "$tmp/bin-ci.*" >/dev/null || die "rails ci left its logs when a step was killed: $(left_in "$tmp")"
+  [ ! -e "${home%/*}" ] || die "rails ci left a killed step's temp files: $(left_in "${home%/*}")"
 }
 
 old_biome() {

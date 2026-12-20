@@ -6,6 +6,8 @@ UNGATED_PATHS=()
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
@@ -103,8 +105,7 @@ for path in "${files[@]}"; do
   gated+=("$path")
 done
 
-logs="$(mktemp -d "${TMPDIR:-/tmp}/bin-typescript-lint.XXXXXX")"
-trap 'rm -rf "$logs"' EXIT
+logs="$(tmp_dir bin-typescript-lint)"
 pids=()
 
 in_background() {

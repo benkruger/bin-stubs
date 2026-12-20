@@ -494,7 +494,7 @@ test_commit_rounds() {
   commit_case
   mkdir -p "$WORK/rounds-tmp"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit TMPDIR="$WORK/rounds-tmp" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main "$msg"
+  commit BIN_TMP_RUN="$WORK/rounds-tmp" BIN_TMP_OWNER="$$" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main "$msg"
   assert_rc 0 "a new finding each round until clean"
   assert_eq "$(sessions)" "audit fix verify fix verify fix verify fix verify fix verify " \
     "rounds that keep making progress"
@@ -519,7 +519,7 @@ test_commit_rounds() {
   review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
   [ -f "$review_log/round-0-findings.json" ] && [ -f "$review_log/round-1-findings.json" ] &&
     [ -f "$review_log/round-1-fixed.txt" ] || die "the review log is missing a round"
-  assert_eq "${review_log%/*}" "${TMPDIR%/}" "the folder a refused review's log is kept in"
+  assert_eq "${review_log%/*}" "$BIN_TMP_HOME/kept" "the folder a refused review's log is kept in"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
@@ -582,7 +582,7 @@ test_commit_stops() {
 
 test_commit_gate() {
   say "commit bounds the gate, pushes and commits from a worktree"
-  local repo origin rule msg finding before pidfile tries=0 hurry patient host interrupted watch
+  local repo origin rule msg finding before pidfile tries=0 hurry patient host watch
   commit_setup
 
   commit_case
@@ -612,33 +612,11 @@ EOF
 
   commit_case
   mkdir -p "$repo/checks"
-  rm -f "$pidfile"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "echo \"\$\$\" >\"$pidfile\"" 'exec sleep 30' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
+  slow_to_stop "$repo/checks/slow"
   watch=$((90000 + RANDOM))
-  env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" FLOW_CI_TIMEOUT_MS="$((watch * 1000))" \
-    "$repo/bin/commit" main "$msg" >/dev/null 2>&1 &
-  interrupted=$!
-  tries=0
-  until [ -s "$pidfile" ]; do
-    tries=$((tries + 1))
-    [ "$tries" -le 100 ] || die "the gate under an interrupted bin/commit never started"
-    sleep 0.1
-  done
-  kill -TERM "$interrupted"
-  wait "$interrupted" || true
-  tries=0
-  while pgrep -f "sleep $watch\$" >/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -le 50 ] || die "an interrupted bin/commit left its timeout watcher running"
-    sleep 0.1
-  done
-  tries=0
-  while ps -p "$(cat "$pidfile")" -o stat= | grep -qv '^Z'; do
-    tries=$((tries + 1))
-    [ "$tries" -le 50 ] || die "an interrupted bin/commit left its gate running"
-    sleep 0.1
-  done
+  stopped_clean "bin/commit" TERM "$(tmp_home "$repo")" 3 env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
+    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main "$msg"
+  ! pgrep -f "sleep $watch\$" >/dev/null || die "an interrupted bin/commit left its timeout watcher running"
 
   hurry="$WORK/hurry"
   mkdir -p "$hurry"

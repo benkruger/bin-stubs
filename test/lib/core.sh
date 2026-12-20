@@ -230,6 +230,7 @@ qa_repo() {
 #!/usr/bin/env bash
 printf 'bundle %s\n' "$*" >>"$STUB_LOG"
 [ "$1" = exec ] || exit 0
+printf 'coverage %s %s\n' "${BIN_COVERAGE_PATH:-}" "${RUBYOPT:-}" >>"$STUB_LOG"
 [ -z "${QA_WARN:-}" ] || echo "DEPRECATION WARNING: an old call"
 [ -z "${QA_FAIL:-}" ] || exit 1
 [ -z "${QA_COVERAGE:-}" ] || echo "${QA_SUMMARY:-1 runs, 1 assertions, 0 failures, 0 errors, 0 skips}"
@@ -321,6 +322,7 @@ qa_playwright() {
   out="$(sed -n "s|^bin/qa: an end-to-end test failed; Playwright's results and report are in ||p" "${LAST_LOG}")"
   [ -n "$out" ] && [ -f "$out/playwright-report/index.html" ] && [ -f "$out/test-results/.last-run.json" ] ||
     die "$lang bin/qa on a failing end-to-end test did not keep Playwright's report and name its folder"
+  [[ "$out" == "$BIN_TMP_HOME"/kept/qa.?????? ]] || die "$lang bin/qa kept Playwright's report outside $BIN_TMP_HOME/kept: $out"
   rm -r "$out"
   [ ! -e "$repo/$lang/test-results" ] && [ ! -e "$repo/$lang/playwright-report" ] ||
     die "$lang bin/qa left Playwright's output in the app"
@@ -334,6 +336,8 @@ test_qa_rails() {
   run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" rails test/system/home_test.rb
   assert_rc 0 "rails bin/qa"
   grep -qx "bundle exec rails test:system test/system/home_test.rb" "$log" || die "rails bin/qa did not run the system tests"
+  grep -q "^coverage $BIN_TMP_RUN/.*/coverage .*-rcoverage_home$" "$log" ||
+    die "rails bin/qa did not send SimpleCov's results to the run folder"
   run_log env QA_COVERAGE=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" rails
   assert_rc 0 "rails bin/qa on system tests that cover less than SimpleCov's minimum"
   run_log env QA_COVERAGE=1 QA_SUMMARY="2 runs, 2 assertions, 1 failures, 0 errors, 0 skips" PATH="$stubs:$PATH" \
@@ -372,9 +376,8 @@ EOF
   export PROBE_FILE="$check_probe"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)")" "PASS" "starter suite through bin/ci"
-  mkdir -p "$WORK/starter-tmp"
-  expect_ok env TMPDIR="$WORK/starter-tmp" "$repo/tests/run"
-  [ -z "$(find "$WORK/starter-tmp" -mindepth 1 -maxdepth 1)" ] || die "the starter's tests/run left files in TMPDIR"
+  in_run "$WORK/starter-tmp" expect_ok "$repo/tests/run"
+  [ -z "$(left_in "$WORK/starter-tmp")" ] || die "the starter's tests/run left temp files: $(left_in "$WORK/starter-tmp")"
   touch "$check_probe"
   expect_fail "$repo/bin/ci"
   grep -q "checks/probe failed" "${LAST_LOG}" || die "a failing check did not fail bin/ci"
@@ -943,7 +946,7 @@ test_stamp_rules_failed_write() {
   mkdir -p "$dir" "$tmp"
   printf '# Locked\n\nA rule.\n' >"$dir/locked.md"
   chmod 444 "$dir/locked.md"
-  run_log env TMPDIR="$tmp" "$BIN_STUBS/bin/stamp-rules" "$dir/locked.md"
+  in_run "$tmp" run_log "$BIN_STUBS/bin/stamp-rules" "$dir/locked.md"
   [ "$LAST_RC" -ne 0 ] || die "bin/stamp-rules passed a rule it could not write"
   [ -z "$(find "$tmp" -mindepth 1)" ] || die "bin/stamp-rules left temp files: $(find "$tmp" -mindepth 1 | tr '\n' ' ')"
 }
@@ -954,7 +957,7 @@ test_ci_timeout_failed_write() {
   mkdir -p "$dir" "$tmp"
   printf 'host 1 5\n' >"$dir/.ci-timeout"
   chmod 444 "$dir/.ci-timeout"
-  run_log env TMPDIR="$tmp" "$BIN_STUBS/bin/_ci-timeout" app "$dir/.ci-timeout" 5 1
+  in_run "$tmp" run_log "$BIN_STUBS/bin/_ci-timeout" app "$dir/.ci-timeout" 5 1
   [ "$LAST_RC" -ne 0 ] || die "bin/_ci-timeout passed a time file it could not write"
   [ -z "$(find "$tmp" -mindepth 1)" ] || die "bin/_ci-timeout left temp files: $(find "$tmp" -mindepth 1 | tr '\n' ' ')"
 }
@@ -980,15 +983,16 @@ test_changed_empty() {
 }
 
 test_suite_run() {
-  say "tests/run holds kit scripts to bash and mktemp templates and runs the guards"
+  say "tests/run holds kit scripts to bash and the temp helper and runs the guards"
   local repo log left
   repo="$(new_repo)"
   keep "$repo"
   log="$repo/guards.log"
-  mkdir -p "$repo/tests" "$repo/test/lib" "$repo/starter/tests" "$repo/bin"
+  mkdir -p "$repo/tests" "$repo/test/lib" "$repo/starter/tests" "$repo/bin/lib"
   cp "$BIN_STUBS/tests/run" "$repo/tests/run"
   cp "$HERE/lib/harness.sh" "$repo/test/lib/harness.sh"
-  printf '%s\n' '#!/usr/bin/env bash' "echo guards >>\"$log\"" >"$repo/starter/tests/run"
+  cp "$BIN_STUBS/bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
+  printf '%s\n' '#!/usr/bin/env bash' "echo guards >>\"\$(dirname \"\$0\")/../../guards.log\"" >"$repo/starter/tests/run"
   chmod +x "$repo/starter/tests/run"
   echo "one" >"$repo/bin/tool"
   git -C "$repo" add -A
@@ -1014,28 +1018,37 @@ EOF
   rm "$repo/bin/posix"
   local maker=mktemp form
   for form in "\$($maker)" "\$($maker -t probe)" "\$( $maker -q )" "\`$maker -d\`"; do
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"$form\"" "rm -rf \"\$log\"" >"$repo/bin/scratch"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"$form\"" "rm -rf \"\$log\"" >"$repo/test/scratch"
     expect_fail "$repo/tests/run"
-    grep -qF "bin/scratch:3: mktemp with no template ignores TMPDIR on macOS" "${LAST_LOG}" ||
-      die "tests/run passed a kit script whose mktemp ignores TMPDIR: $form"
+    grep -qF "test/scratch:3: a temp file made with no template lands outside the run folder on macOS" "${LAST_LOG}" ||
+      die "tests/run passed a test script whose temp file has no template: $form"
   done
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "log=\"\$($maker -t probe.XXXXXX)\"" "rm -f \"\$log\"" \
-    >"$repo/bin/scratch"
+    >"$repo/test/scratch"
+  expect_ok "$repo/tests/run"
+  rm "$repo/test/scratch"
+  for form in "log=\"\$($maker -t probe.XXXXXX)\"" "log=\"\${TMPDIR:-.}/probe\"" "log=/tmp/probe" "log=\"/private/tmp/probe\"" \
+    "trap 'rm -f probe' EXIT"; do
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "$form" >"$repo/bin/scratch"
+    expect_fail "$repo/tests/run"
+    grep -qF "bin/scratch:3: handles a temp file itself; take temp files and exit work from bin/lib/tmp.sh" "${LAST_LOG}" ||
+      die "tests/run passed a kit script that handles a temp file itself: $form"
+  done
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"\$(dirname \"\$0\")/lib/tmp.sh\"" "log=\"\$(tmp_file probe)\"" \
+    "cache=\"\$PWD/tmp/cache\"" "trap 'exit 130' INT TERM" "echo \"\$log \$cache\"" >"$repo/bin/scratch"
   expect_ok "$repo/tests/run"
   rm "$repo/bin/scratch"
-  mkdir -p "$WORK/parts-tmp"
-  expect_ok env -u NODE_COMPILE_CACHE TMPDIR="$WORK/parts-tmp" "$repo/tests/run" --force
-  left="$(find "$WORK/parts-tmp" -mindepth 1 -maxdepth 1 | tr '\n' ' ')"
-  [ -z "$left" ] || die "tests/run left files in TMPDIR: $left"
-  mkdir -p "$WORK/work-tmp"
+  in_run "$WORK/parts-tmp" expect_ok env -u NODE_COMPILE_CACHE "$repo/tests/run" --force
+  left="$(left_in "$WORK/parts-tmp")"
+  [ -z "$left" ] || die "tests/run left temp files: $left"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
     "mktemp \"\${TMPDIR:?}/tool.XXXXXX\" >/dev/null" >"$WORK/leaves-tmp"
   chmod +x "$WORK/leaves-tmp"
-  expect_ok env TMPDIR="$WORK/work-tmp" "$WORK/leaves-tmp"
-  [ -z "$(find "$WORK/work-tmp" -mindepth 1 -maxdepth 1)" ] || die "a test's tool left files in the caller's TMPDIR"
-  expect_ok env -u NODE_COMPILE_CACHE TMPDIR="$WORK/parts-tmp" /bin/bash "$repo/tests/run" --force
-  left="$(find "$WORK/parts-tmp" -mindepth 1 -maxdepth 1 | tr '\n' ' ')"
-  [ -z "$left" ] || die "tests/run under /bin/bash left files in TMPDIR: $left"
+  in_run "$WORK/work-tmp" expect_ok "$WORK/leaves-tmp"
+  [ -z "$(left_in "$WORK/work-tmp")" ] || die "a test's tool left temp files: $(left_in "$WORK/work-tmp")"
+  in_run "$WORK/parts-tmp" expect_ok env -u NODE_COMPILE_CACHE /bin/bash "$repo/tests/run" --force
+  left="$(left_in "$WORK/parts-tmp")"
+  [ -z "$left" ] || die "tests/run under /bin/bash left temp files: $left"
 }
 
 rust_offline() {

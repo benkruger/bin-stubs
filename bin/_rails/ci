@@ -4,6 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
 
 force=0
 clean=0
@@ -105,13 +107,10 @@ if [ "$changed" -eq 1 ]; then
   label="$(basename "$root")"
   echo ""
   echo "═══ $label ════════════════════════════════════"
-  log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
-  trap 'rm -f "$log" "$log".*; rm -rf "$log-quiet"' EXIT
+  log="$(tmp_file bin-ci)"
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
   steps_init 1 "" "$log" "$branch" '' --no-record
-  export QUIET_DIR="$log-quiet"
-  mkdir "$QUIET_DIR"
   if [ "${#files[@]}" -gt 0 ]; then
     start_step format "$here/format" --check "${files[@]}"
     start_step lint "$here/lint" "${files[@]}"
@@ -146,8 +145,7 @@ fi
 label="$(basename "$root")"
 echo ""
 echo "═══ $label ════════════════════════════════════"
-log="$(mktemp "${TMPDIR:-/tmp}/bin-ci.XXXXXX")"
-trap 'rm -f "$log" "$log".*; rm -rf "$log-quiet"' EXIT
+log="$(tmp_file bin-ci)"
 
 if ! packages_check "$root"; then
   echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
@@ -158,8 +156,6 @@ export FLOW_CHECKED_APP="$root"
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
 steps_init "$force" "$pre_hash" "$log" "$branch" ''
-export QUIET_DIR="$log-quiet"
-mkdir "$QUIET_DIR"
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
 start_step build "$here/build"

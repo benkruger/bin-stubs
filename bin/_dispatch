@@ -47,6 +47,9 @@ fi
 
 # shellcheck source=lib/apps.sh
 . "$REPO_ROOT/bin/lib/apps.sh"
+# shellcheck source=lib/tmp.sh
+. "$REPO_ROOT/bin/lib/tmp.sh"
+trap 'tmp_stop 10; exit 130' INT TERM HUP
 
 leaf_of() {
   local lang
@@ -379,10 +382,8 @@ elif [ "$force" -eq 1 ] || { [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; } |
   select_all=1
 else
   changed=()
-  trap 'rm -f "${changed_list:-}"; exit 130' INT TERM HUP
-  changed_list="$(mktemp "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
+  changed_list="$(tmp_file changed)"
   if ! collect_changed | sort -zu >"$changed_list"; then
-    rm -f "$changed_list"
     echo "bin/$PHASE: git could not list the changed files" >&2
     exit 1
   fi
@@ -392,7 +393,6 @@ else
     esac
     changed+=("$path")
   done <"$changed_list"
-  rm -f "$changed_list"
   if [ "${#changed[@]}" -eq 0 ]; then
     if [ "$changed_mode" -eq 1 ]; then
       echo "bin/ci: nothing dirty"
@@ -568,7 +568,7 @@ run_suite_leaf() {
     [ "$only_checks" -eq 0 ] || args+=("${suite_paths[@]}")
   fi
   if [ "$reports" -eq 1 ] && [ "$pins_only" -eq 0 ]; then
-    SUITE_REPORT="$(mktemp "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
+    SUITE_REPORT="$(tmp_file report)"
   fi
   began="${EPOCHSECONDS:-$(date +%s)}"
   (cd "$REPO_ROOT" && PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) || rc=$?
@@ -581,7 +581,6 @@ run_suite_leaf() {
   else
     result=PASS
   fi
-  [ -z "$SUITE_REPORT" ] || rm -f "$SUITE_REPORT"
   NAMES+=(suite)
   RESULTS+=("$result")
   TIMES+=("$((${EPOCHSECONDS:-$(date +%s)} - began))")
@@ -592,11 +591,6 @@ BG_FOLDER=()
 BG_PID=()
 BG_LOG=()
 BG_REPORT=()
-BG_GROUP=()
-trap 'kill -TERM -- ${BG_GROUP[@]+"${BG_GROUP[@]}"} 2>/dev/null || true
-  for log in ${BG_LOG[@]+"${BG_LOG[@]}"}; do rm -f "$log" "$log.rc" "$log.report"; done
-  [ -z "$SUITE_REPORT" ] || rm -f "$SUITE_REPORT"
-  exit 130' INT TERM HUP
 
 if [ "$run_suite" -eq 1 ]; then
   run_suite_leaf
@@ -626,7 +620,7 @@ queue_one() {
     args+=(--changed)
   fi
   args+=("${FILTERED[@]+"${FILTERED[@]}"}")
-  log="$(mktemp "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
+  log="$(tmp_file app)"
   [ "$reports" -eq 0 ] || report="$log.report"
   set -m
   (
@@ -641,15 +635,13 @@ queue_one() {
   BG_DISPLAY+=("$display")
   BG_FOLDER+=("$folder")
   BG_PID+=("$!")
-  BG_GROUP+=("-$!")
   BG_LOG+=("$log")
   BG_REPORT+=("$report")
 }
 
-slots="$(mktemp -d "${TMPDIR:-/tmp}/bin-dispatch.XXXXXX")"
+slots="$(tmp_dir slots)"
 mkfifo "$slots/fifo"
 exec 3<>"$slots/fifo"
-rm -rf "$slots"
 for ((slot = 0; slot < jobs; slot++)); do
   printf . >&3
 done
@@ -692,7 +684,6 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
     secs=$((to - from))
   fi
   cat "${BG_LOG[$i]}"
-  rm -f "${BG_LOG[$i]}" "${BG_LOG[$i]}.rc"
   read_report "${BG_REPORT[$i]}"
   if [ "$rc" -ne 0 ]; then
     result=FAIL
@@ -744,7 +735,6 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
       [ "$kind" != saved ] || rm -f "$pass"
     done <"${BG_REPORT[$i]}"
   fi
-  [ -z "${BG_REPORT[$i]}" ] || rm -f "${BG_REPORT[$i]}"
   NAMES+=("${BG_DISPLAY[$i]}")
   RESULTS+=("$result")
   TIMES+=("${BG_SECS[$i]}")

@@ -79,9 +79,11 @@ root_section() {
   printf '%s\n' "$lint_body" >"$app/web/lint.$ext"
   [ -z "$build_body" ] || printf '%s\n' "$build_body" >"$app/web/build.$ext"
   if [ "$lang" = typescript ]; then
-    mkdir -p "$app/node_modules/@types/plant"
+    mkdir -p "$app/node_modules/@types/plant" "$app/node_modules/planted" "$WORK/node_modules/@types/above"
     printf 'declare const plantGlobal: number;\n' >"$app/node_modules/@types/plant/index.d.ts"
-    jq '.compilerOptions.types = ["plant"]' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
+    printf 'declare const plantedGlobal: number;\n' >"$app/node_modules/planted/globals.d.ts"
+    printf 'declare const aboveGlobal: number;\n' >"$WORK/node_modules/@types/above/index.d.ts"
+    jq '.compilerOptions.types = ["plant", "planted/globals", "above"]' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
     mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
   fi
   run_log leaf "$app" "$lang" ci --changed --files
@@ -116,6 +118,38 @@ root_section() {
   expect_fail leaf "$app" "$lang" lint --all
   grep -q "$own/lint.$ext" "${LAST_LOG}" || die "a root $lang app's lint skipped its own file"
   grep -q "web/lint" "${LAST_LOG}" && die "a root $lang app's lint checked a sibling app's file"
+  [ "$lang" != typescript ] || root_types "$app"
+  return 0
+}
+
+root_types() {
+  local app="$1" global
+  for global in plantGlobal plantedGlobal aboveGlobal; do
+    printf 'export const used: number = %s;\n' "$global" >"$app/src/uses.ts"
+    expect_ok leaf "$app" typescript build --all
+  done
+  printf 'export const used: number = missingGlobal;\n' >"$app/src/uses.ts"
+  expect_fail leaf "$app" typescript build --all
+  grep -q "src/uses.ts.*missingGlobal" "${LAST_LOG}" || die "a root typescript app's build passed a name no type package declares"
+  rm "$app/src/uses.ts"
+  (cd "$app" && npm pkg set "scripts.build=find node_modules -maxdepth 2 -name 'bin-typescript-build.*'")
+  expect_ok leaf "$app" typescript build --all
+  grep -q "^node_modules/" "${LAST_LOG}" && die "a root typescript app's build made its scratch folder inside the app"
+  mkdir -p "$WORK/leak-tmp/node_modules/@types/leak"
+  printf 'declare const leakGlobal: number;\n' >"$WORK/leak-tmp/node_modules/@types/leak/index.d.ts"
+  in_run "$WORK/leak-tmp" expect_ok leaf "$app" typescript build --all
+  jq 'del(.compilerOptions.types)' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
+  mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
+  in_run "$WORK/leak-tmp" expect_ok leaf "$app" typescript build --all
+  cp "$app/node_modules/typescript/package.json" "$WORK/typescript.keep"
+  jq '.version = "5.9.3"' "$WORK/typescript.keep" >"$app/node_modules/typescript/package.json"
+  in_run "$WORK/leak-tmp" expect_fail env FLOW_CHECKED_APP="$app" APP_DIR="$app" "$app/bin/_typescript/build" --all
+  grep -qF "bin/build: $WORK/leak-tmp/node_modules/@types would add its type packages to this check" "${LAST_LOG}" ||
+    die "a root typescript app's build let type packages above its temp folder into the type check"
+  jq '.compilerOptions.types = []' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
+  mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
+  in_run "$WORK/leak-tmp" expect_ok env FLOW_CHECKED_APP="$app" APP_DIR="$app" "$app/bin/_typescript/build" --all
+  cp "$WORK/typescript.keep" "$app/node_modules/typescript/package.json"
   return 0
 }
 
