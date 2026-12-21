@@ -68,6 +68,8 @@ my $launch = 0;
 for my $path (@ARGV) {
   my $text = read_text($path);
   my @lines = check_markdown($path, $text, $ENV{RULE_LINES}, $ENV{RULE_CHARS}, 1);
+  print "$path: nested in a folder inside .claude/rules; move it up into .claude/rules\n"
+    if $path =~ m{(?:\A|/)\.claude/rules/[^/]+/};
   if (index($path, '.claude/rules/') == 0 && !paths_only(@lines)) {
     (my $body = $text) =~ s/$stamp_line/\n/;
     $launch += length decode('UTF-8', $body);

@@ -6,4 +6,5 @@ shebang.
 ## The Rule
 
 - Delete a script nothing calls.
-<!-- audited: 03c61c75bd81 -->
+- Keep checks no one script owns in `test/run`, per `shell-standards.md`.
+<!-- audited: a0083b1e4099 -->

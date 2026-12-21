@@ -333,10 +333,13 @@ test_qa_rails() {
 
 test_fresh_repo() {
   say "bin-stubs's files in a fresh repo"
-  local repo lang probe token form line
+  local repo lang probe token form line own
   repo="$(new_repo)"
   keep "$repo"
   prime_repo "$repo"
+  for own in "$repo"/.claude/rules/bin-stubs-*; do
+    [ ! -e "$own" ] || die "a fresh repo got a rule only bin-stubs follows: ${own##*/}"
+  done
   copy_dir "$BIN_STUBS/bin" "$repo/bin"
   for lang in typescript javascript python rails rust ios shell; do
     copy_dir "$BIN_STUBS/$lang/.claude" "$repo/.claude"

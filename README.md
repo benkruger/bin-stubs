@@ -147,11 +147,11 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   file size, comments, suppressions, skipped tests, raised time limits, lint
   configs that turn rules off, shell script standards, Markdown, and the
   format of the rules themselves.
-- `.claude/rules/` holds one topic per file. A rule a check can test names
-  the check; a rule on how to work names none. A rule about one kind of
-  file opens with `paths:` and loads when such a file is touched; the
-  rest load every session, within 8,000 characters for the rules every
-  repo gets.
+- `.claude/rules/` holds one topic per file and no folders. A rule a check
+  can test names the check; a rule on how to work names none. A rule about
+  one kind of file opens with `paths:` and loads when such a file is
+  touched; the rest load every session, within 8,000 characters for the
+  rules every repo gets.
 - `bin/commit` has a separate Claude session review every edited rule and
   stamp it, and prints what that review cut and why. The guards fail a rule
   whose stamp no longer matches its text.
@@ -175,8 +175,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 Copy into the root of the target repo:
 
 - `bin/`, `tests/`, `.githooks/`, `.claude/hooks/` and `.claude/skills/`;
-- the rules in `.claude/rules/`, less its `bin-stubs/` folder, which holds
-  the rules only this repo follows;
+- the rules in `.claude/rules/`, less the `bin-stubs-*.md` files, which
+  only this repo follows;
 - for each language an app uses, the files in `<language>/.claude/rules/`,
   into the repo's `.claude/rules/`.
 

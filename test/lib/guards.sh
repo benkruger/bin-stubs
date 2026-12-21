@@ -75,6 +75,8 @@ check_bad_rules() {
     "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
     "story4.md: $narrative" "story5.md: $narrative" "story6.md: $narrative" \
     "cite.md: cites missing nowhere.md" "cite.md: cites missing shell/.claude/rules/gone.md" \
+    "web/api.md: nested in a folder inside .claude/rules; move it up into .claude/rules" \
+    "web/auth.md: nested in a folder inside .claude/rules; move it up into .claude/rules" \
     "linked.md: links to a file outside every .claude/rules folder, which bin/commit never reviews or stamps"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
@@ -91,6 +93,8 @@ check_bad_rules() {
   ! grep -qF "cites missing .claude/rules/cite.md" "${LAST_LOG}" || die "a rule citing a path that exists was failed"
   ! grep -qF "linked.md: no audit stamp" "${LAST_LOG}" || die "a rule linked outside the rules folders was asked for a stamp"
   ! grep -qF "web/api.md: cites missing" "${LAST_LOG}" || die "a nested rule citing its sibling or a top-level rule was failed"
+  ! grep -qE "(app|lib)/\.claude/rules/[a-z]+\.md: nested in a folder" "${LAST_LOG}" ||
+    die "a rule directly in an app's rules folder was failed as nested"
   ! grep -qE "fenced\.md: [0-9]+ H1 headings" "${LAST_LOG}" || die "a # line inside a code fence counted as an H1"
   ! grep -qF "present.md: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
   ! grep -qE "scoped\.md: (frontmatter|does not lead|0 H1)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"

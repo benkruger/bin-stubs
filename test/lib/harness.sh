@@ -116,6 +116,16 @@ prime_attributes() {
   done < <(jq -r '.[]' <<<"$GATE_PATHS")
 }
 
+shared_rules() {
+  local file
+  for file in "$1"/.claude/rules/*.md; do
+    case "${file##*/}" in
+      bin-stubs-*) ;;
+      *) [ ! -f "$file" ] || printf '%s\n' "$file" ;;
+    esac
+  done
+}
+
 prime_repo() {
   local root="${BASH_SOURCE[0]%/*}/../.." path
   printf '# Project\n' >"$1/CLAUDE.md"
@@ -123,7 +133,9 @@ prime_repo() {
     copy_dir "$root/$path" "$1/$path"
   done
   mkdir -p "$1/.claude/rules"
-  cp "$root"/.claude/rules/*.md "$1/.claude/rules/"
+  while IFS= read -r path; do
+    cp "$path" "$1/.claude/rules/"
+  done < <(shared_rules "$root")
   prime_settings >"$1/.claude/settings.json"
   prime_attributes >"$1/.gitattributes"
 }
