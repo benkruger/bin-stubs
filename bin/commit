@@ -544,11 +544,18 @@ reviewed_state() {
   done
 }
 
+shipped() {
+  local sum
+  [ -f tests/copy-list ] || return 1
+  sum="$(shasum -a 256 <"$1")" || return 1
+  awk -F '\t' -v sum="${sum%% *}" -v path="$1" '$1 == sum && $4 == path { found = 1 } END { exit !found }' tests/copy-list
+}
+
 read_files() {
   files=()
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    { stamp_current "$f" && committed_before "$f"; } || files+=("$f")
+    { stamp_current "$f" && { committed_before "$f" || shipped "$f"; }; } || files+=("$f")
   done <<<"$1"
 }
 

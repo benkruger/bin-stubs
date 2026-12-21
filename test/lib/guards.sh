@@ -120,10 +120,7 @@ check_bad_claude() {
 bare_guards() {
   local repo
   repo="$(new_repo)"
-  mkdir -p "$repo/tests" "$repo/bin/lib"
-  cp "$HERE/../tests/guards" "$repo/tests/guards"
-  cp -R "$HERE/../tests/lib" "$repo/tests/lib"
-  cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
+  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/tmp\.sh$)'
   printf '%s\n' "$repo"
 }
 
@@ -185,11 +182,13 @@ test_guards_scans() {
   repo="$(bare_guards)"
   keep "$repo"
   printf 'fn main() {}\n' >"$repo/main.rs"
+  printf 'schema.sql linguist-generated\n' >>"$repo/.gitattributes"
   mkdir -p "$stubs"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$stubs/perl"
   chmod +x "$stubs/perl"
   run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
   assert_rc 1 "guards whose perl scans die"
+  grep -qx "guards: the generated file scan did not finish" "${LAST_LOG}" || missed+=" [generated file scan]"
   grep -qx "guards: the comment scan did not finish" "${LAST_LOG}" || missed+=" [comment scan]"
   grep -qx "guards: the Rust attribute scan did not finish" "${LAST_LOG}" || missed+=" [Rust attribute scan]"
   stubs="$WORK/broken-find"
@@ -218,6 +217,7 @@ EOF
   failing_scans "$repo" "$WORK/failing" perl "sh|bash" "bash script"
   failing_scans "$repo" "$WORK/failing" perl "entry point is not executable" "entry point"
   failing_scans "$repo" "$WORK/failing" perl "markdown-findings.pl" rule
+  failing_scans "$repo" "$WORK/failing" perl "copy-list.pl" "copy list"
   failing_scans "$repo" "$WORK/failing" perl "js-test-calls.pl" "JS test call"
   failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
   failing_scans "$repo" "$WORK/failing" perl "(?:Test|Suite)" "Swift trait"
@@ -646,10 +646,11 @@ test_guard_gaps() {
     gaps/js/tests/name.test.ts:1: gaps/js/tests/name.test.ts:2:; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as a test limit]"
   done
-  for path in bin/_g/test:9 bin/_g/test:13 bin/_h/test: bin/_y/lib/toolchain.sh:8 bin/_y/lib/toolchain.sh:9 \
+  for path in bin/_g/test:9 bin/_g/test:13 bin/_y/lib/toolchain.sh:8 bin/_y/lib/toolchain.sh:9 \
     bin/_y/lib/toolchain.sh:10; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as an install]"
   done
+  grep -qE "^guards: bin/_h/test:[0-9]" "${LAST_LOG}" && missed+=" [bin/_h/test failed as an install]"
   [ -z "$missed" ] || die "the guards passed a gap plant:$missed"
 }
 
@@ -658,9 +659,11 @@ test_shellcheck_cache() {
   local repo stub calls real
   repo="$(new_repo)"
   keep "$repo"
-  prime_repo "$repo"
-  mkdir -p "$repo/bin/lib"
-  cp "$HERE/../bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
+  printf '# Project\n' >"$repo/CLAUDE.md"
+  copy_listed "$repo" '^(\.|tests/|bin/lib/tmp\.sh$)'
+  prime_settings >"$repo/.claude/settings.json"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'true' >"$repo/tool"
+  chmod +x "$repo/tool"
   stub="$WORK/stub"
   calls="$WORK/shellcheck-calls"
   real="$(command -v shellcheck)"
@@ -675,7 +678,7 @@ test_shellcheck_cache() {
   : >"$calls"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   [ ! -s "$calls" ] || die "the guards reran shellcheck on scripts that passed it unchanged"
-  printf 'true\n' >>"$repo/.claude/hooks/session-start"
+  printf 'true\n' >>"$repo/tool"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   [ -s "$calls" ] || die "the guards skipped shellcheck after a script changed"
   mkdir -p "$repo/sub" "$WORK/xdg" "$WORK/home"

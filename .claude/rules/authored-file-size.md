@@ -10,6 +10,6 @@ fails a larger one.
 - Replace the file with a folder of its name, less its final extension
   and a trailing `_test`: the parts live only there, one class to a file,
   and no test file requires another.
-- Exempt only a generated lockfile, in `GENERATED_NAMES`, or an exact path
-  in `EXEMPT_PATHS`.
-<!-- audited: 30ca2c212620 -->
+- Exempt only a generated lockfile, in `GENERATED_NAMES`, or a file the
+  root `.gitattributes` marks `linguist-generated`.
+<!-- audited: 4d899c50d517 -->

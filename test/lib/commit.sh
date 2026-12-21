@@ -82,7 +82,6 @@ commit_base() {
   local base="$WORK/commit-base" repo
   repo="$(new_repo)"
   prime_repo "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
   stand_in_ci "$repo"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
@@ -293,11 +292,18 @@ test_commit_review() {
   grep -qx "+- A probe line." "$CLAUDE_LOG.prompt" ||
     die "the review did not see the changed line"
   grep -q "never ask for a new file" "$CLAUDE_LOG.prompt" || die "the review may ask for a new file"
+  perl -0pi -e 's/\n<!-- audited/\n- One more probe line.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
+  commit -- main "$msg"
+  assert_rc 0 "a second edit to a reviewed rule"
   git -C "$repo" show HEAD~1:.claude/rules/guard-tests.md >"$repo/.claude/rules/guard-tests.md"
   git -C "$repo" branch old HEAD~1
   commit -- main "$msg"
   assert_rc 0 "an older reviewed text put back"
   assert_eq "$(sessions)" "audit " "a rule put back to text no branch holding HEAD has"
+  git -C "$repo" show HEAD~3:.claude/rules/guard-tests.md >"$repo/.claude/rules/guard-tests.md"
+  commit -- main "$msg"
+  assert_rc 0 "the text bin-stubs shipped put back"
+  [ ! -s "$CLAUDE_LOG" ] || die "a rule put back to the text bin-stubs shipped was reviewed again"
   mkdir -p "$repo/app/.claude/rules"
   cp "$repo/.claude/rules/script-standards.md" "$repo/app/.claude/rules/"
   commit -- main "$msg"

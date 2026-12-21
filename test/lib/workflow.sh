@@ -5,8 +5,10 @@ test_start() {
   local repo wt sum fetched stale
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
+  grep -vxF '.worktrees/' "$repo/.gitignore" >"$WORK/gitignore"
+  cp "$WORK/gitignore" "$repo/.gitignore"
   mkdir -p "$repo/python"
   seed_python "$repo/python"
   printf '[tox]\n' >"$repo/tox.ini"
@@ -126,9 +128,7 @@ test_merge() {
   keep "$repo"
   origin="$WORK/merge-origin.git"
   prime_repo "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
   stand_in_ci "$repo"
-  echo ".worktrees/" >>"$repo/.gitignore"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m primed
@@ -248,8 +248,7 @@ test_cleanup() {
   local repo branch wts homes
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
-  echo ".worktrees/" >>"$repo/.gitignore"
+  copy_bin "$repo"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "bin"
   run_log "$repo/bin/cleanup" extra
@@ -301,8 +300,6 @@ test_complete() {
   keep "$repo"
   origin="$WORK/complete-origin.git"
   prime_repo "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
-  echo ".worktrees/" >>"$repo/.gitignore"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m primed

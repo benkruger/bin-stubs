@@ -3,7 +3,7 @@
 dispatch_repo() {
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/python" "$repo/shell"
   seed_python "$repo/python"
@@ -69,7 +69,7 @@ test_shared_passes() {
   local repo wt="$WORK/shared-wt" sum
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/shell"
   seed_shell "$repo/shell"
@@ -170,7 +170,7 @@ test_dispatch_paths() {
   local repo log
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/test" "$repo/a/test" "$repo/tests"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/test/run"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/a/test/run"
@@ -237,7 +237,7 @@ test_dispatch_path_args() {
   local repo app sum form want args step
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   for app in a b; do
     mkdir -p "$repo/$app/test"
@@ -341,7 +341,7 @@ test_git_failures() {
   real="$(command -v git)"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/shell/test" "$repo/ios/Sources/App" "$stubs"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/shell/test/run"
@@ -413,7 +413,7 @@ test_suite_seal() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/tests"
   cat >"$repo/tests/run" <<'EOF'
 #!/usr/bin/env bash
@@ -438,7 +438,7 @@ test_unborn() {
   local repo sum
   repo="$WORK/unborn"
   git init -q -b main "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/shell"
   seed_shell "$repo/shell"
@@ -466,7 +466,7 @@ test_suite_missing() {
   local repo sum
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/shell"
   seed_shell "$repo/shell"
   expect_ok "$repo/bin/format"
@@ -483,7 +483,7 @@ test_root_check() {
   local repo soon
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   printf '%s\n' '#!/usr/bin/env bash' "echo suite >\"$repo/suite.ran\"" >"$repo/tests/run"
   mkdir -p "$repo/checks"
@@ -545,7 +545,7 @@ test_steps() {
   local repo lang app serial="" stubs="$WORK/steps-stubs"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$stubs"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"
@@ -586,7 +586,7 @@ test_interrupt() {
   local repo name home sig
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   for name in a b; do
     mkdir -p "$repo/$name/test"
     printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
@@ -718,7 +718,7 @@ test_ci_time() {
 
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/python"
   seed_python "$repo/python"
@@ -752,7 +752,7 @@ test_ci_time() {
 
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   git -C "$repo" symbolic-ref HEAD refs/heads/work
   for name in slow fast; do
@@ -779,7 +779,7 @@ test_root_app() {
   local repo saved sum
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   seed_python "$repo"
   mkdir -p "$repo/ios/Sources/App"
   : >"$repo/ios/Package.swift"
@@ -820,7 +820,7 @@ test_root_paths() {
   local repo phase path
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   printf '[project]\nname = "root"\n' >"$repo/pyproject.toml"
   for phase in format test; do
@@ -1023,7 +1023,7 @@ test_fingerprint() {
   local repo super app
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   grep -vx 'vendor/' "$repo/.gitignore" >"$WORK/fingerprint.gitignore"
   cat "$WORK/fingerprint.gitignore" >"$repo/.gitignore"
@@ -1132,7 +1132,7 @@ test_changed_ci_timeout() {
   local repo lang
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/sh/test"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo shell-suite-ran' >"$repo/sh/test/run"
@@ -1161,7 +1161,7 @@ test_ios_changed_link() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/ios/Sources/App" "$repo/lib"
   printf 'public let extra = 1\n' >"$repo/lib/Extra.swift"
   ln -s ../../../lib/Extra.swift "$repo/ios/Sources/App/Extra.swift"

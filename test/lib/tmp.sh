@@ -375,7 +375,7 @@ test_steps_stop() {
   local repo lang name app home stubs="$WORK/stop-stubs"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$stubs"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"

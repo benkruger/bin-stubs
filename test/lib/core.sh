@@ -1,14 +1,26 @@
 #!/usr/bin/env bash
 
 settings_findings() {
-  local own="$1" primed="$2" gate
-  gate="$(jq -c '[.[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' <<<"$GATE_PATHS")"
+  local own="$1" primed="$2" list="$3" gate target
   jq -e '.permissions.deny | index("Edit(/.git/ci-passes/**)")' "$own" >/dev/null ||
     echo "this repo's settings do not deny editing the saved passes"
-  jq -e --argjson gate "$gate" '$gate - .permissions.deny == []' "$primed" >/dev/null ||
-    echo "a fresh repo's settings do not deny editing the gate"
+  gate="$(jq -c --slurpfile own "$own" '.permissions.deny - $own[0].permissions.deny' "$primed")"
   jq -e --argjson gate "$gate" --slurpfile own "$own" '(.permissions.deny -= $gate) == $own[0]' "$primed" >/dev/null ||
-    echo "a fresh repo's settings are not this repo's plus the gate-edit denies"
+    echo "a fresh repo's settings are not this repo's plus edit denies"
+  while IFS=$'\t' read -r _ _ _ target _; do
+    case "$target" in
+      "" | .claude/rules/*) continue ;;
+      bin/_*/*) target='bin/_*/**' ;;
+      .claude/skills/*)
+        target="${target#.claude/skills/}"
+        target=".claude/skills/${target%%/*}/**"
+        ;;
+    esac
+    printf '%s\n' "$target"
+  done <"$list" | LC_ALL=C sort -u | jq -R -n -r --argjson gate "$gate" '
+    ([inputs] + ["tests/copy-list", ".gitattributes", ".claude/settings.json", ".claude/settings.local.json"]) as $paths
+    | ($paths | map("Edit(/\(.))", "Edit(/.worktrees/*/\(.))")) as $want
+    | (($want - $gate)[] | "a fresh repo may edit \(.)"), (($gate - $want)[] | "a fresh repo may not edit its own \(.)")'
 }
 
 test_settings() {
@@ -16,19 +28,22 @@ test_settings() {
   local found want plant="$WORK/settings" own="$BIN_STUBS/.claude/settings.json"
   mkdir -p "$plant"
   prime_settings >"$plant/primed.json"
-  found="$(settings_findings "$own" "$plant/primed.json")"
+  found="$(settings_findings "$own" "$plant/primed.json" "$LISTED")"
   [ -z "$found" ] || die "$found"
-  jq '.permissions.deny -= ["Edit(/tests/guards)"]' "$plant/primed.json" >"$plant/open.json"
+  jq '.permissions.deny -= ["Edit(/tests/guards)"] | .permissions.deny += ["Edit(/bin/**)"]' "$plant/primed.json" >"$plant/open.json"
   jq '.permissions.allow += ["Bash(extra)"]' "$own" >"$plant/own.json"
-  want=$(printf '%s\n' "a fresh repo's settings do not deny editing the gate" \
-    "a fresh repo's settings are not this repo's plus the gate-edit denies")
-  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json")" "$want" "planted settings"
-  jq '.permissions.deny -= ["Edit(/.worktrees/*/bin/**)"]' "$plant/primed.json" >"$plant/open.json"
-  assert_eq "$(settings_findings "$own" "$plant/open.json")" "a fresh repo's settings do not deny editing the gate" \
-    "fresh settings that leave a worktree's gate editable"
+  want=$(printf '%s\n' "a fresh repo's settings are not this repo's plus edit denies" \
+    "a fresh repo may edit Edit(/tests/guards)" "a fresh repo may not edit its own Edit(/bin/**)")
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" "$want" "planted settings"
+  for want in 'Edit(/.worktrees/*/bin/ci)' 'Edit(/tests/copy-list)' 'Edit(/.gitattributes)' 'Edit(/bin/_*/**)' \
+    'Edit(/.worktrees/*/.claude/skills/tune-ci/**)'; do
+    jq --arg open "$want" '.permissions.deny -= [$open]' "$plant/primed.json" >"$plant/open.json"
+    assert_eq "$(settings_findings "$own" "$plant/open.json" "$LISTED")" "a fresh repo may edit $want" \
+      "fresh settings with one edit left open"
+  done
   jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$own" >"$plant/own.json"
   jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$plant/primed.json" >"$plant/open.json"
-  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json")" \
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
     "this repo's settings do not deny editing the saved passes" "settings that leave the saved passes editable"
 }
 
@@ -37,7 +52,7 @@ test_scan() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   printf 'needle here\n' >"$repo/notes.txt"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "add the needle"
@@ -73,7 +88,7 @@ test_root_format() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'if true;then' 'echo   "messy"' 'fi' >"$repo/messy"
   chmod +x "$repo/messy"
   printf '%s\n' 'if true;then' 'echo   "sourced"' 'fi' >"$repo/sourced.sh"
@@ -140,7 +155,7 @@ open_repo() {
   for tool in npm bundle curl open; do
     make_stub "$stubs" "$tool"
   done
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   for lang in typescript javascript rails; do
     stub_npm_install "$repo/$lang"
   done
@@ -216,7 +231,7 @@ printf 'coverage %s %s\n' "${BIN_COVERAGE_PATH:-}" "${RUBYOPT:-}" >>"$STUB_LOG"
 [ -z "${QA_COVERAGE:-}" ] || exit 2
 EOF
   chmod +x "$stubs/bundle"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   for lang in typescript javascript; do
     stub_npm_install "$repo/$lang"
     mkdir -p "$repo/$lang/node_modules/.bin"
@@ -337,13 +352,10 @@ test_fresh_repo() {
   repo="$(new_repo)"
   keep "$repo"
   prime_repo "$repo"
-  for own in "$repo"/.claude/rules/bin-stubs-*; do
-    [ ! -e "$own" ] || die "a fresh repo got a rule only bin-stubs follows: ${own##*/}"
+  for own in "$repo"/.claude/rules/bin-stubs-* "$repo/bin/copy-list" "$repo/test" "$repo/checks" "$repo/README.md"; do
+    [ ! -e "$own" ] || die "a fresh repo got a file only bin-stubs keeps: ${own#"$repo"/}"
   done
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
-  for lang in typescript javascript python rails rust ios shell; do
-    copy_dir "$BIN_STUBS/$lang/.claude" "$repo/.claude"
-  done
+  assert_eq "$(sed 1d "$repo/tests/copy-list")" "$("$BIN_STUBS/bin/copy-list" | sed 1d)" "the list a fresh repo holds"
 
   local check_probe="$WORK/check-probe"
   mkdir -p "$repo/checks"
@@ -949,7 +961,7 @@ test_changed_empty() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   git -C "$repo" add bin
   git -C "$repo" commit -q -m "bin"
   expect_ok "$repo/bin/ci" --changed

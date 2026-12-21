@@ -196,7 +196,7 @@ test_root_tests_changed() {
   local repo saved
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/checks" "$repo/tests"
   cat >"$repo/checks/probe" <<EOF
 #!/usr/bin/env bash

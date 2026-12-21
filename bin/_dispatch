@@ -52,16 +52,24 @@ fi
 . "$REPO_ROOT/bin/lib/tmp.sh"
 trap 'tmp_stop 10; exit 130' INT TERM HUP
 
+unprimed=0
 leaf_of() {
-  local lang
+  local lang lost
   lang="$(app_language "$1")" || return 1
-  [ -x "$REPO_ROOT/bin/_$lang/$PHASE" ] || return 1
+  if [ ! -x "$REPO_ROOT/bin/_$lang/$PHASE" ]; then
+    lost="bin/_$lang is missing"
+    [ ! -d "$REPO_ROOT/bin/_$lang" ] || lost="bin/_$lang/$PHASE is missing"
+    [ ! -e "$REPO_ROOT/bin/_$lang/$PHASE" ] || lost="bin/_$lang/$PHASE is not executable"
+    echo "bin/$PHASE: ${2:-the root} is a $lang app and $lost; prime this repo again" >&2
+    unprimed=1
+    return 0
+  fi
   printf '%s\n' "$REPO_ROOT/bin/_$lang/$PHASE"
 }
 
 targets=()
 while IFS= read -r name; do
-  if leaf_of "$REPO_ROOT/$name" >/dev/null; then
+  if leaf_of "$REPO_ROOT/$name" "$name" >/dev/null; then
     case "$name" in
       root | suite)
         echo "bin/$PHASE: an app folder cannot be named $name, which picks the $name; rename $name/" >&2
@@ -88,6 +96,7 @@ has_root_app=0
 if leaf_of "$REPO_ROOT" >/dev/null; then
   has_root_app=1
 fi
+[ "$unprimed" -eq 0 ] || exit 1
 
 suite_leaf=""
 case "$PHASE" in

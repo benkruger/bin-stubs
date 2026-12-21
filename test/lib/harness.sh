@@ -89,55 +89,55 @@ copy_dir() {
   cp -cR "$1/." "$2/" 2>/dev/null || cp -R "$1/." "$2/"
 }
 
-GATE_PATHS='["bin/**","tests/guards","tests/lib/**","tests/run",".claude/settings.json",".claude/settings.local.json"'
-GATE_PATHS+=',".claude/hooks/**",".githooks/**"]'
+SHIPPED="${BASH_SOURCE[0]%/*}/../.."
 
-prime_settings() {
-  jq --argjson paths "$GATE_PATHS" '.permissions.deny += [$paths[] | "Edit(/\(.))", "Edit(/.worktrees/*/\(.))"]' \
-    "${BASH_SOURCE[0]%/*}/../../.claude/settings.json"
-}
-
-prime_attributes() {
-  local path name
-  while IFS= read -r path; do
-    case "$path" in
-      .claude/settings*) ;;
-      'bin/**')
-        for name in "${BASH_SOURCE[0]%/*}"/../../bin/*; do
-          case "${name##*/}" in
-            _* | lib) ;;
-            *) printf 'bin/%s linguist-vendored\n' "${name##*/}" ;;
-          esac
-        done
-        printf '%s linguist-vendored\n' 'bin/_*' 'bin/_*/**' 'bin/lib/**'
-        ;;
-      *) printf '%s linguist-vendored\n' "$path" ;;
-    esac
-  done < <(jq -r '.[]' <<<"$GATE_PATHS")
-}
-
-shared_rules() {
-  local file
-  for file in "$1"/.claude/rules/*.md; do
-    case "${file##*/}" in
-      bin-stubs-*) ;;
-      *) [ ! -f "$file" ] || printf '%s\n' "$file" ;;
-    esac
+listed() {
+  local wanted="$1" langs=" every ${*:2} " sum mode group target source
+  IFS= read -r sum
+  printf '%s\n' "$sum"
+  while IFS=$'\t' read -r sum mode group target source; do
+    [[ "$target" =~ $wanted ]] || continue
+    [ "$#" -eq 1 ] || [[ "$langs" == *" $group "* ]] || continue
+    printf '%s\t%s\t%s\t%s\t%s\n' "$sum" "$mode" "$group" "$target" "$source"
   done
 }
+
+copy_files() {
+  local repo="$1" list="$2" target source dir at="" batch=()
+  while IFS=$'\t' read -r _ _ _ target source; do
+    [ -n "$source" ] || continue
+    dir="."
+    [ "$target" = "${target%/*}" ] || dir="${target%/*}"
+    if [ "$dir" != "$at" ]; then
+      [ "${#batch[@]}" -eq 0 ] || cp "${batch[@]}" "$repo/$at/"
+      mkdir -p "$repo/$dir"
+      at="$dir"
+      batch=()
+    fi
+    batch+=("$SHIPPED/$source")
+  done <"$list"
+  [ "${#batch[@]}" -eq 0 ] || cp "${batch[@]}" "$repo/$at/"
+}
+
+copy_listed() {
+  local repo="$1"
+  shift
+  mkdir -p "$repo/tests"
+  listed "$@" <"$LISTED" >"$repo/tests/copy-list"
+  copy_files "$repo" "$repo/tests/copy-list"
+}
+
+copy_bin() { copy_files "$1" <(listed '^bin/' <"$LISTED"); }
+
+prime_settings() { "$SHIPPED/bin/copy-list" --settings "$@"; }
 
 prime_repo() {
-  local root="${BASH_SOURCE[0]%/*}/../.." path
-  printf '# Project\n' >"$1/CLAUDE.md"
-  for path in .claude/hooks .claude/skills .githooks tests; do
-    copy_dir "$root/$path" "$1/$path"
-  done
-  mkdir -p "$1/.claude/rules"
-  while IFS= read -r path; do
-    cp "$path" "$1/.claude/rules/"
-  done < <(shared_rules "$root")
-  prime_settings >"$1/.claude/settings.json"
-  prime_attributes >"$1/.gitattributes"
+  local repo="$1"
+  shift
+  printf '# Project\n' >"$repo/CLAUDE.md"
+  copy_listed "$repo" . "$@"
+  prime_settings "$@" >"$repo/.claude/settings.json"
+  "$SHIPPED/bin/copy-list" --attributes "$@" >"$repo/.gitattributes"
 }
 
 stub_suite() {
@@ -193,6 +193,10 @@ start_work() {
   . "${BASH_SOURCE[0]%/*}/../../bin/lib/tmp.sh"
   FIXTURE_HOME="$BIN_TMP_HOME"
   WORK="$(tmp_dir tests)"
+  LISTED="$WORK/listed"
+  "$SHIPPED/bin/copy-list" >"$LISTED"
+  REPO_ATTRIBUTES="$("$SHIPPED/bin/copy-list" --attributes)"
+  REPO_IGNORE="$("$SHIPPED/bin/copy-list" --ignore)"
   export NODE_COMPILE_CACHE="$WORK/node-compile-cache"
   tmp_nest "$WORK/tmp" "$WORK/home"
   tmp_on_exit 'stop_spin; sweep_work'
@@ -206,18 +210,8 @@ new_repo() {
   d="$(mktemp -d "$WORK/repo.XXXXXX")"
   git -C "$d" init -q -b main
   printf '[user]\n\temail = bin-stubs@example.com\n\tname = bin-stubs\n' >>"$d/.git/config"
-  cat >"$d/.gitignore" <<'EOF'
-node_modules/
-.venv/
-vendor/
-target/
-.build/
-dist/
-build/
-coverage/
-.bundle/
-EOF
-  prime_attributes >"$d/.gitattributes"
+  printf '%s\n' "$REPO_IGNORE" vendor/ .bundle/ >"$d/.gitignore"
+  printf '%s\n' "$REPO_ATTRIBUTES" >"$d/.gitattributes"
   git -C "$d" add .gitignore .gitattributes
   git -C "$d" commit -q -m init
   printf '%s\n' "$d"

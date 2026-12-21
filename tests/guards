@@ -17,7 +17,6 @@ GENERATED_NAMES=(
   package-lock.json bun.lock bun.lockb yarn.lock pnpm-lock.yaml
   uv.lock poetry.lock Gemfile.lock Cargo.lock Package.resolved
 )
-EXEMPT_PATHS=()
 
 BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)|(filterwarning[s]|simplefilte[r]|catch_warning[s])[[:space:]]*\(([^)]*[,[:space:]])?action[[:space:]]*=[[:space:]]*["'"'"'](ignore|always|default|once|module)|#[[:space:]]*(ruff|flake8)[:][[:space:]]*no[q]a|#[[:space:]]*fmt[:][[:space:]]*(off|on|skip)|#[[:space:]]*yapf[:][[:space:]]*(disable|enable)|#[[:space:]]*(ruff[:][[:space:]]*)?isort[:][[:space:]]*(skip_file|skip|off)'
 BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b(?! than\b)|\b(previously|formerly)\b|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )\bin the past\b|removed in PR|\bported (of|from)\b'
@@ -48,16 +47,13 @@ scan_ended() {
   printf 'the %s scan did not finish\n' "$1" >>"$scan_failures"
 }
 
+generated=$'\n'
 is_exempt() {
-  local path="$1" name entry
-  name="${path##*/}"
+  local name="${1##*/}" entry
   for entry in "${GENERATED_NAMES[@]}"; do
     [ "$name" = "$entry" ] && return 0
   done
-  for entry in "${EXEMPT_PATHS[@]+"${EXEMPT_PATHS[@]}"}"; do
-    [ "$path" = "$entry" ] && return 0
-  done
-  return 1
+  [[ "$generated" == *$'\n'"$1"$'\n'* ]]
 }
 
 files=()
@@ -75,6 +71,13 @@ while IFS= read -r path; do
   text_files+=("$path")
 done < <(printf '%s\0' "${files[@]}" | LC_ALL=C xargs -0 bash -c "$SCAN_EACH" "text file" -lI . --)
 
+if grep -qs linguist-generated .gitattributes; then
+  attrs="$(tmp_dir guards-attrs)"
+  generated+="$(git init -q "$attrs" && cp .gitattributes "$attrs/" && printf '%s\0' "${text_files[@]+"${text_files[@]}"}" |
+    git -C "$attrs" check-attr -z --stdin linguist-generated |
+    perl -0ne 'chomp; push @f, $_; next if @f < 3; print "$f[0]\n" if $f[2] =~ /^(set|true)$/; @f = ()')"$'\n' ||
+    scan_ended "generated file"
+fi
 measured=()
 for path in "${text_files[@]+"${text_files[@]}"}"; do
   is_exempt "$path" || measured+=("$path")
@@ -1591,6 +1594,9 @@ fi
 while IFS= read -r line; do
   fail "$line"
 done < <(markdown_findings "${rules[@]+"${rules[@]}"}" 2>>"$scan_errors" || scan_ended rule)
+while IFS= read -r line; do
+  fail "$line"
+done < <(perl "$LIB/copy-list.pl" 2>>"$scan_errors" || scan_ended "copy list")
 
 [ -f CLAUDE.md ] || fail "CLAUDE.md is missing"
 

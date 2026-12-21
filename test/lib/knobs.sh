@@ -28,7 +28,7 @@ test_knob_saved() {
   local formulas="apps=4 files=8 steps=4 batches=8 tests=0 tools=0 child="
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   saved_probe "$repo"
   fake_cpus "$stub" 8
   id="$("$repo/bin/_ci-timeout" --machine)"
@@ -139,7 +139,7 @@ jobs_repo() {
   local name
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   for name in a b c d e; do
     mkdir -p "$repo/$name/test"
     printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
@@ -265,7 +265,7 @@ test_knob_steps() {
   local repo app limit name
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   export RUNNING="$WORK/steps-running"
   counting_steps "$repo" shell
   app="$(cd "$repo/shell" && pwd)"
@@ -310,7 +310,7 @@ test_rails_lint_tools() {
   local repo app stubs="$WORK/tool-stubs"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/rails" "$stubs"
   printf 'rails\n' >"$repo/rails/app.txt"
   app="$(cd "$repo/rails" && pwd)"

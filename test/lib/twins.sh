@@ -40,7 +40,7 @@ test_one_app() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/py"
   printf '[project]\nname = "py"\n' >"$repo/py/pyproject.toml"
   run_log "$repo/bin/qa" py
@@ -316,7 +316,7 @@ test_suite_beside_apps() {
   local repo run words
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/a/test" "$repo/tests"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/a/test/run"
   meets suite app >"$repo/tests/run"

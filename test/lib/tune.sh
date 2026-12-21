@@ -74,7 +74,7 @@ test_tune() {
   local repo id
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   tune_gate "$repo/bin/ci"
   id="$("$repo/bin/_ci-timeout" --machine)"
   [ -n "$id" ] || die "this machine gave bin/_ci-timeout no id"
@@ -116,7 +116,7 @@ test_tune_one_knob() {
   local repo id
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   tune_gate "$repo/bin/ci"
   id="$("$repo/bin/_ci-timeout" --machine)"
   mkdir -p "$repo/svc"
@@ -139,7 +139,7 @@ test_tune_refuses() {
   local repo none="$WORK/tune-no-id"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   tune_gate "$repo/bin/ci"
   mkdir -p "$repo/svc" "$none"
   : >"$repo/svc/pyproject.toml"
@@ -177,7 +177,7 @@ test_tune_real_gate() {
   local repo id name
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   stub_suite "$repo"
   id="$("$repo/bin/_ci-timeout" --machine)"
   mkdir -p "$repo/app/test"

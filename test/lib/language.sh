@@ -5,7 +5,7 @@ fresh_app() {
   keep "$repo"
   app="$repo/$lang"
   mkdir -p "$app"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   seed_of "$lang" "$app"
 }
 
@@ -333,7 +333,7 @@ EOF
   repo="$(new_repo)"
   keep "$repo"
   app="$repo/$lang"
-  copy_dir "$BIN_STUBS/bin" "$repo/bin"
+  copy_bin "$repo"
   seed_xcode "$app" "$(xcode_dependency "$WORK/Dep")"
   expect_fail leaf "$app" "$lang" build
   grep -q "run bin/dependencies" "${LAST_LOG}" || die "ios built an Xcode project without its packages"

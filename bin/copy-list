@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+languages=()
+for dir in bin/_*/; do
+  [ -d "$dir" ] || continue
+  dir="${dir%/}"
+  languages+=("${dir#bin/_}")
+done
+
+is_language() {
+  local lang
+  for lang in "${languages[@]+"${languages[@]}"}"; do
+    [ "$lang" != "$1" ] || return 0
+  done
+  return 1
+}
+
+output=list
+case "${1:-}" in
+  --settings | --attributes | --ignore)
+    output="${1#--}"
+    shift
+    ;;
+esac
+wanted=()
+for arg in "$@"; do
+  if ! is_language "$arg"; then
+    echo "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are ${languages[*]-}" >&2
+    exit 2
+  fi
+  wanted+=("$arg")
+done
+
+selected() {
+  local lang
+  [ "$1" != every ] || return 0
+  [ "${#wanted[@]}" -gt 0 ] || return 0
+  for lang in "${wanted[@]}"; do
+    [ "$lang" != "$1" ] || return 0
+  done
+  return 1
+}
+
+GROUP=""
+TARGET=""
+place() {
+  local path="$1" lang
+  TARGET="$path"
+  case "$path" in
+    bin/copy-list | .claude/rules/bin-stubs-*.md) GROUP=own ;;
+    test/* | checks/* | README.md | CLAUDE.md | .gitignore | .ci-knobs | .ci-timeout | .claude/settings.json) GROUP=own ;;
+    bin/_*/*)
+      lang="${path#bin/_}"
+      GROUP="${lang%%/*}"
+      ;;
+    bin/* | tests/* | .githooks/* | .claude/hooks/* | .claude/skills/* | .claude/rules/*.md) GROUP=every ;;
+    */.claude/rules/*.md)
+      GROUP="${path%%/*}"
+      is_language "$GROUP" || return 1
+      TARGET=".claude/rules/${path##*/}"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+listing="$(git ls-files -z --cached --others --exclude-standard | tr '\0' '\n')"
+failed=0
+groups=()
+targets=()
+sources=()
+while IFS= read -r path; do
+  if [ ! -f "$path" ] || [ -L "$path" ]; then
+    continue
+  fi
+  if ! place "$path"; then
+    echo "bin/copy-list: $path: nothing says whether repos get it" >&2
+    failed=1
+    continue
+  fi
+  [ "$GROUP" != own ] || continue
+  groups+=("$GROUP")
+  targets+=("$TARGET")
+  sources+=("$path")
+done <<<"$listing"
+
+if [ "${#sources[@]}" -eq 0 ]; then
+  echo "bin/copy-list: found no file a repo gets" >&2
+  exit 1
+fi
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  echo "bin/copy-list: two files land at $path" >&2
+  failed=1
+done < <(printf '%s\n' "${targets[@]}" | LC_ALL=C sort | uniq -d)
+[ "$failed" -eq 0 ] || exit 1
+
+guarded() {
+  local i target
+  for i in "${!targets[@]}"; do
+    selected "${groups[$i]}" || continue
+    target="${targets[$i]}"
+    case "$target" in
+      .claude/rules/*) continue ;;
+      bin/_*/*) target='bin/_*/**' ;;
+      .claude/skills/*/*)
+        target="${target#.claude/skills/}"
+        target=".claude/skills/${target%%/*}/**"
+        ;;
+    esac
+    printf '%s\n' "$target"
+  done | LC_ALL=C sort -u
+}
+
+case "$output" in
+  settings)
+    guarded | jq -R -n --slurpfile own .claude/settings.json '
+      [inputs] + ["tests/copy-list", ".gitattributes", ".claude/settings.json", ".claude/settings.local.json"]
+      | map("Edit(/\(.))", "Edit(/.worktrees/*/\(.))") as $deny
+      | $own[0] | .permissions.deny += $deny'
+    exit 0
+    ;;
+  attributes)
+    guarded | sed 's/$/ linguist-vendored/'
+    exit 0
+    ;;
+  ignore)
+    dirs="$(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' tests/guards)"
+    if [ -z "$dirs" ]; then
+      echo "bin/copy-list: tests/guards names no OUTPUT_DIRS" >&2
+      exit 1
+    fi
+    for dir in $dirs .worktrees; do
+      printf '%s/\n' "$dir"
+    done
+    exit 0
+    ;;
+esac
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sums="$(sha256sum "${sources[@]}")"
+else
+  sums="$(shasum -a 256 "${sources[@]}")"
+fi
+commit="$(git rev-parse --short=12 HEAD)"
+[ -z "$(git status --porcelain -- "${sources[@]}")" ] || commit+=" changed"
+
+printf 'bin-stubs %s\n' "$commit"
+i=0
+while IFS= read -r sum; do
+  mode=-
+  [ ! -x "${sources[$i]}" ] || mode=x
+  if selected "${groups[$i]}"; then
+    printf '%s\t%s\t%s\t%s\t%s\n' "${sum%% *}" "$mode" "${groups[$i]}" "${targets[$i]}" "${sources[$i]}"
+  fi
+  i=$((i + 1))
+done <<<"$sums" | LC_ALL=C sort -t "$(printf '\t')" -k 4,4

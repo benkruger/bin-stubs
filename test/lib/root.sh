@@ -36,7 +36,7 @@ root_section() {
   repo="$(new_repo)"
   keep "$repo"
   app="$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   if [ "$lang" = rust ]; then
     root_rust "$app"
     return 0
@@ -149,7 +149,7 @@ test_root_js() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   node --version | sed 's/^v//' >"$repo/.nvmrc"
   printf '{ "name": "root", "private": true, "type": "module" }\n' >"$repo/package.json"
   (cd "$repo" && npm pkg set "packageManager=npm@$(npm --version)")
@@ -171,7 +171,7 @@ root_changed() {
   say "a root $lang app's ci --changed leaves its sibling apps out"
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/src" "$repo/web"
   if [ "$lang" = rust ]; then
     printf '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n' >"$repo/Cargo.toml"
@@ -195,7 +195,7 @@ test_root_shell() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_dir "$HERE/../bin" "$repo/bin"
+  copy_bin "$repo"
   mkdir -p "$repo/test" "$repo/web"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo ok' >"$repo/test/run"
   chmod +x "$repo/test/run"

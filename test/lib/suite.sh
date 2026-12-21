@@ -58,6 +58,10 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/changed_ci.sh"
 # shellcheck source=tmp.sh
 . "$HERE/lib/tmp.sh"
+# shellcheck source=copy_list.sh
+. "$HERE/lib/copy_list.sh"
+# shellcheck source=primed.sh
+. "$HERE/lib/primed.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
