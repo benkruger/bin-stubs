@@ -147,8 +147,11 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   file size, comments, suppressions, skipped tests, raised time limits, lint
   configs that turn rules off, shell script standards, Markdown, and the
   format of the rules themselves.
-- `.claude/rules/` holds one standard per file, each naming the check that
-  enforces it, and the agent loads them every session.
+- `.claude/rules/` holds one topic per file. A rule a check can test names
+  the check; a rule on how to work names none. A rule about one kind of
+  file opens with `paths:` and loads when such a file is touched; the
+  rest load every session, within 8,000 characters for the rules every
+  repo gets.
 - `bin/commit` has a separate Claude session review every edited rule and
   stamp it, and prints what that review cut and why. The guards fail a rule
   whose stamp no longer matches its text.

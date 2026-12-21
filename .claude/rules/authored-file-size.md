@@ -7,6 +7,9 @@ fails a larger one.
 
 - Split a file nearing the cap by responsibility, each part with its own
   twin test; never raise the cap.
+- Replace the file with a folder of its name, less its final extension
+  and a trailing `_test`: the parts live only there, one class to a file,
+  and no test file requires another.
 - Exempt only a generated lockfile, in `GENERATED_NAMES`, or an exact path
   in `EXEMPT_PATHS`.
-<!-- audited: 7dd899c34a44 -->
+<!-- audited: 30ca2c212620 -->

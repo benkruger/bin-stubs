@@ -8,8 +8,8 @@ A rule holds only what the agent needs, said once and briefly.
 
 ## The Rule
 
-- Say what the agent does, in positive form, and name the check that
-  enforces it; how a check works lives in its code and failure message.
+- Say what the agent does, in positive form, and name the check that enforces
+  it, if any; how a check works lives in its code and failure message.
 - A rule covers one topic; one constraint has one owner; other rules cite
   its file by name and state only what it says.
 - A rule lives in the `.claude/rules/` folder of the tree it governs; one
@@ -21,4 +21,4 @@ A rule holds only what the agent needs, said once and briefly.
   frontmatter, a bad H1, a `NARRATIVE_HEADING`, `BACKWARD_FACING` wording,
   a missing cited rule and an unmatched stamp.
 - Edit a rule only through `bin/commit`; a fix only cuts.
-<!-- audited: 0614b3d95af6 -->
+<!-- audited: 47a8a6b769e7 -->
