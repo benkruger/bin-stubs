@@ -64,6 +64,10 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/primed.sh"
 # shellcheck source=survey.sh
 . "$HERE/lib/survey.sh"
+# shellcheck source=prime.sh
+. "$HERE/lib/prime.sh"
+# shellcheck source=own_venv.sh
+. "$HERE/lib/own_venv.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"

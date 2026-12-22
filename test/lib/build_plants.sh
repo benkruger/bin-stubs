@@ -112,6 +112,24 @@ EOF
       ios_remote_packages "$app"
       ;;
     python)
+      mkdir -p "$WORK/home/.local/bin"
+      cat >"$WORK/home/.local/bin/uv" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+case " \$* " in
+  *" -m mypy "*)
+    mkdir -p .mypy_cache
+    : >.mypy_cache/half-written
+    git ls-files --others --exclude-standard >>"$WORK/seen"
+    rm .mypy_cache/half-written
+    ;;
+esac
+exec "$(command -v uv)" "\$@"
+EOF
+      chmod +x "$WORK/home/.local/bin/uv"
+      rm -rf "$app/.mypy_cache"
+      HOME="$WORK/home" UV_CACHE_DIR="$(uv cache dir)" expect_ok leaf "$app" "$lang" build
+      assert_eq "$(cat "$WORK/seen")" "" "the files git shows while the first mypy run writes its cache"
       printf 'def untyped(a):\n    return a\n' >"$app/src/untyped.py"
       expect_fail leaf "$app" "$lang" build
       grep -q "untyped.py:1: error: Function is missing a type annotation" "${LAST_LOG}" ||

@@ -10,6 +10,8 @@ fi
 . "$ROOT/bin/lib/tmp.sh"
 # shellcheck source=lib/apps.sh
 . "$ROOT/bin/lib/apps.sh"
+# shellcheck source=lib/own-venv.sh
+. "$ROOT/bin/lib/own-venv.sh"
 trap 'tmp_stop 15; exit 130' INT TERM HUP
 
 ID="$("$ROOT/bin/_ci-timeout" --machine)"
@@ -112,6 +114,7 @@ make_copy() {
   git -C "$COPY" update-ref "refs/heads/${branch:-tune}" "$sha"
   git -C "$COPY" symbolic-ref HEAD "refs/heads/${branch:-tune}"
   git -C "$COPY" read-tree "$sha"
+  own_venvs "$COPY" "$ROOT/bin"
 }
 
 fresh_copy() {

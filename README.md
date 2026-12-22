@@ -1,10 +1,13 @@
 # bin-stubs
 
 bin-stubs is a `bin/` folder, and the rules, hooks and guards around it, that
-you copy into a repo to make it ready for coding agents. Every app in the
-repo, in any of seven languages (TypeScript, JavaScript, Python, Rails, Rust,
-iOS and shell), gets the same scripts and the same strict gate, so an agent
-has exactly one way to format, lint, build, test and commit.
+make a repo ready for coding agents. Every app in the repo, in any of seven
+languages (TypeScript, JavaScript, Python, Rails, Rust, iOS and shell), gets
+the same scripts and the same strict gate, so an agent has exactly one way to
+format, lint, build, test and commit.
+
+A Claude Code skill, `/prime`, sets it up in your repo. Nothing is copied by
+hand.
 
 ## Why
 
@@ -104,7 +107,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   used for 30 days is deleted too. When a tool cannot say what it reads, the
   hash never matches, so `bin/ci` never skips on a guess.
 - `bin/start` links or clones main's installed packages into a new worktree,
-  which skips on main's sentinels, so a fresh branch starts warm.
+  which skips on main's sentinels, so a fresh branch starts warm. A Python
+  app that installs itself gets a `.venv` of its own there, from the lockfile
+  and with no download, so its tests run the branch's code.
 - `bin/ci --changed` works only on the files changed since the last commit.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast.
@@ -156,6 +161,14 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   stamp it, and prints what that review cut and why. The guards fail a rule
   whose stamp no longer matches its text.
 
+### What came from bin-stubs stays as shipped
+
+- `tests/copy-list` names each file bin-stubs gave the repo, with its hash,
+  and the bin-stubs commit it came from.
+- The guards fail one that is changed, missing or no longer executable, and
+  any other file in `bin/_<language>/`. The gate cannot be bent to fit one
+  repo: a fix goes to bin-stubs, and every repo gets it.
+
 ### Staying on the path
 
 - `.claude/hooks/require-bin` blocks direct toolchain and package-manager
@@ -170,30 +183,104 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - In a cloud session, `.claude/hooks/session-start` runs `bin/ci` at
   startup.
 
-## Install
+## Prime a repo
 
-Copy into the root of the target repo:
+The `prime` skill reads the repo, reports what it will take, and does the
+work with you. Start Claude Code in your repo with bin-stubs beside it:
 
-- `bin/`, `tests/`, `.githooks/`, `.claude/hooks/` and `.claude/skills/`;
-- the rules in `.claude/rules/`, less the `bin-stubs-*.md` files, which
-  only this repo follows;
-- for each language an app uses, the files in `<language>/.claude/rules/`,
-  into the repo's `.claude/rules/`.
+```bash
+git clone https://github.com/benkruger/bin-stubs.git
+cd your-repo
+claude --add-dir ../bin-stubs
+```
 
-Then give the repo three files of its own:
+Then type `/prime`. From a session in bin-stubs with the repo added, type
+`/prime <path to the repo>`. The skill runs only when you type it.
 
-- `.claude/settings.json`: this repo's, plus a deny on editing `bin/**`,
-  `tests/guards`, `tests/lib/**`, `tests/run`, `.claude/hooks/**`,
-  `.githooks/**`, `.claude/settings.json` and `.claude/settings.local.json`,
-  each as `Edit(/<path>)` and `Edit(/.worktrees/*/<path>)`;
-- `.gitattributes`: those paths, less the two settings files, marked
-  `linguist-vendored`, so a root shell app needs no twin tests for them;
-- `CLAUDE.md`: one H1 and what is true of that repo alone.
+Every mistake is caught at the earliest step that can catch it, and
+bin-stubs's files land last: you learn everything the gate will fail before a
+file of yours changes.
 
-Merge into a file the repo already has rather than replacing it. The guards
-fail a settings file whose hooks do not run `.claude/hooks/require-bin`, and
-a `CLAUDE.md` over 400 lines or 12,000 characters. Then run
-`bin/dependencies` and `bin/ci`.
+1. **Survey.** `bin/survey` lists the apps, the files in the way, and the
+   hooks, CI and agent files. The agent reads the checks you run today.
+   Changes nothing.
+2. **Measure.** A throwaway clone gets the files and runs `bin/dependencies`
+   and `bin/ci`, and every failure is counted. Changes nothing.
+3. **Report.** One file holds the stops, what you gain and give up, the
+   decisions that are yours and the order of work. Changes nothing.
+4. **Close the distance.** Your code reaches the bar on `main`, the way you
+   land a change today, one kind of fix at a time.
+5. **Land.** One commit on `main` brings bin-stubs's files and the merged
+   ones.
+6. **Tune.** `bin/tune` finds this computer's fastest settings and writes
+   `.ci-knobs`.
+7. **Prove.** A fault planted in each app must fail `bin/ci --changed`, then
+   goes.
+
+It waits for your go three times: after the report, on each file of yours
+that sits where one of bin-stubs's goes, and before landing, because landing
+pushes `main`.
+
+### When it stops
+
+It names the gap and stops on:
+
+- a branch other than `main`, or uncommitted changes;
+- an app below a top-level folder;
+- a language bin-stubs has no scripts for;
+- a package manager or test tool the language's scripts do not use, such as
+  pnpm, Bun or Jest. Move the app to the language's tools, or wait until
+  bin-stubs learns yours.
+
+It never changes one of bin-stubs's files to fit a repo, turns a check off,
+adds an exemption or narrows coverage.
+
+### What the repo holds after
+
+- `bin/`: bin-stubs's scripts beside your own, with `bin/_<language>/` only
+  for the languages you use.
+- `tests/run`, `tests/guards`, `tests/lib/` and `tests/copy-list`.
+- `.githooks/`, `.claude/hooks/`, and the `full-audit` and `tune-ci` skills.
+- `.claude/rules/`: bin-stubs's rules and yours, side by side.
+- `.claude/settings.json`, `.gitattributes` and `.gitignore`: yours, with
+  bin-stubs's lines added.
+- `CLAUDE.md`: yours alone.
+- `.ci-knobs` and `.ci-timeout`, which `bin/tune` and `bin/ci` write.
+
+### What changes for the team
+
+- Commits go only through `bin/commit`, and a branch lands on `main` as one
+  squash.
+- Code carries no comments, and every source meets the bar above.
+- `bin/dependencies` moves every package to its newest version.
+- A check you run today that bin-stubs has no match for is marked `lost` in
+  the report, so you decide before anything lands.
+
+## Update a primed repo
+
+Pull bin-stubs, then type `/prime` in the repo again. The steps are the same.
+A file bin-stubs changed is replaced, a new one is added, and one it no
+longer ships is deleted. Your own scripts, rules and settings stay.
+
+## What bin-stubs checks today
+
+- **TypeScript**: npm; Prettier; ESLint; strict `tsc`; Vitest, at 100%
+  functions, lines, branches and statements.
+- **JavaScript**: npm; Biome to format and lint; the app's own `build`
+  script; `npm test` under c8, at 100% functions, lines, branches and
+  statements.
+- **Python**: uv; Ruff to format and lint; `mypy --strict`; pytest, at 100%
+  statements and branches.
+- **Rails**: Bundler; RuboCop, Brakeman and bundler-audit; a Zeitwerk eager
+  load; Minitest, at 100% lines and branches.
+- **Rust**: Cargo; rustfmt; Clippy; `cargo build`; `cargo test`, at 100%
+  lines.
+- **iOS**: Swift packages; swift-format to format and lint; `xcodebuild` or
+  `swift build`; the app's own tests, at 100% lines.
+- **Shell**: shfmt; ShellCheck; a twin test for every script.
+
+Not yet: other languages, other package managers and test tools, apps below a
+top-level folder, and a default branch other than `main`.
 
 ## Scripts
 
@@ -218,6 +305,13 @@ a `CLAUDE.md` over 400 lines or 12,000 characters. Then run
   `bin/cleanup` removes the branches, and their worktrees, whose work is in
   `main`.
 
+Two more stay in bin-stubs and give the `prime` skill its facts. Neither
+changes a file:
+
+- `bin/survey <repo>` prints what a repo is and what is in the way. A line
+  that starts with `stop` is one bin-stubs has no answer for.
+- `bin/copy-list [language...]` prints every file a repo gets.
+
 ## Arguments
 
 - A path picks the app that owns it: `bin/test web/tests/a.test.ts`. `.` picks
@@ -240,6 +334,8 @@ a `CLAUDE.md` over 400 lines or 12,000 characters. Then run
   `.claude/rules/` file states what a check enforces.
 - "run bin/dependencies": packages are missing or do not match the lockfile.
 - A toolchain mismatch names the pinned version; install that version.
+- "prime this repo again": a file from bin-stubs was changed or lost, or an
+  app uses a language the repo has no scripts for yet. Type `/prime`.
 - An app slower than its recorded `.ci-timeout` fails; make it faster.
 
 ## What the agent never does

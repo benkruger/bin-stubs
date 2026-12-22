@@ -353,7 +353,7 @@ test_fresh_repo() {
   keep "$repo"
   prime_repo "$repo"
   for own in "$repo"/.claude/rules/bin-stubs-* "$repo/bin/copy-list" "$repo/bin/survey" "$repo/test" "$repo/checks" \
-    "$repo/README.md"; do
+    "$repo/README.md" "$repo/.claude/skills/prime"; do
     [ ! -e "$own" ] || die "a fresh repo got a file only bin-stubs keeps: ${own#"$repo"/}"
   done
   assert_eq "$(sed 1d "$repo/tests/copy-list")" "$("$BIN_STUBS/bin/copy-list" | sed 1d)" "the list a fresh repo holds"

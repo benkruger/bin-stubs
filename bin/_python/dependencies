@@ -9,6 +9,17 @@ cd "$root"
 if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
+if [ "${1:-}" = --locked ]; then
+  ! uv sync --locked --offline --check >/dev/null 2>&1 || exit 0
+  linked="$(readlink .venv || true)"
+  [ -z "$linked" ] || rm .venv
+  ! uv sync --locked --offline || exit 0
+  if [ -n "$linked" ]; then
+    rm -rf .venv
+    ln -s "$linked" .venv
+  fi
+  exit 1
+fi
 if [ -L .venv ]; then
   rm .venv
 fi

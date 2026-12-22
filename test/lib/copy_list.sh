@@ -3,9 +3,10 @@
 copy_list_tree() {
   local repo="$1" dir
   for dir in bin/_python bin/_rust bin/lib tests test python/.claude/rules .claude/rules checks .claude/hooks \
-    .claude/skills/tune-ci/notes; do
+    .claude/skills/tune-ci/notes .claude/skills/prime; do
     mkdir -p "$repo/$dir"
   done
+  printf '# Prime\n' >"$repo/.claude/skills/prime/SKILL.md"
   cp "$BIN_STUBS/bin/copy-list" "$repo/bin/copy-list"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/ci"
   for dir in bin/_python/lint bin/_rust/lint tests/run test/run .claude/hooks/require-bin; do
@@ -144,7 +145,7 @@ test_copy_list() {
   assert_eq "$(cat "${LAST_LOG}")" "bin/copy-list: two files land at .claude/rules/python-standards.md" "what it printed"
 
   expect_ok "$BIN_STUBS/bin/copy-list"
-  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey)$|README\.md$|\.claude/rules/bin-stubs-)' || true)"
+  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey)$|README\.md$|\.claude/rules/bin-stubs-|\.claude/skills/prime/)' || true)"
   assert_eq "$own" "" "bin-stubs's own files in the list"
   for lang in "$BIN_STUBS"/bin/_*/; do
     lang="${lang%/}"

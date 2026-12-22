@@ -122,10 +122,14 @@ test_tune_one_knob() {
   mkdir -p "$repo/svc"
   : >"$repo/svc/pyproject.toml"
   : >"$repo/loose.txt"
+  mkdir "$repo/svc/.venv"
+  printf '%s\n' '#!/usr/bin/env bash' "printf '%s %s\\n' \"\$PWD\" \"\$*\" >>\"\$DEPS_LOG\"" >"$repo/bin/_python/dependencies"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m fixture
-  tune_run "$repo" 2
+  tune_run "$repo" 2 DEPS_LOG="$WORK/deps.log"
   assert_rc 0 "bin/tune on one python app"
+  assert_eq "$(sed 's|.*/repo/|/repo/|' "$WORK/deps.log")" "/repo/svc --locked" "the installs bin/tune ran in its copy"
+  rm -r "$repo/svc/.venv"
   assert_eq "$(cat "$repo/.ci-knobs")" "$id steps=2" "the saved setting"
   assert_eq "$(cut -d ' ' -f 4- "$WORK/tune.log" | sort | uniq -c | tr -s ' ' | tr '\n' ';')" \
     " 3 - - 1 - - -; 3 - - 2 - - -; 4 - - 4 - - -;" "the settings bin/tune ran bin/ci with"

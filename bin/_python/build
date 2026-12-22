@@ -48,6 +48,10 @@ fi
 if [ "${#scripts[@]}" -gt 0 ]; then
   uv run python -m py_compile "${scripts[@]}"
 fi
+if [ ! -f .mypy_cache/.gitignore ]; then
+  mkdir -p .mypy_cache
+  printf '*\n' >.mypy_cache/.gitignore
+fi
 if [ "${#files[@]}" -gt 0 ]; then
   uv run python -m mypy --strict "${files[@]}"
 fi

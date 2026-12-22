@@ -50,6 +50,9 @@ while IFS= read -r -d '' venv; do
   grep -qxF "/$rel" "$exclude" || printf '/%s\n' "$rel" >>"$exclude"
   linked=$((linked + 1))
 done < <(find . \( -path ./.worktrees -o -name node_modules \) -prune -o -type d -name .venv -print0 -prune)
+# shellcheck source=lib/own-venv.sh
+. "$ROOT/bin/lib/own-venv.sh"
+own_venvs "$worktree" "$ROOT/bin"
 
 clone_into() {
   local from="$1" to="$2"
