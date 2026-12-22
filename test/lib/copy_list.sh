@@ -144,7 +144,7 @@ test_copy_list() {
   assert_eq "$(cat "${LAST_LOG}")" "bin/copy-list: two files land at .claude/rules/python-standards.md" "what it printed"
 
   expect_ok "$BIN_STUBS/bin/copy-list"
-  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/copy-list$|README\.md$|\.claude/rules/bin-stubs-)' || true)"
+  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey)$|README\.md$|\.claude/rules/bin-stubs-)' || true)"
   assert_eq "$own" "" "bin-stubs's own files in the list"
   for lang in "$BIN_STUBS"/bin/_*/; do
     lang="${lang%/}"

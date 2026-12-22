@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export GIT_OPTIONAL_LOCKS=0
+
+NEEDS=""
+needs() {
+  case "$1" in
+    every) NEEDS="git perl jq shellcheck shfmt markdownlint-cli2 rg claude" ;;
+    javascript | typescript) NEEDS="node npm" ;;
+    python) NEEDS="uv" ;;
+    rails) NEEDS="ruby bundle" ;;
+    rust) NEEDS="cargo rustc cargo-llvm-cov" ;;
+    ios) NEEDS="xcodebuild xcrun swift" ;;
+    shell) NEEDS="" ;;
+    *) return 1 ;;
+  esac
+}
+
+UNUSED=""
+unused() {
+  local lang="$1" file="$2" family="$1"
+  case "$lang" in
+    javascript | typescript) family=node ;;
+  esac
+  UNUSED=""
+  case "$family/$file" in
+    node/yarn.lock | node/pnpm-lock.yaml | node/bun.lock | node/bun.lockb | node/deno.lock) UNUSED=manager ;;
+    python/poetry.lock | python/Pipfile | python/Pipfile.lock | python/pdm.lock) UNUSED=manager ;;
+    ios/Podfile | ios/Podfile.lock | ios/Cartfile | ios/Cartfile.resolved) UNUSED=manager ;;
+    node/jest.config.* | rails/.rspec | rust/.config/nextest.toml) UNUSED=tester ;;
+    python/.flake8 | python/.pylintrc | rails/.standard.yml | ios/.swiftlint.yml | ios/.swiftformat) UNUSED=config ;;
+  esac
+  case "$lang/$file" in
+    javascript/vitest.config.* | javascript/vitest.workspace.*) UNUSED=tester ;;
+    javascript/.eslintrc* | javascript/eslint.config.* | javascript/.prettierrc* | javascript/prettier.config.*) UNUSED=config ;;
+    typescript/biome.json | typescript/biome.jsonc) UNUSED=config ;;
+  esac
+  case "$file" in
+    package.json) [ "$family" = node ] || UNUSED=manifest ;;
+    pyproject.toml) [ "$lang" = python ] || UNUSED=manifest ;;
+    Gemfile) [ "$lang" = rails ] || UNUSED=manifest ;;
+    Cargo.toml) [ "$lang" = rust ] || UNUSED=manifest ;;
+  esac
+}
+
+for dir in "$ROOT"/bin/_*/; do
+  [ -d "$dir" ] || continue
+  dir="${dir%/}"
+  if ! needs "${dir##*/_}"; then
+    echo "bin/survey: no tools listed for ${dir##*/_}" >&2
+    exit 1
+  fi
+done
+
+if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
+  echo "usage: bin/survey <repo>" >&2
+  exit 2
+fi
+REPO="$(cd "$1" && pwd -P)"
+top="$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$top" ] || [ "$(cd "$top" && pwd -P)" != "$REPO" ]; then
+  echo "bin/survey: $1 is not the root of a git repo" >&2
+  exit 2
+fi
+
+# shellcheck source=lib/apps.sh
+. "$ROOT/bin/lib/apps.sh"
+# shellcheck source=lib/tmp.sh
+. "$ROOT/bin/lib/tmp.sh"
+
+guard_value() {
+  local value
+  value="$(sed -n "s/^$1=\\(.*\\)\$/\\1/p" "$ROOT/tests/guards")"
+  value="${value#\'}"
+  value="${value%\'}"
+  if [ -z "$value" ]; then
+    echo "bin/survey: tests/guards names no $1" >&2
+    exit 1
+  fi
+  printf '%s\n' "$value"
+}
+
+rule_lines="$(guard_value MAX_RULE_LINES)"
+rule_chars="$(guard_value MAX_RULE_CHARS)"
+rule_line_chars="$(guard_value MAX_RULE_LINE_CHARS)"
+launch_cap="$(guard_value MAX_LAUNCH_RULES_CHARS)"
+claude_lines="$(guard_value MAX_CLAUDE_LINES)"
+claude_chars="$(guard_value MAX_CLAUDE_CHARS)"
+bytes_cap="$(guard_value MAX_AUTHORED_BYTES)"
+backward="$(guard_value BACKWARD_FACING)"
+narrative="$(guard_value NARRATIVE_HEADING)"
+generated_names="$(sed -n '/^GENERATED_NAMES=(/,/^)/p' "$ROOT/tests/guards" | sed -e '1d' -e '$d' | tr -s ' \n' ' ')"
+
+names=()
+dirs=()
+langs=()
+if lang="$(app_language "$REPO")"; then
+  names+=(root)
+  dirs+=(.)
+  langs+=("$lang")
+fi
+while IFS= read -r name; do
+  lang="$(app_language "$REPO/$name")" || continue
+  names+=("$name")
+  dirs+=("$name")
+  langs+=("$lang")
+done < <(app_folders "$REPO" | LC_ALL=C sort)
+found=()
+while IFS= read -r lang; do
+  [ -z "$lang" ] || found+=("$lang")
+done < <(printf '%s\n' ${langs[@]+"${langs[@]}"} | LC_ALL=C sort -u)
+wanted=" every ${found[*]-} "
+
+listing="$(tmp_file survey-listing)"
+git -C "$REPO" ls-files -z --cached --others --exclude-standard >"$listing"
+list="$("$ROOT/bin/copy-list")"
+shipped_rules="$(awk -F '\t' -v wanted="$wanted" \
+  'NF == 5 && index(wanted, " " $3 " ") && index($4, ".claude/rules/") == 1 { print $4 "\t" $5 }' <<<"$list")"
+
+tracked() {
+  git -C "$REPO" ls-files --cached --others --exclude-standard -- "$@" | LC_ALL=C sort
+}
+
+count() {
+  if [ "$1" -eq 1 ]; then
+    printf '1 %s\n' "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+}
+
+repo_facts() {
+  local branch upstream first="" changed
+  branch="$(git -C "$REPO" symbolic-ref -q --short HEAD || true)"
+  upstream="$(git -C "$REPO" for-each-ref --format='%(upstream:short)' refs/heads/main)"
+  [ ! -f "$REPO/tests/copy-list" ] || IFS= read -r first <"$REPO/tests/copy-list" || true
+  changed="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
+  echo "branch: ${branch:-none}"
+  echo "upstream: ${upstream:-none}"
+  if [[ "$first" =~ ^bin-stubs\ [0-9a-f]{12}(\ changed)?$ ]]; then
+    echo "primed: $first"
+  elif [ -f "$REPO/tests/copy-list" ]; then
+    echo "primed: tests/copy-list names no bin-stubs commit"
+  else
+    echo "primed: never"
+  fi
+  if [ -z "$branch" ]; then
+    echo "stop no branch is checked out; prime from main"
+  elif [ "$branch" != main ]; then
+    echo "stop the branch is $branch; prime from main"
+  fi
+  [ "$changed" -eq 0 ] || echo "stop uncommitted changes: $changed; commit or remove them first"
+}
+
+app_facts() {
+  local i
+  for i in ${names[@]+"${!names[@]}"}; do
+    echo "${names[$i]}: ${langs[$i]}"
+    case "${dirs[$i]}" in
+      root | suite | all | check | clean | files | force | jobs)
+        echo "stop ${dirs[$i]}: bin/ci keeps that name for itself; rename the folder"
+        ;;
+    esac
+  done
+}
+
+manifest_facts() {
+  APPS="$(printf '%s\n' ${dirs[@]+"${dirs[@]}"})" perl -0 -e '
+    my %app = map { $_ => 1 } split /\n/, $ENV{APPS};
+    my %foreign = (
+      "go.mod" => "Go", "pom.xml" => "Java", "build.gradle" => "Java or Kotlin",
+      "build.gradle.kts" => "Java or Kotlin", "composer.json" => "PHP", "mix.exs" => "Elixir",
+      "pubspec.yaml" => "Dart", "deno.json" => "Deno", "deno.jsonc" => "Deno",
+    );
+    my %known = map { $_ => 1 } qw(package.json Gemfile pyproject.toml Cargo.toml Package.swift);
+    my %locks = (
+      "package.json" => [qw(package-lock.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb)],
+      "pyproject.toml" => [qw(uv.lock poetry.lock pdm.lock)], "Gemfile" => ["Gemfile.lock"],
+      "Cargo.toml" => ["Cargo.lock"], "Package.swift" => ["Package.resolved"],
+    );
+    chomp(my @paths = <STDIN>);
+    my %tracked = map { $_ => 1 } @paths;
+    my %seen;
+    for my $path (sort @paths) {
+      next if $path =~ m{\A\.|(?:\A|/)(?:node_modules|vendor|target|Pods)/};
+      my $manifest = $path =~ m{\A(.*?\.(?:xcodeproj|xcworkspace))/} ? $1 : $path;
+      my ($base) = $manifest =~ m{([^/]+)\z};
+      my $dir = $manifest =~ m{\A(.*)/} ? $1 : ".";
+      my $in = $dir eq "." ? "" : "$dir/";
+      my $label;
+      if ($manifest ne $path) {
+      } elsif (exists $foreign{$base}) {
+        $label = $foreign{$base};
+      } elsif ($base =~ /\.(?:csproj|fsproj|sln)\z/) {
+        $label = ".NET";
+      } elsif ($base eq "setup.py" || $base eq "Pipfile") {
+        next if exists $app{$dir} || $tracked{"${in}pyproject.toml"};
+        $label = "Python";
+      } elsif (!$known{$base}) {
+        next;
+      }
+      next if $seen{$manifest}++;
+      if (defined $label) {
+        print $label eq "Python"
+          ? "stop $manifest: a Python app with no pyproject.toml, which is how bin/ci finds one\n"
+          : "stop $manifest: a $label app, and bin-stubs has no scripts for $label\n";
+        next;
+      }
+      next if exists $app{$dir};
+      my ($top) = $dir =~ m{\A([^/]+)};
+      my $above = $dir ne "." && exists $app{$top} ? $top : exists $app{"."} ? "root" : "";
+      if ($above eq "") {
+        print "stop $manifest: no app above it, so bin/ci never runs it\n";
+        next;
+      }
+      my ($lock) = grep { $tracked{"$in$_"} } @{ $locks{$base} || [] };
+      print "$manifest: inside the $above app", (defined $lock ? ", with its own $lock" : ""), "\n";
+    }' <"$listing"
+}
+
+unused_facts() {
+  local i file name lang
+  for i in ${names[@]+"${!names[@]}"}; do
+    name="${names[$i]}"
+    lang="${langs[$i]}"
+    while IFS= read -r file; do
+      unused "$lang" "$file"
+      case "$UNUSED" in
+        manager) echo "stop $name: $file: a package manager the $lang scripts do not use" ;;
+        tester) echo "stop $name: $file: a test tool the $lang scripts do not use" ;;
+        config) echo "$name: $file: a config the $lang scripts do not read" ;;
+        manifest) echo "$name: $file: a manifest the $lang scripts do not read" ;;
+      esac
+    done < <(git -C "$REPO/${dirs[$i]}" ls-files --cached --others --exclude-standard -- ':(glob)*' .config/nextest.toml |
+      LC_ALL=C sort)
+  done
+}
+
+taken_facts() {
+  WANTED="$wanted" perl -MDigest::SHA -e '
+    my ($repo, $listing) = @ARGV;
+    my (%old, %new, @taken);
+    my ($copy, $update, $same) = (0, 0, 0);
+    my $primed = open my $fh, "<", "$repo/tests/copy-list";
+    if ($primed) {
+      while (<$fh>) {
+        chomp;
+        my @f = split /\t/;
+        $old{$f[3]} = $f[0] if @f == 5;
+      }
+      close $fh;
+    }
+    while (<STDIN>) {
+      chomp;
+      my ($sum, $mode, $group, $target) = split /\t/;
+      next unless defined $target && index($ENV{WANTED}, " $group ") >= 0;
+      $new{$target} = 1;
+      my $path = "$repo/$target";
+      if (!-e $path && !-l $path) {
+        $copy++;
+        next;
+      }
+      my $have = -f $path ? Digest::SHA->new(256)->addfile($path)->hexdigest : "";
+      if ($have eq $sum) {
+        $same++;
+      } elsif (defined $old{$target} && $have eq $old{$target}) {
+        $update++;
+      } else {
+        push @taken, "$target: differs from the file bin-stubs ships";
+      }
+    }
+    push @taken, map { "$_: in tests/copy-list, and bin-stubs ships it no more" } grep { !$new{$_} } keys %old;
+    open my $in, "<", $listing or die "$listing: $!\n";
+    local $/ = "\0";
+    while (my $path = <$in>) {
+      chomp $path;
+      if ($path =~ m{\Abin/_[^/]+/} && !$new{$path} && !exists $old{$path}) {
+        push @taken, "$path: bin/_<language>/ holds only bin-stubs\x27s files";
+      } elsif ($path =~ m{/bin/(?:ci|format|lint|build|test|dependencies|open|qa)\z}) {
+        push @taken, "$path: a gate script inside an app; the root bin/ runs every app";
+      } elsif (!$primed && $path =~ m{\Achecks/[^/.][^/]*\z}) {
+        push @taken, "$path: bin/ci runs every file in checks/ as a dated check";
+      }
+    }
+    print "files: $copy to copy, $update to update, $same as shipped\n";
+    print "$_\n" for sort @taken;' "$REPO" "$listing" <<<"$list"
+}
+
+rule_findings() {
+  RULE_LINES="$rule_lines" RULE_CHARS="$rule_chars" RULE_LINE_CHARS="$rule_line_chars" \
+    CLAUDE_LINES="$claude_lines" CLAUDE_CHARS="$claude_chars" LAUNCH_CHARS=-1 \
+    BACKWARD="$backward" NARRATIVE="$narrative" perl "$ROOT/tests/lib/markdown-findings.pl" "$@"
+}
+
+launch_chars() {
+  sed -n 's/^\.claude\/rules: \([0-9][0-9]*\) characters in rules loaded at launch.*/\1/p'
+}
+
+agent_facts() {
+  local file dir count settings line path shipped target source findings own ours stamps rest rules=()
+  local unreviewed=': (no audit stamp|audit stamp does not match)'
+  for file in CLAUDE.md AGENTS.md GEMINI.md .cursorrules .windsurfrules .github/copilot-instructions.md; do
+    if [ -f "$REPO/$file" ]; then
+      (cd "$REPO" && perl -MEncode=decode -0777 -ne \
+        'my $n = tr/\n//; printf "%s: %d line%s, %d characters\n", $ARGV, $n, $n == 1 ? "" : "s", length decode("UTF-8", $_)' "$file")
+    elif [ "$file" = CLAUDE.md ]; then
+      echo "CLAUDE.md: none"
+    fi
+  done
+  settings="$REPO/.claude/settings.json"
+  if [ ! -f "$settings" ]; then
+    echo ".claude/settings.json: none"
+  elif line="$(jq -r '"\(.permissions.allow // [] | length) allow, \(.permissions.deny // [] | length) deny, hooks on "
+    + ((.hooks // {}) | keys | if length == 0 then "nothing" else join(" ") end)' "$settings" 2>/dev/null)"; then
+    echo ".claude/settings.json: $line"
+  else
+    echo ".claude/settings.json: not valid JSON"
+  fi
+  for dir in .claude/hooks .claude/skills .claude/commands .claude/agents .grok .codex .cursor .gemini .windsurf; do
+    count="$(tracked "$dir" | wc -l | tr -d ' ')"
+    [ "$count" -eq 0 ] || echo "$dir: $(count "$count" file)"
+  done
+  shipped="$(tmp_dir survey-rules)"
+  mkdir -p "$shipped/.claude/rules"
+  while IFS=$'\t' read -r target source; do
+    [ -z "$target" ] || cp "$ROOT/$source" "$shipped/$target"
+  done <<<"$shipped_rules"
+  if [ -d "$REPO/.claude/rules" ]; then
+    while IFS= read -r -d '' path; do
+      [[ $'\n'"$shipped_rules" == *$'\n'"$path"$'\t'* ]] || rules+=("$path")
+    done < <(cd "$REPO" && find -L .claude/rules -name '*.md' -type f -print0 | LC_ALL=C sort -z)
+  fi
+  findings="$(cd "$REPO" && rule_findings ${rules[@]+"${rules[@]}"})"
+  own="$(launch_chars <<<"$findings")"
+  ours="$(cd "$shipped" && rule_findings .claude/rules/*.md | launch_chars)"
+  stamps="$(grep -c -E "$unreviewed" <<<"$findings" || true)"
+  echo ".claude/rules: $(count "${#rules[@]}" rule), $own characters read at the start; with bin-stubs's $ours that is $((own + ours)) of $launch_cap"
+  [ "$stamps" -eq 0 ] || echo ".claude/rules: $(count "$stamps" rule) bin/commit has not reviewed"
+  rest="$(grep -v -E "$unreviewed|characters in rules loaded at launch" <<<"$findings" || true)"
+  [ -z "$rest" ] || printf '%s\n' "$rest"
+}
+
+git_facts() {
+  local hooks
+  hooks="$(git -C "$REPO" config --get core.hooksPath || true)"
+  echo "core.hooksPath: ${hooks:-not set}"
+  tracked ':(glob)**/pre-commit' ':(glob)**/prepare-commit-msg' ':(glob)**/commit-msg' ':(glob)**/post-commit' \
+    ':(glob)**/pre-push' ':(glob)**/pre-rebase' ':(glob)**/post-checkout' ':(glob)**/post-merge' \
+    ':(glob)**/pre-merge-commit' .pre-commit-config.yaml lefthook.yml .lefthook.yml .overcommit.yml | sed 's/^/hook: /'
+  tracked ':(glob).github/workflows/*.yml' ':(glob).github/workflows/*.yaml' .gitlab-ci.yml .circleci/config.yml \
+    Jenkinsfile bitbucket-pipelines.yml azure-pipelines.yml .buildkite/pipeline.yml .travis.yml | sed 's/^/ci: /'
+}
+
+big_facts() {
+  local path attrs marked=$'\n'
+  if grep -qs linguist-generated "$REPO/.gitattributes"; then
+    attrs="$(tmp_dir survey-attrs)"
+    git init -q "$attrs"
+    cp "$REPO/.gitattributes" "$attrs/"
+    marked+="$(git -C "$attrs" check-attr -z --stdin linguist-generated <"$listing" |
+      perl -0ne 'chomp; push @f, $_; next if @f < 3; print "$f[0]\n" if $f[2] =~ /^(set|true)$/; @f = ()')"$'\n'
+  fi
+  while IFS= read -r path; do
+    [[ " $generated_names " != *" ${path##*/} "* ]] || continue
+    [[ "$marked" != *$'\n'"$path"$'\n'* ]] || continue
+    printf '%s: %s bytes\n' "$path" "$(wc -c <"$REPO/$path" | tr -d ' ')"
+  done < <(cd "$REPO" && CAP="$bytes_cap" perl -0ne 'chomp; print "$_\0" if -f $_ && !-l $_ && -s $_ > $ENV{CAP}' "$listing" |
+    LC_ALL=C xargs -0 grep -lI . -- | LC_ALL=C sort)
+}
+
+lacking_facts() {
+  local lang tool who seen=" "
+  for lang in every ${found[@]+"${found[@]}"}; do
+    needs "$lang"
+    who="a $lang app needs it"
+    [ "$lang" != every ] || who="every repo needs it"
+    for tool in $NEEDS; do
+      [[ "$seen" != *" $tool "* ]] || continue
+      seen+="$tool "
+      command -v "$tool" >/dev/null 2>&1 || echo "$tool: not installed; $who"
+    done
+  done
+}
+
+section() {
+  local body
+  body="$("${@:2}")"
+  printf '## %s\n%s\n\n' "$1" "${body:-none}"
+}
+
+section "repo" repo_facts
+section "apps" app_facts
+section "manifests bin/ci would not run" manifest_facts
+section "files an app's scripts do not use" unused_facts
+section "taken paths" taken_facts
+section "agent files" agent_facts
+section "git" git_facts
+section "text files over $bytes_cap bytes" big_facts
+section "tools this computer lacks" lacking_facts
