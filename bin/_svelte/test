@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
+cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+
+# shellcheck source=lib/toolchain.sh
+. "$here/lib/toolchain.sh"
+# shellcheck source=../lib/deletions.sh
+. "$here/../lib/deletions.sh"
+if [ -z "${CI:-}" ]; then
+  toolchain_check "$root"
+fi
+packages_check "$PWD" || exit 1
+
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+# shellcheck source=../lib/apps.sh
+. "$here/../lib/apps.sh"
+# shellcheck source=../lib/vitest.sh
+. "$here/../lib/vitest.sh"
+vitest_files svelte "$@"

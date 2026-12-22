@@ -6,124 +6,6 @@ leaf() {
   (cd "$app" && APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/$script" "$@")
 }
 
-seed_typescript() {
-  local app="$1"
-  mkdir -p "$app"
-  node --version | sed 's/^v//' >"$app/.nvmrc"
-  mkdir -p "$app/src" "$app/tests"
-  cat >"$app/package.json" <<'EOF'
-{
-  "name": "app",
-  "private": true,
-  "type": "module",
-  "devDependencies": {
-    "@eslint/js": "latest",
-    "@eslint/json": "latest",
-    "@vitest/coverage-v8": "latest",
-    "eslint": "latest",
-    "prettier": "latest",
-    "typescript": "~6.0.0",
-    "typescript-eslint": "latest",
-    "vitest": "latest"
-  }
-}
-EOF
-  (cd "$app" && npm pkg set "packageManager=npm@$(npm --version)")
-  cat >"$app/eslint.config.js" <<'EOF'
-import js from "@eslint/js";
-import json from "@eslint/json";
-import { defineConfig } from "eslint/config";
-import tseslint from "typescript-eslint";
-
-export default defineConfig([
-  {
-    files: ["**/*.ts", "**/*.tsx"],
-    extends: [js.configs.recommended, tseslint.configs.recommended],
-  },
-  {
-    files: ["**/*.js"],
-    extends: [js.configs.recommended],
-  },
-  {
-    files: ["**/*.json"],
-    plugins: { json },
-    language: "json/json",
-    extends: ["json/recommended"],
-  },
-]);
-EOF
-  cat >"$app/tsconfig.json" <<'EOF'
-{
-  "compilerOptions": {
-    "strict": true,
-    "noEmit": true,
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "target": "esnext",
-    "skipLibCheck": true,
-    "jsx": "react-jsx",
-    "types": []
-  }
-}
-EOF
-  printf '# App\n' >"$app/README.md"
-  cat >"$app/src/add.ts" <<'EOF'
-export function add(a: number, b: number): number {
-return a+b
-}
-EOF
-  cat >"$app/tests/add.test.ts" <<'EOF'
-import { expect, test } from "vitest";
-import { add } from "../src/add";
-
-test("add", () => {
-  expect(add(1, 2)).toBe(3);
-});
-EOF
-}
-
-seed_javascript() {
-  local app="$1"
-  mkdir -p "$app"
-  node --version | sed 's/^v//' >"$app/.nvmrc"
-  mkdir -p "$app/src" "$app/tests"
-  cat >"$app/package.json" <<'EOF'
-{
-  "name": "app",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "latest",
-    "c8": "latest"
-  },
-  "overrides": {
-    "glob": "latest",
-    "minimatch": "latest"
-  }
-}
-EOF
-  (cd "$app" && npm pkg set "packageManager=npm@$(npm --version)")
-  printf '%s\n' '{' '  "formatter": {' '    "indentStyle": "space"' '  }' '}' >"$app/biome.json"
-  printf '# App\n' >"$app/README.md"
-  cat >"$app/src/index.js" <<'EOF'
-export function add(a, b) {
-return a+b
-}
-EOF
-  cat >"$app/tests/index.test.js" <<'EOF'
-import assert from "node:assert/strict";
-import test from "node:test";
-import { add } from "../src/index.js";
-
-test("add", () => {
-  assert.equal(add(1, 2), 3);
-});
-EOF
-}
-
 seed_python() {
   local app="$1" python
   mkdir -p "$app"
@@ -344,6 +226,7 @@ EOF
 source_of() {
   case "$1" in
     typescript) printf '%s\n' src/add.ts ;;
+    svelte) printf '%s\n' src/Add.svelte ;;
     javascript) printf '%s\n' src/index.js ;;
     python) printf '%s\n' src/add.py ;;
     rails) printf '%s\n' app/models/add.rb ;;
@@ -370,6 +253,7 @@ unformat() {
 seed_of() {
   case "$1" in
     typescript) seed_typescript "$2" ;;
+    svelte) seed_svelte "$2" ;;
     javascript) seed_javascript "$2" ;;
     python) seed_python "$2" ;;
     rails) seed_rails "$2" ;;
@@ -382,6 +266,7 @@ seed_of() {
 red_file() {
   local app="$1" lang="$2"
   case "$lang" in
+    svelte) idle_test red 0 >"$app/tests/red.test.js" ;;
     typescript)
       cat >"$app/tests/red.test.ts" <<'EOF'
 import { expect, test } from "vitest";
@@ -449,6 +334,7 @@ EOF
 orphan_file() {
   local app="$1" lang="$2"
   case "$lang" in
+    svelte) idle_test orphan 1 >"$app/tests/orphan.test.js" ;;
     typescript)
       printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("orphan", () => {' \
         '  expect(1).toBe(1);' '});' >"$app/tests/orphan.test.ts"
@@ -478,6 +364,11 @@ twinless() {
       src=src/extra.ts twin=tests/extra.test.ts
       flag=--reporter=dot selector=tests/add.test.ts:4 cases=("-t add" "-t tests" "-ut tests" "-u -t tests")
       body=$'export function extra(): number {\n  return 1;\n}'
+      ;;
+    svelte)
+      src=src/Extra.svelte twin=tests/Extra.test.js
+      flag=--reporter=dot selector=tests/Add.test.js:5 cases=("-t add" "-t tests" "-ut tests" "-u -t tests")
+      body='<p>Extra</p>'
       ;;
     javascript)
       src=src/extra.js twin=tests/extra.test.js
@@ -546,7 +437,7 @@ twinless() {
 changed_readers() {
   local app="$1" lang="$2" lib script calls log="$WORK/changed-calls" readers
   case "$lang" in
-    typescript | python | rails) readers=" format lint test " ;;
+    typescript | svelte | python | rails) readers=" format lint test " ;;
     javascript) readers=" format lint build test " ;;
     ios | shell) readers=" format lint " ;;
     *) readers=" " ;;
@@ -596,6 +487,7 @@ deleted_change() {
   src="$(source_of "$lang")"
   case "$lang" in
     typescript) twin=tests/add.test.ts ;;
+    svelte) twin=tests/Add.test.js ;;
     javascript) twin=tests/index.test.js ;;
     python) twin=tests/test_add.py ;;
     rails) twin=test/models/add_test.rb ;;
@@ -709,6 +601,15 @@ changed_scope() {
       twin_body=$'import { expect, test } from "vitest";\nimport { half } from "../src/half";\n\ntest("half", () => {\n  expect(half(4)).toBe(2);\n});'
       gap="src/half.ts at "
       ;;
+    svelte)
+      spec=tests/Add.test.js
+      idle="$(idle_test idle 1)"
+      more=$'\ntest("adds again", () => {\n  render(Add, { a: 2, b: 2 });\n  expect(screen.getByText("4")).toBeTruthy();\n});'
+      half=src/half.js twin=tests/half.test.js
+      half_body=$'export function half(n) {\n  return n > 0 ? n / 2 : 0;\n}'
+      twin_body=$'import { expect, test } from "vitest";\nimport { half } from "../src/half.js";\n\ntest("half", () => {\n  expect(half(4)).toBe(2);\n});'
+      gap="src/half.js at "
+      ;;
     javascript)
       spec=tests/index.test.js
       idle=$'import assert from "node:assert/strict";\nimport test from "node:test";\n\ntest("idle", () => {\n  assert.equal(1, 1);\n});'
@@ -777,6 +678,7 @@ sourceless() {
       spec=tests/add.test.ts check=check.spec.ts
       body=$'import { expect, test } from "vitest";\n\ntest("check", () => {\n  expect(1).toBe(1);\n});'
       ;;
+    svelte) spec=tests/Add.test.js check=check.spec.js body="$(idle_test check 1)" ;;
     javascript)
       spec=tests/index.test.js check="" body=""
       ;;
@@ -901,6 +803,15 @@ lint_plant_of() {
       source_plant=src/extra.ts
       source_body=$'export function extra(): number {\n  return 1;\n}'
       ;;
+    svelte)
+      lint_plant=src/Unused.svelte
+      lint_body=$'<script>\n  const unused = 1;\n</script>\n\n<p>Unused</p>'
+      lint_find="'unused' is assigned a value but never used"
+      lint_twin=tests/Unused.test.js
+      lint_twin_body="$(idle_test unused 1)"
+      source_plant=src/Extra.svelte
+      source_body='<p>Extra</p>'
+      ;;
     javascript)
       lint_plant=src/dupe.js
       lint_body='export const dupe = { a: 1, a: 2 };'
@@ -1013,6 +924,7 @@ whole_app() {
 source_rules() {
   local app="$1" lang="$2" stray
   case "$lang" in
+    svelte) svelte_source_rules "$app" ;;
     typescript)
       printf 'export type Version = string;\n' >"$app/src/version.d.ts"
       expect_fail leaf "$app" "$lang" build
@@ -1308,6 +1220,11 @@ source_rules() {
 coverage_gap() {
   local app="$1" lang="$2" file body report
   case "$lang" in
+    svelte)
+      file=src/Add.svelte
+      body=$'<script>\n  let { a, b } = $props();\n  const sum = $derived(a + b);\n</script>\n\n{#if a > 0}\n  <p>{sum}</p>\n{:else}\n  <p>None</p>\n{/if}'
+      report='src/Add\.svelte at .* [0-9]{1,2}\.[0-9]{2} branches'
+      ;;
     typescript)
       file=src/add.ts
       body=$'export function add(a: number, b: number): number {\n  return a > 0 ? a + b : b;\n}'
@@ -1367,8 +1284,7 @@ coverage_gap() {
 
 pin_file_of() {
   case "$1" in
-    typescript) printf '%s\n' .nvmrc ;;
-    javascript) printf '%s\n' .nvmrc ;;
+    typescript | javascript | svelte) printf '%s\n' .nvmrc ;;
     python) printf '%s\n' .python-version ;;
     rails) printf '%s\n' .ruby-version ;;
     rust) printf '%s\n' rust-toolchain.toml ;;
@@ -1405,7 +1321,7 @@ EOF
 
 mode_file_of() {
   case "$1" in
-    typescript | javascript) printf '%s\n' package.json ;;
+    typescript | javascript | svelte) printf '%s\n' package.json ;;
     python) printf '%s\n' pyproject.toml ;;
     rails) printf '%s\n' Gemfile ;;
     rust) printf '%s\n' Cargo.toml ;;

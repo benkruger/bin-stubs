@@ -1,10 +1,10 @@
 # bin-stubs
 
 bin-stubs is a `bin/` folder, and the rules, hooks and guards around it, that
-make a repo ready for coding agents. Every app in the repo, in any of seven
-languages (TypeScript, JavaScript, Python, Rails, Rust, iOS and shell), gets
-the same scripts and the same strict gate, so an agent has exactly one way to
-format, lint, build, test and commit.
+make a repo ready for coding agents. Every app in the repo, in any of eight
+languages (TypeScript, JavaScript, Svelte, Python, Rails, Rust, iOS and
+shell), gets the same scripts and the same strict gate, so an agent has
+exactly one way to format, lint, build, test and commit.
 
 A Claude Code skill, `/prime`, sets it up in your repo. Nothing is copied by
 hand.
@@ -143,8 +143,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   report and a refused rule review's log. `bin/start` wipes a new branch's
   folder, `bin/cleanup` deletes the folder of every branch that is gone, and
   anything kept for 7 days is deleted.
-- SimpleCov's results and the TypeScript build's scratch config go there
-  too, so a run writes nothing into the app.
+- SimpleCov's results and the TypeScript and Svelte builds' scratch config go
+  there too, so a run writes nothing into the app.
 
 ### Guards and rules
 
@@ -269,6 +269,10 @@ longer ships is deleted. Your own scripts, rules and settings stay.
 - **JavaScript**: npm; Biome to format and lint; the app's own `build`
   script; `npm test` under c8, at 100% functions, lines, branches and
   statements.
+- **Svelte**, for an app whose `package.json` lists `svelte`: npm; Prettier
+  with its Svelte plugin; ESLint; the app's own `build` script;
+  `svelte-check`, failing on a warning; Vitest, at 100% functions, lines,
+  branches and statements of every component and script.
 - **Python**: uv; Ruff to format and lint; `mypy --strict`; pytest, at 100%
   statements and branches.
 - **Rails**: Bundler; RuboCop, Brakeman and bundler-audit; a Zeitwerk eager
@@ -279,8 +283,8 @@ longer ships is deleted. Your own scripts, rules and settings stay.
   `swift build`; the app's own tests, at 100% lines.
 - **Shell**: shfmt; ShellCheck; a twin test for every script.
 
-Not yet: other languages, other package managers and test tools, apps below a
-top-level folder, and a default branch other than `main`.
+Not yet: other languages, SvelteKit, other package managers and test tools,
+apps below a top-level folder, and a default branch other than `main`.
 
 ## Scripts
 
@@ -359,5 +363,6 @@ changes a file:
   `python3` when the repo holds Python files and `ruby` when it holds Ruby
   files, which the guards parse; `ripgrep` for `bin/scan`; and the `claude`
   CLI for `bin/commit`.
-- Each app's toolchain: Node and npm (TypeScript, JavaScript), uv (Python),
-  Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` (Rust), Xcode (iOS).
+- Each app's toolchain: Node and npm (TypeScript, JavaScript, Svelte),
+  uv (Python), Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` (Rust),
+  Xcode (iOS).

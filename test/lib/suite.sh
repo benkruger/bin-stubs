@@ -8,6 +8,12 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/harness.sh"
 # shellcheck source=seeds.sh
 . "$HERE/lib/seeds.sh"
+# shellcheck source=seeds_node.sh
+. "$HERE/lib/seeds_node.sh"
+# shellcheck source=seeds_svelte.sh
+. "$HERE/lib/seeds_svelte.sh"
+# shellcheck source=svelte_plants.sh
+. "$HERE/lib/svelte_plants.sh"
 # shellcheck source=configs.sh
 . "$HERE/lib/configs.sh"
 # shellcheck source=dispatch.sh
@@ -68,6 +74,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/prime.sh"
 # shellcheck source=own_venv.sh
 . "$HERE/lib/own_venv.sh"
+# shellcheck source=node_helpers.sh
+. "$HERE/lib/node_helpers.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"

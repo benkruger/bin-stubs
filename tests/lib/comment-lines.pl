@@ -4,6 +4,7 @@ use IPC::Open2;
 use FindBin;
 require "$FindBin::Bin/notebook.pl";
 require "$FindBin::Bin/slash-lex.pl";
+require "$FindBin::Bin/svelte-lines.pl";
 
 my $magic = qr/\A#\s*(?:frozen_string_literal:\s*(?:true|false)|(?:en)?coding:\s*[\w.-]+|warn_indent:\s*(?:true|false)|shareable_constant_value:\s*(?:none|literal|experimental_everything|experimental_copy))\s*\z/;
 
@@ -23,6 +24,7 @@ sub kind_of {
   return 'notebook' if $path =~ /\.ipynb\z/;
   return 'slash' if $path =~ /\.(?:[cm]?[jt]sx?|jsonc?|rs|swift)\z/;
   return 'css' if $path =~ /\.css\z/;
+  return 'svelte' if $path =~ /\.svelte\z/;
   return 'ruby' if $path =~ /$ENV{RUBY_FILES}/;
   return 'python' if $path =~ /\.pyi?\z/;
   return 'toml' if $path =~ /\.toml\z/;
@@ -277,6 +279,7 @@ for my $path (@ARGV) {
   my @lines = $kind eq 'notebook' ? notebook_lines($text)
     : $kind eq 'slash' ? slash_lines($text, 0, $path)
     : $kind eq 'css' ? slash_lines($text, 1, $path)
+    : $kind eq 'svelte' ? svelte_lines($text)
     : hash_lines($text, $kind);
   print "$path:$_\n" for @lines;
 }

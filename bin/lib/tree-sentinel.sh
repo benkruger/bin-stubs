@@ -31,7 +31,7 @@ case "${GATE_DRIVER##*/}" in
   _shell | bin) ANCESTOR_NAMES=(.shellcheckrc shellcheckrc) ;;
   _ios) ANCESTOR_NAMES=(.swift-format) ;;
   _rust) ANCESTOR_NAMES=(rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml .cargo/config.toml .cargo/config) ;;
-  _typescript)
+  _typescript | _svelte)
     ANCESTOR_NAMES=(eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts
       eslint.config.cts package.json package.yaml .editorconfig .prettierrc .prettierrc.json .prettierrc.yaml
       .prettierrc.yml .prettierrc.json5 .prettierrc.js .prettierrc.mjs .prettierrc.cjs .prettierrc.ts .prettierrc.mts
@@ -47,6 +47,8 @@ case "${GATE_DRIVER##*/}" in
     ;;
   _rails) ANCESTOR_NAMES=(.rubocop.yml) ;;
 esac
+[ "${GATE_DRIVER##*/}" != _svelte ] ||
+  ANCESTOR_NAMES+=(svelte.config.js svelte.config.mjs svelte.config.cjs svelte.config.ts svelte.config.mts)
 
 CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME:-}/.config}"
 MAC_CONFIG="${HOME:-}/Library/Application Support"
@@ -248,7 +250,7 @@ extends_chain() {
 config_chains() {
   local dir rcs=() name
   case "${GATE_DRIVER##*/}" in
-    _typescript) [ ! -f tsconfig.json ] || extends_chain tsconfig.json ;;
+    _typescript | _svelte) [ ! -f tsconfig.json ] || extends_chain tsconfig.json ;;
     _javascript)
       dir="$PWD"
       while [ -n "$dir" ]; do
@@ -355,6 +357,7 @@ outside_seeds() {
     _python) python_seeds ;;
     _rails) rails_seeds ;;
     _typescript) typescript_seeds ;;
+    _svelte) [ ! -f tsconfig.json ] || typescript_seeds ;;
   esac
 }
 
@@ -431,7 +434,7 @@ outside_list() {
         note($path);
       }
     }
-    if ($driver eq "_typescript" || $driver eq "_javascript") {
+    if ($driver eq "_typescript" || $driver eq "_svelte" || $driver eq "_javascript") {
       my $top = abs_path($ARGV[1]) // $app;
       for (my $at = $app; ; $at = dirname($at)) {
         my $lock = "$at/package-lock.json";

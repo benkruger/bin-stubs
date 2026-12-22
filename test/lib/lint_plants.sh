@@ -14,6 +14,7 @@ EOF
       grep -q "SC2086" "${LAST_LOG}" || die "shell let a shellcheck finding through"
       rm "$app/loose"
       ;;
+    svelte) svelte_lint_plants "$app" ;;
     typescript)
       echo "plain text" >"$app/notes.txt"
       printf 'a {\n  color: red;\n}\n' >"$app/styles.css"
@@ -21,9 +22,11 @@ EOF
       printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
       printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'const unused = 1;' >"$app/src/unused.ts"
+      data_plants "$app"
       kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
       kit_checked "$app" "$lang"
+      data_checked "$app" "$lang"
       grep -q "notes.txt: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "styles.css: no linter (no ESLint rules apply)" "${LAST_LOG}" || die "$lang let a file with no linter through"
       grep -q "'unused' is assigned a value but never used" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
@@ -93,6 +96,7 @@ EOF
       grep -q "ESLint found too many warnings (maximum: 0)" "${LAST_LOG}" || die "$lang lint let an ESLint warning through"
       mv "$WORK/eslint.config.keep" "$app/eslint.config.js"
       rm "$app/src/shout.ts"
+      html_page "$app" "$lang"
       lint_leaves_no_cache "$app" "$lang"
       ;;
     javascript)
@@ -101,9 +105,11 @@ EOF
       printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
       printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'export const dupe = { a: 1, a: 2 };' >"$app/src/dupe.js"
+      data_plants "$app"
       kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
       kit_checked "$app" "$lang"
+      data_checked "$app" "$lang"
       grep -q "notes.txt: no formatter or linter (Biome)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "noDuplicateObjectKeys" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
       ! grep -q "NOTES.md" "${LAST_LOG}" || die "$lang lint linted Markdown the guards lint"

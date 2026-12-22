@@ -7,7 +7,7 @@ NEEDS=""
 needs() {
   case "$1" in
     every) NEEDS="git perl jq shellcheck shfmt markdownlint-cli2 rg claude" ;;
-    javascript | typescript) NEEDS="node npm" ;;
+    javascript | typescript | svelte) NEEDS="node npm" ;;
     python) NEEDS="uv" ;;
     rails) NEEDS="ruby bundle" ;;
     rust) NEEDS="cargo rustc cargo-llvm-cov" ;;
@@ -21,7 +21,7 @@ UNUSED=""
 unused() {
   local lang="$1" file="$2" family="$1"
   case "$lang" in
-    javascript | typescript) family=node ;;
+    javascript | typescript | svelte) family=node ;;
   esac
   UNUSED=""
   case "$family/$file" in
@@ -34,7 +34,7 @@ unused() {
   case "$lang/$file" in
     javascript/vitest.config.* | javascript/vitest.workspace.*) UNUSED=tester ;;
     javascript/.eslintrc* | javascript/eslint.config.* | javascript/.prettierrc* | javascript/prettier.config.*) UNUSED=config ;;
-    typescript/biome.json | typescript/biome.jsonc) UNUSED=config ;;
+    typescript/biome.json | typescript/biome.jsonc | svelte/biome.json | svelte/biome.jsonc) UNUSED=config ;;
   esac
   case "$file" in
     package.json) [ "$family" = node ] || UNUSED=manifest ;;
@@ -157,6 +157,9 @@ app_facts() {
   local i
   for i in ${names[@]+"${!names[@]}"}; do
     echo "${names[$i]}: ${langs[$i]}"
+    if [ "${langs[$i]}" = svelte ] && lists_package "$REPO/${dirs[$i]}" @sveltejs/kit; then
+      echo "stop ${names[$i]}: a SvelteKit app, and bin-stubs has no scripts for SvelteKit"
+    fi
     case "${dirs[$i]}" in
       root | suite | all | check | clean | files | force | jobs)
         echo "stop ${dirs[$i]}: bin/ci keeps that name for itself; rename the folder"

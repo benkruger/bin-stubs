@@ -48,6 +48,7 @@ EOF
       grep -qxF "bin/build: no executable test/run" "${LAST_LOG}" || die "shell build passed an app with no test/run"
       mv "$WORK/run.keep" "$app/test/run"
       ;;
+    svelte) svelte_build_plants "$app" ;;
     typescript)
       expect_ok leaf "$app" "$lang" build
       assert_eq "$(find "$app" -mindepth 1 -maxdepth 1 -type d -empty)" "" "the empty folders $lang build left in the app"

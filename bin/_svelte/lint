@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+UNGATED_NAMES=(.gitignore .gitattributes .nvmrc package-lock.json .ci-timeout .ci-knobs .editorconfig)
+UNGATED_PATHS=()
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
+cd "$root"
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+
+# shellcheck source=lib/toolchain.sh
+. "$here/lib/toolchain.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+# shellcheck source=../lib/deletions.sh
+. "$here/../lib/deletions.sh"
+if [ -z "${CI:-}" ]; then
+  toolchain_check "$root"
+fi
+packages_check "$PWD" || exit 1
+
+all=0
+paths=()
+for arg in "$@"; do
+  case "$arg" in
+    --all) all=1 ;;
+    -*)
+      echo "bin/lint: unknown argument: $arg" >&2
+      exit 2
+      ;;
+    *) paths+=("$arg") ;;
+  esac
+done
+
+# shellcheck source=../lib/apps.sh
+. "$here/../lib/apps.sh"
+if [ "$all" -eq 1 ]; then
+  listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
+elif [ "${#paths[@]}" -gt 0 ]; then
+  listing="$(named_files "${paths[@]}")"
+else
+  listing="$(lang_changed_files)"
+fi
+
+root_app=0
+if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
+  root_app=1
+fi
+
+has_own_lint() {
+  local top="$1"
+  [ "$root_app" -eq 1 ] && is_app_dir "$root/$top"
+}
+
+files=()
+while IFS= read -r path; do
+  [ -z "$path" ] && continue
+  [ -f "$path" ] || continue
+  case "$path" in
+    node_modules/* | .venv/* | */node_modules/* | */.venv/*)
+      continue
+      ;;
+  esac
+  top="${path%%/*}"
+  if [ "$top" != "$path" ] && has_own_lint "$top"; then
+    continue
+  fi
+  files+=("$path")
+done <<<"$listing"
+
+if [ "${#files[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+# shellcheck source=../lib/gated.sh
+. "$here/../lib/gated.sh"
+
+gated=()
+for path in "${files[@]}"; do
+  case "$path" in
+    *.md | tests/lib/*.pl) continue ;;
+  esac
+  if [ -L "$path" ] || is_ungated "$path" || is_bash_script "$path" || is_data "$path"; then
+    continue
+  fi
+  gated+=("$path")
+done
+
+# shellcheck source=../lib/eslint.sh
+. "$here/../lib/eslint.sh"
+[ "${#gated[@]}" -eq 0 ] || eslint_files "${gated[@]}"

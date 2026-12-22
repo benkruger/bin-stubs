@@ -18,7 +18,7 @@ GENERATED_NAMES=(
   uv.lock poetry.lock Gemfile.lock Cargo.lock Package.resolved
 )
 
-BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)|(filterwarning[s]|simplefilte[r]|catch_warning[s])[[:space:]]*\(([^)]*[,[:space:]])?action[[:space:]]*=[[:space:]]*["'"'"'](ignore|always|default|once|module)|#[[:space:]]*(ruff|flake8)[:][[:space:]]*no[q]a|#[[:space:]]*fmt[:][[:space:]]*(off|on|skip)|#[[:space:]]*yapf[:][[:space:]]*(disable|enable)|#[[:space:]]*(ruff[:][[:space:]]*)?isort[:][[:space:]]*(skip_file|skip|off)'
+BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|svelte[-]ignore|warning[F]ilter|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)|(filterwarning[s]|simplefilte[r]|catch_warning[s])[[:space:]]*\(([^)]*[,[:space:]])?action[[:space:]]*=[[:space:]]*["'"'"'](ignore|always|default|once|module)|#[[:space:]]*(ruff|flake8)[:][[:space:]]*no[q]a|#[[:space:]]*fmt[:][[:space:]]*(off|on|skip)|#[[:space:]]*yapf[:][[:space:]]*(disable|enable)|#[[:space:]]*(ruff[:][[:space:]]*)?isort[:][[:space:]]*(skip_file|skip|off)'
 BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b(?! than\b)|\b(previously|formerly)\b|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )\bin the past\b|removed in PR|\bported (of|from)\b'
 NARRATIVE_HEADING='^##[[:space:]]+(why|rationale|background|history|cross-references?|how to apply)\b'
 
@@ -357,7 +357,7 @@ RUFF_KEYS=' target-version line-length indent-width src '
 RUFF_LINT_KEYS=' extend-select '
 MYPY_KEYS=' python_version plugins '
 LINT_LEVELS=' warn deny forbid '
-ESLINT_PACKAGES='@eslint/js @eslint/json @eslint/markdown @eslint/css eslint/config typescript-eslint globals'
+ESLINT_PACKAGES='@eslint/js @eslint/json @eslint/markdown @eslint/css eslint/config typescript-eslint eslint-plugin-svelte globals'
 SHELLCHECKRC_KEYS='source-path|external-sources|enable'
 
 biome_ok() {
@@ -377,53 +377,7 @@ biome_ok() {
 }
 
 eslint_ok() {
-  PACKAGES="$ESLINT_PACKAGES" perl - "$1" <<'PERL'
-use strict;
-use warnings;
-
-my $text = do { local $/; <> };
-my %packages = map { $_ => 1 } split ' ', $ENV{PACKAGES};
-my $quote = qr/["\x27]/;
-exit 1 if $text =~ /(?:\A|[^\w\$])$quote?linterOptions$quote?\s*:/;
-my $any = qr/["\x27`]/;
-exit 1 if $text =~ /(?:\A|[^\w\$])$quote?rules$quote?\s*:\s*+(?!\{)/;
-exit 1 if $text =~ /(?:\A|[^\w\$.])rules$quote?\s*[,}]/;
-exit 1 if $text =~ /\[\s*${any}rules$any\s*\]|\.\s*rules\b/;
-while ($text =~ /\b(?:from|import|require)\s*\(?\s*(["\x27`])(.*?)\1/g) {
-  exit 1 unless $packages{$2};
-}
-exit 1 if $text =~ /\b(?:import|require)\s*\(\s*[^"\x27`\s]/;
-my $error = qr/(?:${quote}error$quote|2)/;
-while ($text =~ /(?:\A|[^\w\$])$quote?rules$quote?\s*:\s*\{/g) {
-  my $at = pos $text;
-  my ($depth, $quoted, $entry) = (1, '', '');
-  my @entries;
-  while ($depth > 0 && $at < length $text) {
-    my $c = substr($text, $at++, 1);
-    if ($quoted ne '') {
-      $quoted = '' if $c eq $quoted;
-    } elsif ($c eq '"' || $c eq "'" || $c eq '`') {
-      $quoted = $c;
-    } elsif ($c =~ /[\[{(]/) {
-      $depth++;
-    } elsif ($c =~ /[\]})]/) {
-      $depth--;
-      last if $depth == 0;
-    } elsif ($c eq ',' && $depth == 1) {
-      push @entries, $entry;
-      $entry = '';
-      next;
-    }
-    $entry .= $c;
-  }
-  push @entries, $entry;
-  for my $item (@entries) {
-    next if $item =~ /\A\s*\z/;
-    exit 1 unless $item =~ /\A\s*(?:$quote[^"\x27]*$quote|[\w\$\/@-]+)\s*:\s*$error\s*\z/;
-  }
-}
-exit 0;
-PERL
+  PACKAGES="$ESLINT_PACKAGES" perl "$LIB/eslint-config.pl" "$1"
 }
 
 rubocop_ok() {

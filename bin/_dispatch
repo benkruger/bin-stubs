@@ -273,6 +273,23 @@ is_corpus() {
   return 1
 }
 
+suite_alone() {
+  case "$1" in
+    tests | tests/*) return 1 ;;
+  esac
+  [ "$PHASE" != format ] || ! root_reads "$1"
+}
+
+root_reads() {
+  [ "$has_root_app" -eq 1 ] || return 1
+  case "$1" in
+    tests | tests/*) return 0 ;;
+    *.md) return 1 ;;
+    .claude | .claude/* | checks | checks/*) return 0 ;;
+  esac
+  return 1
+}
+
 select_all=0
 selected=()
 run_root_app=0
@@ -301,7 +318,7 @@ picked_path() {
   if [ -n "$owner" ]; then
     picked "${owner//_/-}"
   elif is_corpus "$path"; then
-    picked suite || { [ "$has_root_app" -eq 1 ] && [[ "$path" == tests/* ]] && picked root; }
+    picked suite || { root_reads "$path" && picked root; }
   elif [ "$has_root_app" -eq 1 ]; then
     picked root
   else
@@ -353,7 +370,7 @@ elif [ "$changed_mode" -eq 0 ] && named_paths; then
     if [ -n "$owner" ]; then
       already_selected "$owner" || selected+=("$owner")
       ! suite_formats "$a" "$owner" || run_suite=1
-    elif [ -n "$suite_leaf" ] && { [ "$has_root_app" -eq 0 ] || { is_corpus "$a" && [[ "$a" != tests && "$a" != tests/* ]]; }; }; then
+    elif [ -n "$suite_leaf" ] && { [ "$has_root_app" -eq 0 ] || { is_corpus "$a" && suite_alone "$a"; }; }; then
       run_suite=1
       suite_paths+=("$a")
       suite_only+=("$a")
@@ -405,9 +422,7 @@ else
     for path in "${changed[@]}"; do
       if is_corpus "$path"; then
         [ -z "$suite_leaf" ] || run_suite=1
-        case "$path" in
-          tests/*) run_root_app="$has_root_app" ;;
-        esac
+        ! root_reads "$path" || run_root_app=1
         continue
       fi
       if [[ "$path" == bin/* ]]; then

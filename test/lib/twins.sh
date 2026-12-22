@@ -149,6 +149,16 @@ test_sources_typescript() {
   sources_case "$BIN_STUBS/bin/_typescript/lib/sources.sh" "src/a/b.ts tests/a/b.test.ts" "src/c.tsx tests/c.test.tsx"
 }
 
+test_sources_svelte() {
+  say "Svelte pairs each component and script with its test, in tests/ or beside it"
+  sources_case "$BIN_STUBS/bin/_svelte/lib/sources.sh" "src/a/B.svelte tests/a/B.test.js" "src/C.svelte src/C.test.ts" \
+    "src/d.svelte.js tests/d.svelte.test.js" "src/E.svelte tests/E.svelte.test.js" "src/E.js tests/E.test.js" \
+    "src/f.ts src/f.spec.ts" "lib/g.js tests/lib/g.test.js"
+  rm "$WORK/sources/tests/E.test.js"
+  assert_eq "$(cd "$WORK/sources" && bash -c '. "$1"; source_for_test tests/E.test.js' _ "$BIN_STUBS/bin/_svelte/lib/sources.sh")" \
+    src/E.js "the source a deleted test leaves without one"
+}
+
 test_sources_javascript() {
   say "JavaScript pairs each source with its twin test"
   sources_case "$BIN_STUBS/bin/_javascript/lib/sources.sh" "src/a/b.js tests/a/b.test.js" "src/c.mjs tests/c.test.mjs"

@@ -156,10 +156,11 @@ open_repo() {
     make_stub "$stubs" "$tool"
   done
   copy_bin "$repo"
-  for lang in typescript javascript rails; do
+  for lang in typescript svelte javascript rails; do
     stub_npm_install "$repo/$lang"
   done
   printf '{}\n' >"$repo/typescript/package.json"
+  stub_svelte "$repo/svelte"
   printf '{}\n' >"$repo/typescript/tsconfig.json"
   printf '{}\n' >"$repo/javascript/package.json"
   printf "source 'https://rubygems.org'\n" >"$repo/rails/Gemfile"
@@ -186,6 +187,15 @@ test_open_typescript() {
   run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript
   assert_rc 0 "typescript bin/open"
   grep -qx "npm run dev -- --host 127.0.0.1 --open" "$log" || die "typescript bin/open ran the wrong command"
+}
+
+test_open_svelte() {
+  say "svelte bin/open"
+  local repo stubs home log
+  open_repo
+  run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" svelte
+  assert_rc 0 "svelte bin/open"
+  grep -qx "npm run dev -- --host 127.0.0.1 --open" "$log" || die "svelte bin/open ran the wrong command"
 }
 
 test_open_javascript() {
@@ -232,7 +242,7 @@ printf 'coverage %s %s\n' "${BIN_COVERAGE_PATH:-}" "${RUBYOPT:-}" >>"$STUB_LOG"
 EOF
   chmod +x "$stubs/bundle"
   copy_bin "$repo"
-  for lang in typescript javascript; do
+  for lang in typescript svelte javascript; do
     stub_npm_install "$repo/$lang"
     mkdir -p "$repo/$lang/node_modules/.bin"
     playwright="$repo/$lang/node_modules/.bin/playwright"
@@ -255,6 +265,7 @@ EOF
     chmod +x "$playwright"
   done
   printf '{}\n' >"$repo/typescript/package.json"
+  stub_svelte "$repo/svelte"
   printf '{}\n' >"$repo/typescript/tsconfig.json"
   printf '{}\n' >"$repo/javascript/package.json"
   mkdir -p "$repo/rails"
@@ -278,6 +289,13 @@ test_qa_typescript() {
   run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" typescript
   assert_rc 1 "an app with no Playwright"
   grep -q "this app has no Playwright" "${LAST_LOG}" || die "bin/qa ran with no Playwright"
+}
+
+test_qa_svelte() {
+  say "svelte bin/qa"
+  local repo stubs home log
+  qa_repo
+  qa_playwright svelte
 }
 
 test_qa_javascript() {
@@ -705,6 +723,7 @@ EOF
     'let n = try! /a\//.wholeMatch(in: s)' 'let k = try /\d+/.wholeMatch(in: s) // flagged after a bare try regex' \
     'let u = #/https?://.+/#' >"$notes/Body.swift"
   printf '%s\n' 'a { background: url(http://x); }' '/* flagged */' >"$notes/s.css"
+  svelte_notes "$notes"
   printf '%s\n' '# flagged' 'dist/' >"$notes/.gitignore"
   printf '%s\n' '# flagged' 'source-path=SCRIPTDIR' >"$notes/shellcheckrc"
   printf '%s\n' '#!/usr/bin/env python3' 'value = "#"  # flagged' >"$notes/pytool"
@@ -758,6 +777,9 @@ EOF
   expect_fail "$repo/tests/run"
   grep -q "big.md: 70010 bytes, over the 65536-byte cap" "${LAST_LOG}" || die "size cap not enforced"
   grep -q "probe.py:1: suppression comment" "${LAST_LOG}" || die "suppression ban not enforced"
+  for line in quiet.svelte:2 quiet.svelte:5 svelte.config.js:2; do
+    grep -q "comment-plants/$line: suppression comment" "${LAST_LOG}" || die "a silenced Svelte warning passed: $line"
+  done
   for line in 7 8 9 10 11 12 13 14 15 16 17; do
     grep -q "analysis.ipynb:$line: suppression comment" "${LAST_LOG}" || die "a notebook suppression on line $line passed"
   done
@@ -826,7 +848,7 @@ EOF
     die "a bin/dependencies that only installs was not caught"
   grep -qF "bin/_python/lint: never runs packages_check" "${LAST_LOG}" ||
     die "a gate script that skips packages_check was not caught"
-  for plant in a.ts c.tsx b.ts s.sh r.rb p.py t.toml y.yml Package.swift Body.swift lib.rs s.css .gitignore shellcheckrc pytool rbtool shtool \
+  for plant in a.ts c.tsx b.ts s.sh r.rb p.py t.toml y.yml Package.swift Body.swift lib.rs s.css C.svelte .gitignore shellcheckrc pytool rbtool shtool \
     zshtool; do
     expected="$(grep -n flagged "$notes/$plant" | cut -d: -f1 | tr '\n' ' ')"
     actual="$(sed -nE "s|^guards: comment-plants/$plant:([0-9]+): a comment.*|\1|p" "${LAST_LOG}" | tr '\n' ' ')"
@@ -904,17 +926,17 @@ EOF
 
 copies_findings() {
   local bin="$1" lang script
-  for lang in ios rails typescript javascript python rust shell; do
+  for lang in ios rails typescript svelte javascript python rust shell; do
     for script in ci format lint build test dependencies; do
       [ -x "$bin/_$lang/$script" ] || echo "$lang bin/$script is not executable"
     done
     grep -q '^finish_steps || ' "$bin/_$lang/ci" || echo "$lang ci does not run its steps through bin/lib/steps.sh"
   done
-  for lang in typescript javascript rails; do
+  for lang in typescript svelte javascript rails; do
     [ -x "$bin/_$lang/open" ] || echo "$lang bin/open is not executable"
     [ -x "$bin/_$lang/qa" ] || echo "$lang bin/qa is not executable"
   done
-  for lang in typescript javascript python rails; do
+  for lang in typescript svelte javascript python rails; do
     grep -q '/lib/sources\.sh"$' "$bin/_$lang/test" || echo "$lang test does not source lib/sources.sh"
     ! grep -q '^is_source() {' "$bin/_$lang/test" || echo "$lang test keeps its own is_source"
   done
@@ -1148,6 +1170,7 @@ checked_once() {
 }
 
 test_typescript_checked_once() { checked_once typescript; }
+test_svelte_checked_once() { checked_once svelte; }
 test_javascript_checked_once() { checked_once javascript; }
 test_python_checked_once() { checked_once python; }
 test_rails_checked_once() { checked_once rails; }

@@ -87,7 +87,7 @@ section_sentinels() {
   expect_ok leaf "$app" "$lang" dependencies
   [ "$lang" != javascript ] || biome_migrations "$app"
   case "$lang" in
-    typescript | javascript)
+    typescript | javascript | svelte)
       cp "$app/package-lock.json" "$WORK/lock.keep"
       jq '.packages |= with_entries(if .key | startswith("node_modules/") then .value.version = "99.0.0" else . end)' \
         "$WORK/lock.keep" >"$app/package-lock.json"
@@ -222,7 +222,7 @@ section_toolchain() {
     CI="" expect_fail leaf "$app" "$lang" ci --force
     grep -q "toolchain: " "${LAST_LOG}" || die "$lang did not enforce its toolchain pin"
     case "$lang" in
-      typescript | javascript)
+      typescript | javascript | svelte)
         CI="" expect_fail leaf "$app" "$lang" ci --changed
         grep -q "toolchain: " "${LAST_LOG}" || die "$lang bin/ci --changed did not enforce its toolchain pin"
         for script in format lint build test dependencies open qa; do
@@ -239,7 +239,7 @@ section_toolchain() {
     mv "$pin.keep" "$pin"
   fi
   case "$lang" in
-    typescript | javascript)
+    typescript | javascript | svelte)
       cp "$app/package.json" "$app/package.json.keep"
       (cd "$app" && npm pkg set packageManager=npm@1.0.0)
       expect_fail leaf "$app" "$lang" ci --force

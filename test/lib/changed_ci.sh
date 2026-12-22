@@ -66,7 +66,7 @@ EOF
       grep -qxF "lint:$src" "$args_log" || die "$lang ci --changed did not lint only $src"
       grep -qxF "test:test/add_test.sh" "$args_log" || die "$lang ci --changed did not test only the twin"
       ;;
-    typescript | javascript)
+    typescript | javascript | svelte)
       grep -qxF "format:--check $src" "$args_log" || die "$lang ci --changed did not format only $src"
       grep -qxF "lint:$src" "$args_log" || die "$lang ci --changed did not lint only $src"
       grep -qxF "test:$src" "$args_log" || die "$lang ci --changed did not test only $src"
@@ -308,7 +308,7 @@ test_no_removed_folders() {
 removed_changed_findings() {
   local target="$1" root_cmd="bin/""changed" root_helper="bin/_root-""changed" lang path pat
   local names=("$root_cmd" "$root_helper")
-  for lang in shell typescript javascript python rails rust ios; do
+  for lang in shell typescript svelte javascript python rails rust ios; do
     names+=("bin/_$lang/""changed")
   done
   pat="$root_cmd|$root_helper|bin/_[a-z*]+/""changed"

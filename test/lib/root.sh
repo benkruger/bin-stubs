@@ -42,7 +42,7 @@ root_section() {
     return 0
   fi
   case "$lang" in
-    typescript | javascript)
+    typescript | javascript | svelte)
       cp -cR "$TEMPLATE/$lang/." "$app" 2>/dev/null || cp -R "$TEMPLATE/$lang/." "$app"
       ;;
     rails)
@@ -59,6 +59,10 @@ root_section() {
   esac
   build_body=""
   case "$lang" in
+    svelte)
+      own=src ext=svelte loose='<p>{1+1}</p>' build_body='<img src="a.png" />'
+      lint_body=$'<script>\n  const unused = 1;\n</script>\n\n<p>Hi</p>'
+      ;;
     typescript | javascript)
       own=src ext=ts loose='export const loose = {a:1}' lint_body=$'const unused = 1;\nexport const kept = 2;'
       build_body='export const wrong: number = "text";'
@@ -93,17 +97,21 @@ root_section() {
   expect_ok leaf "$app" "$lang" format --all
   [ "$(cat "$app/web/loose.$ext")" = "$loose" ] || die "a root $lang app's format rewrote a sibling app's file"
   expect_ok leaf "$app" "$lang" format --check --all
+  mkdir -p "$app/tests"
+  printf 'bin-stubs 0123456789ab\n' >"$app/tests/copy-list"
   expect_ok leaf "$app" "$lang" lint --all
+  rm "$app/tests/copy-list"
   if [ -n "$build_body" ]; then
     expect_ok leaf "$app" "$lang" build --all
     printf '%s\n' "$build_body" >"$app/$own/build.$ext"
     expect_fail leaf "$app" "$lang" build --all
-    grep -qE "(^|[ /])$own/build.$ext" "${LAST_LOG}" || die "a root $lang app's build skipped its own file"
+    grep -qE "(^|[ \"/])$own/build.$ext" "${LAST_LOG}" || die "a root $lang app's build skipped its own file"
     grep -q "web/build" "${LAST_LOG}" && die "a root $lang app's build checked a sibling app's file"
     rm "$app/$own/build.$ext"
   fi
   case "$lang" in
-    typescript | javascript)
+    typescript | javascript | svelte)
+      [ "$lang" != svelte ] || ext=js
       mkdir -p "$app/web/tests"
       printf 'throw new Error("a nested app test ran in the root app");\n' >"$app/web/tests/fail.test.$ext"
       printf '.worktrees/\n' >>"$app/.gitignore"
@@ -112,6 +120,7 @@ root_section() {
       expect_ok leaf "$app" "$lang" test --all
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "a root $lang app's test did not hold its own source"
       rm -r "$app/web/tests" "$app/.worktrees"
+      [ "$lang" != svelte ] || ext=svelte
       ;;
   esac
   printf '%s\n' "$lint_body" >"$app/$own/lint.$ext"
@@ -119,6 +128,7 @@ root_section() {
   grep -q "$own/lint.$ext" "${LAST_LOG}" || die "a root $lang app's lint skipped its own file"
   grep -q "web/lint" "${LAST_LOG}" && die "a root $lang app's lint checked a sibling app's file"
   [ "$lang" != typescript ] || root_types "$app"
+  [ "$lang" != svelte ] || svelte_root_types "$app"
   return 0
 }
 

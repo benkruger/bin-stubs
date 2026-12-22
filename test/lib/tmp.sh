@@ -380,7 +380,7 @@ test_steps_stop() {
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"
   home="$(tmp_home "$repo")"
-  for lang in typescript javascript python rails rust ios shell; do
+  for lang in typescript svelte javascript python rails rust ios shell; do
     mkdir -p "$repo/$lang"
     printf '%s\n' "$lang" >"$repo/$lang/app.txt"
     for name in format lint build test; do

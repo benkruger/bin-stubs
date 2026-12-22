@@ -123,6 +123,11 @@ is_app_dir() {
   return 1
 }
 
+lists_package() {
+  jq -e --arg name "$2" '[.dependencies, .devDependencies, .peerDependencies] | any(type == "object" and has($name))' \
+    "$1/package.json" >/dev/null 2>&1
+}
+
 app_language() {
   local d="$1" x
   ! workspace_member "$d" || return 1
@@ -138,6 +143,8 @@ app_language() {
     echo rust
   elif [ -f "$d/pyproject.toml" ]; then
     echo python
+  elif [ -f "$d/package.json" ] && lists_package "$d" svelte; then
+    echo svelte
   elif [ -f "$d/package.json" ] && [ -f "$d/tsconfig.json" ]; then
     echo typescript
   elif [ -f "$d/package.json" ]; then
@@ -245,6 +252,10 @@ takes_value_typescript() {
   esac
 }
 
+takes_value_svelte() {
+  takes_value_typescript "$1"
+}
+
 takes_value_javascript() {
   case "$1" in
     -r | -C | --require | --import | --loader | --experimental-loader | --env-file | --env-file-if-exists) return 0 ;;
@@ -305,7 +316,7 @@ value_follows() {
   esac
   rest="${word#-}"
   case "$lang" in
-    typescript)
+    typescript | svelte)
       "takes_value_$lang" "-${rest: -1}"
       return
       ;;

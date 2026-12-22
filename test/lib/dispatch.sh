@@ -373,7 +373,7 @@ EOF
   assert_rc 128 "shell build whose git listing fails"
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/ios" "$repo/bin/_ios/lint" --all
   assert_rc 1 "iOS lint whose git listing fails"
-  for lang in typescript javascript python rails rust ios shell; do
+  for lang in typescript svelte javascript python rails rust ios shell; do
     run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
     [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed a git listing that failed"
   done
@@ -390,7 +390,7 @@ done
 exec "$real" "\$@"
 EOF
   chmod +x "$stubs/untracked/git"
-  for lang in typescript javascript python rails rust ios shell; do
+  for lang in typescript svelte javascript python rails rust ios shell; do
     run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
     [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed an untracked listing that failed"
   done
@@ -550,7 +550,7 @@ test_steps() {
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"
   export RUNNING="$WORK/steps-running"
-  for lang in typescript javascript python rails rust ios shell; do
+  for lang in typescript svelte javascript python rails rust ios shell; do
     counting_steps "$repo" "$lang"
     app="$(cd "$repo/$lang" && pwd)"
     expect_ok untuned PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
@@ -863,6 +863,21 @@ test_root_paths() {
   expect_ok "$repo/bin/ci" --changed --suite --files
   grep -qx "tests/x.sh" "${LAST_LOG}" || die "bin/ci --changed --suite --files left out the tests folder"
   grep -qx "docs/x.md" "${LAST_LOG}" && die "bin/ci --changed --suite --files listed a root app's own file"
+  mkdir -p "$repo/.claude"
+  printf '{}\n' >"$repo/.claude/settings.json"
+  expect_ok "$repo/bin/format" .claude/settings.json
+  grep -qxF "LEAF format args=[.claude/settings.json]" "${LAST_LOG}" || die "bin/format kept a root app from the agent settings it formats"
+  expect_ok "$repo/bin/ci" --changed --root --files
+  grep -qx ".claude/settings.json" "${LAST_LOG}" || die "bin/ci --changed --root --files left out the agent settings"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "settled"
+  printf '{ }\n' >"$repo/.claude/settings.json"
+  expect_ok "$repo/bin/test"
+  assert_eq "$(row_of root "$(summary)")" "PASS" "the root app after only the agent settings changed"
+  printf '{}\n' >"$repo/.claude/settings.json"
+  printf '# Rule\n' >"$repo/.claude/rule.md"
+  expect_ok "$repo/bin/test"
+  assert_eq "$(row_of root "$(summary)")" "SKIP" "the root app after only a rule changed"
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' "revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)" >"$repo/checks/pass"
   chmod +x "$repo/checks/pass"
@@ -936,6 +951,7 @@ test_app_language() {
     is_app_dir "$dir" || die "a folder with ${files[*]} is not an app"
     assert_eq "$(app_language "$dir")" "${parts[0]}" "the language of a folder with ${files[*]}"
   done
+  svelte_apps
   dir="$(mktemp -d "$WORK/app.XXXXXX")"
   is_app_dir "$dir" && die "an empty folder counts as an app"
   app_language "$dir" && die "an empty folder has a language"
@@ -1123,6 +1139,7 @@ EOF
     die "two apps holding the same files got one hash, so one could skip on the other's pass"
   rm -r "$repo/one" "$repo/two"
   outside_inputs_hashed "$repo"
+  svelte_inputs_hashed "$repo"
   home_configs_hashed "$repo"
   tool_inputs_hashed "$repo"
 }
@@ -1143,7 +1160,7 @@ test_changed_ci_timeout() {
   printf 'host 1 6\n' >"$repo/sh/.ci-timeout"
   mkdir -p "$repo/sh/sub"
   printf 'host 1 6\n' >"$repo/sh/sub/.ci-timeout"
-  for lang in typescript javascript python rails rust ios shell; do
+  for lang in typescript svelte javascript python rails rust ios shell; do
     run_log env APP_DIR="$repo/sh" "$repo/bin/_$lang/ci" --changed --files
     assert_rc 0 "$lang ci --changed --files with only a .ci-timeout edited"
     [ ! -s "${LAST_LOG}" ] || die "$lang ci --changed --files listed a .ci-timeout"

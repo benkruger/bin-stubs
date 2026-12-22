@@ -11,7 +11,6 @@ if [ -z "${CI:-}" ]; then
 fi
 packages_check "$PWD" || exit 1
 
-STRICT_FLAGS='["alwaysStrict", "noImplicitAny", "noImplicitThis", "strictBindCallApply", "strictBuiltinIteratorReturn", "strictFunctionTypes", "strictNullChecks", "strictPropertyInitialization", "useUnknownInCatchVariables"]'
 tsc="$root/node_modules/.bin/tsc"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
@@ -21,23 +20,10 @@ scratch="$(tmp_dir bin-typescript-build)"
 config="$scratch/shown.json"
 listed="$scratch/listed"
 
-type_lookup_dir() {
-  local at="$scratch" dir levels=()
-  dir="$(pwd -P)"
-  while [ -n "$dir" ]; do
-    levels=("$dir" ${levels[@]+"${levels[@]}"})
-    dir="${dir%/*}"
-  done
-  for dir in "${levels[@]}"; do
-    at="$at/up"
-    mkdir "$at"
-    [ ! -d "$dir/node_modules" ] || ln -s "$dir/node_modules" "$at/node_modules"
-  done
-  printf '%s\n' "$at"
-}
-
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
+# shellcheck source=../lib/tsconfig.sh
+. "$here/../lib/tsconfig.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -74,20 +60,18 @@ if [ "$shown_rc" -ne 0 ]; then
   exit 1
 fi
 if [ "${#siblings[@]}" -gt 0 ]; then
-  own="$(type_lookup_dir)" || exit 1
+  own="$(type_lookup_dir "$scratch")" || exit 1
   jq --arg base "$(pwd -P)/tsconfig.json" --arg root "$(pwd -P)" '{extends: $base, include: [],
     files: [.files[]? | sub("^\\./"; "") | select(. as $f | all($ARGS.positional[]; . as $s | $f | startswith($s + "/") | not))
       | $root + "/" + .]}' "$config" --args "${siblings[@]}" >"$own/tsconfig.json"
   "$tsc" --noEmit -p "$own/tsconfig.json" || status=1
 fi
 
-while IFS= read -r loose; do
-  echo "bin/build: tsconfig turns type checking down: $loose" >&2
+loose="$(tsconfig_loose "$config")"
+if [ -n "$loose" ]; then
+  printf '%s\n' "$loose" >&2
   status=1
-done < <(jq -r --argjson flags "$STRICT_FLAGS" '.compilerOptions as $o
-  | (if $o.strict == true then empty else "strict is not true" end),
-    ($flags[] | select($o[.] == false) | "\(.) is false"),
-    (if $o.noCheck == true then "noCheck is true" else empty end)' "$config")
+fi
 
 git ls-files -z --cached --others --exclude-standard -- '*.ts' '*.tsx' '*.mts' '*.cts' >"$scratch/sources"
 sources=()
@@ -115,12 +99,5 @@ while IFS= read -r path; do
   echo "bin/build: $path is outside tsconfig's files, so tsc never checks it" >&2
   status=1
 done <<<"$outside"
-if jq -e '.compilerOptions.skipLibCheck == true' "$config" >/dev/null; then
-  for path in "${sources[@]+"${sources[@]}"}"; do
-    if [[ "$path" =~ \.d\.[cm]?ts$ ]]; then
-      echo "bin/build: skipLibCheck skips the app's own $path" >&2
-      status=1
-    fi
-  done
-fi
+skipped_declarations "$config" "${sources[@]+"${sources[@]}"}" || status=1
 exit "$status"

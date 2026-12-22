@@ -4,9 +4,10 @@ section_ci_plants() {
   local lang="$1" app spec warning
   committed_app
   case "$lang" in
-    typescript | javascript)
+    typescript | javascript | svelte)
       spec="$app/tests/add.test.ts"
-      [ "$lang" = typescript ] || spec="$app/tests/index.test.js"
+      [ "$lang" != javascript ] || spec="$app/tests/index.test.js"
+      [ "$lang" != svelte ] || spec="$app/tests/Add.test.js"
       cp "$spec" "$WORK/spec.keep"
       printf '%s\n' '' 'test("warns", () => {' \
         '  Reflect.get(globalThis, "process").emitWarning("old", "DeprecationWarning");' '});' >>"$spec"

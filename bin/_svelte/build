@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
+cd "$root"
+
+# shellcheck source=lib/toolchain.sh
+. "$here/lib/toolchain.sh"
+if [ -z "${CI:-}" ]; then
+  toolchain_check "$root"
+fi
+packages_check "$PWD" || exit 1
+
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/apps.sh
+. "$here/../lib/apps.sh"
+# shellcheck source=../lib/tsconfig.sh
+. "$here/../lib/tsconfig.sh"
+scratch="$(tmp_dir bin-svelte-build)"
+check="$root/node_modules/.bin/svelte-check"
+
+root_app=0
+if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
+  root_app=1
+fi
+siblings=()
+if [ "$root_app" -eq 1 ]; then
+  for dir in ./*/; do
+    if [ -d "$dir" ] && is_app_dir "$dir"; then
+      dir="${dir%/}"
+      siblings+=("${dir#./}")
+    fi
+  done
+fi
+
+status=0
+if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
+  npm run build || status=1
+fi
+
+if [ ! -f tsconfig.json ]; then
+  ignored="dist,build,coverage"
+  for dir in ${siblings[@]+"${siblings[@]}"}; do
+    ignored+=",$dir"
+  done
+  "$check" --no-tsconfig --fail-on-warnings --ignore "$ignored" || status=1
+  exit "$status"
+fi
+
+git ls-files -z --cached --others --exclude-standard -- '*.svelte' '*.ts' '*.tsx' '*.mts' '*.cts' >"$scratch/sources"
+sources=()
+while IFS= read -r -d '' path; do
+  [ -f "$path" ] || continue
+  case "$path" in
+    node_modules/* | .venv/* | */node_modules/* | */.venv/*) continue ;;
+  esac
+  top="${path%%/*}"
+  if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
+    continue
+  fi
+  sources+=("$path")
+done <"$scratch/sources"
+own="$(type_lookup_dir "$scratch")" || exit 1
+jq -n --arg root "$(pwd -P)" '{extends: ($root + "/tsconfig.json"), include: [], exclude: [],
+  files: [$ARGS.positional[] | $root + "/" + .]}' --args ${sources[@]+"${sources[@]}"} >"$own/tsconfig.json"
+config="$scratch/shown.json"
+if ! "$root/node_modules/.bin/tsc" --showConfig -p "$own/tsconfig.json" >"$config" 2>&1; then
+  cat "$config" >&2
+  exit 1
+fi
+loose="$(tsconfig_loose "$config")"
+if [ -n "$loose" ]; then
+  printf '%s\n' "$loose" >&2
+  status=1
+fi
+
+skipped_declarations "$config" ${sources[@]+"${sources[@]}"} || status=1
+"$check" --tsconfig "$own/tsconfig.json" --fail-on-warnings || status=1
+exit "$status"

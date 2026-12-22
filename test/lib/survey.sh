@@ -130,13 +130,15 @@ test_survey_apps() {
     ios/App.xcodeproj/project.pbxproj ios/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata \
     ios/Podfile ios/Local/Package.swift ios/Pods/Pods.xcodeproj/project.pbxproj \
     core/Cargo.toml core/.config/nextest.toml site/Gemfile site/.rspec site/.standard.yml tool/test/run \
-    services/api/pyproject.toml legacy/setup.py go/go.mod android/build.gradle jobs/package.json
+    services/api/pyproject.toml legacy/setup.py go/go.mod android/build.gradle jobs/package.json \
+    board/vitest.config.js board/eslint.config.js board/biome.json board/yarn.lock
+  printf '{ "dependencies": { "svelte": "5.0.0" } }\n' >"$repo/board/package.json"
   chmod +x "$repo/tool/test/run"
   survey_save "$repo"
 
   survey "$repo"
-  assert_rc 0 "bin/survey on a repo of eight apps"
-  assert_eq "$(survey_part apps)" "$(printf '%s\n' "root: python" "api: typescript" "core: rust" "ios: ios" \
+  assert_rc 0 "bin/survey on a repo of nine apps"
+  assert_eq "$(survey_part apps)" "$(printf '%s\n' "root: python" "api: typescript" "board: svelte" "core: rust" "ios: ios" \
     "jobs: javascript" "stop jobs: bin/ci keeps that name for itself; rename the folder" \
     "site: rails" "tool: shell" "web: javascript")" "the apps"
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
@@ -153,6 +155,8 @@ test_survey_apps() {
     "stop root: poetry.lock: a package manager the python scripts do not use" \
     "api: biome.json: a config the typescript scripts do not read" \
     "stop api: jest.config.ts: a test tool the typescript scripts do not use" \
+    "board: biome.json: a config the svelte scripts do not read" \
+    "stop board: yarn.lock: a package manager the svelte scripts do not use" \
     "stop core: .config/nextest.toml: a test tool the rust scripts do not use" \
     "stop ios: Podfile: a package manager the ios scripts do not use" \
     "stop site: .rspec: a test tool the rails scripts do not use" \
@@ -173,6 +177,12 @@ test_survey_apps() {
   survey_save "$repo"
   survey "$repo"
   assert_eq "$(survey_part apps)" "none" "the apps of a repo whose manifests sit too deep"
+  survey_put "$repo" site/svelte.config.js
+  printf '{ "devDependencies": { "@sveltejs/kit": "2", "svelte": "5" } }\n' >"$repo/site/package.json"
+  survey_save "$repo"
+  survey "$repo"
+  assert_eq "$(survey_part apps)" "$(printf '%s\n' "site: svelte" \
+    "stop site: a SvelteKit app, and bin-stubs has no scripts for SvelteKit")" "the apps of a repo holding a SvelteKit app"
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
     "stop services/api/pyproject.toml: no app above it, so bin/ci never runs it" \
     "stop tests/package.json: no app above it, so bin/ci never runs it")" "manifests with no app above them"

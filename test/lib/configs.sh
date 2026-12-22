@@ -8,8 +8,9 @@ plant_ok_configs() {
   printf '[package]\nname = "app"\n\n[lints.rust.unexpected_cfgs]\nlevel = "deny"\npriority = -1\ncheck-cfg = ["cfg(tokio_unstable)"]\n' \
     >"$cfg/cfgs/Cargo.toml"
   printf '{ "%sschema": "x", "files": { "maxSize": 2000000 }, "formatter": { "indentStyle": "space" }, "assist": { "actions": { "source": { "organizeImports": "on" } } }, "linter": { "enabled": true, "rules": { "preset": "all", "style": "error" } } }\n' "\$" >"$cfg/biome.json"
-  printf '%s\n' 'import base from "@eslint/js";' '' 'export default [{ files: ["**/*.ts"], extends: [base], rules: {' \
-    '  "no-console": "error", eqeqeq: "error", "@typescript-eslint/no-explicit-any": 2,' '} }];' \
+  printf '%s\n' 'import base from "@eslint/js";' 'import svelte from "eslint-plugin-svelte";' '' \
+    'export default [{ files: ["**/*.ts"], extends: [base, svelte.configs.recommended], rules: {' \
+    '  "no-console": "error", eqeqeq: "error", "@typescript-eslint/no-explicit-any": 2, "svelte/no-at-html-tags": "error",' '} }];' \
     >"$cfg/eslint.config.js"
   printf 'plugins:\n  - rubocop-rails\nAllCops:\n  NewCops: enable\n  SuggestExtensions: false\nStyle/Documentation:\n  Enabled: false\nStyle/Copyright:\n  Enabled: true\n' >"$cfg/.rubocop.yml"
   printf 'max_width = 100\n' >"$cfg/rustfmt.toml"
@@ -337,7 +338,7 @@ test_pins() {
   say "every pin a test app makes has a dated check"
   local lang found found_name want="" root
   root="$(cd "$HERE/.." && pwd)"
-  for lang in typescript javascript python rails; do
+  for lang in typescript svelte javascript python rails; do
     "seed_$lang" "$WORK/pins/$lang"
   done
   found="$(pin_findings "$root/checks" "$WORK/pins"/*)"

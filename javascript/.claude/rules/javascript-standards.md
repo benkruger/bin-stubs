@@ -10,7 +10,8 @@ functions, lines, branches and statements, with no warning printed.
 ## The Rule
 
 - Biome formats and lints JS, JSON and CSS with zero warnings;
-  `bin/lint` fails a file Biome misses, bar Markdown and bash.
+  `bin/lint` fails a file Biome misses, bar Markdown, bash, binary files and
+  data in `public/` or `e2e/fixtures/`.
 - Keep `npm audit` clean; lift a vulnerable transitive package through
   `overrides`, a pin as `dependency-pins.md` states.
-<!-- audited: 69f5f39d7f80 -->
+<!-- audited: fb5f4d9a9c61 -->

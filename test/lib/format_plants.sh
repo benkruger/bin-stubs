@@ -4,7 +4,7 @@ section_format_plants() {
   local lang="$1" repo app
   committed_app
   case "$lang" in
-    typescript)
+    typescript | svelte)
       ln -s package.json "$app/link.json"
       expect_ok leaf "$app" "$lang" format --check --all
       expect_ok leaf "$app" "$lang" format --all
