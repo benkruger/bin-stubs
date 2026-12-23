@@ -213,6 +213,10 @@ manifest_facts() {
       next if exists $app{$dir};
       my ($top) = $dir =~ m{\A([^/]+)};
       my $above = $dir ne "." && exists $app{$top} ? $top : exists $app{"."} ? "root" : "";
+      if ($above eq "" && $dir eq "." && $base =~ /\A(?:package\.json|pyproject\.toml)\z/) {
+        print "$manifest: holds settings and packages for the apps below it, and is not an app itself\n";
+        next;
+      }
       if ($above eq "") {
         print "stop $manifest: no app above it, so bin/ci never runs it\n";
         next;
@@ -238,6 +242,13 @@ unused_facts() {
     done < <(git -C "$REPO/${dirs[$i]}" ls-files --cached --others --exclude-standard -- ':(glob)*' .config/nextest.toml |
       LC_ALL=C sort)
   done
+  [ "${dirs[0]-}" != . ] || return 0
+  while IFS= read -r file; do
+    for lang in python javascript; do
+      unused "$lang" "$file"
+      [ "$UNUSED" != manager ] || echo "stop root: $file: a package manager the $lang scripts do not use"
+    done
+  done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -- ':(glob)*' | LC_ALL=C sort)
 }
 
 taken_facts() {

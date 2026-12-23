@@ -111,6 +111,14 @@ if ! packages_check "$root"; then
 fi
 export FLOW_CHECKED_APP="$root"
 
+# shellcheck source=../lib/built.sh
+. "$here/../lib/built.sh"
+pins=(.xcode-version)
+while IFS= read -r -d '' path; do
+  pins+=("$path")
+done < <(git ls-files -z --cached --others --exclude-standard -- '*Package.resolved')
+built_check "$root/.build" "${pins[@]}"
+
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
 steps_init "$force" "$pre_hash" "$log" "$branch" ''
@@ -119,6 +127,7 @@ start_step lint "$here/lint" --all
 start_step build "$here/build"
 start_step test "$here/test"
 finish_steps || exit 1
+built_save
 
 tally="$(awk '$1 == "Executed" { xc = $2; seen = 1 }
   /Test run with [0-9]+ tests? .*passed/ { for (i = 1; i < NF; i++) if ($i == "with") st = $(i + 1); seen = 1 }

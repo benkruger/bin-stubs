@@ -31,6 +31,10 @@ while [ "$#" -gt 0 ]; do
       jobs="$2"
       shift
       ;;
+    --)
+      rest+=("$@")
+      break
+      ;;
     *) rest+=("$1") ;;
   esac
   shift
@@ -179,8 +183,18 @@ picks=()
 leaf_args=()
 value=0
 option=""
+tool_only=0
 OPENS_DASH=0
 for arg in "${rest[@]+"${rest[@]}"}"; do
+  if [ "$tool_only" -eq 1 ]; then
+    leaf_args+=("$VALUE_MARK$arg")
+    continue
+  fi
+  if [ "$PHASE" = test ] && [ "$arg" = -- ]; then
+    leaf_args+=("$arg")
+    tool_only=1
+    continue
+  fi
   if [ "$value" -eq 1 ]; then
     value=0
     if is_value "$arg" && ! owner_refuses_value "$option" "$arg"; then
@@ -543,13 +557,16 @@ consider_paths() {
 
 RAN_STEPS=0
 HELD_STEPS=0
+REBUILT=0
 read_report() {
   local kind
   RAN_STEPS=0
   HELD_STEPS=0
+  REBUILT=0
   [ -f "$1" ] || return 0
   while read -r kind _; do
     case "$kind" in
+      rebuilt) REBUILT=1 ;;
       saved) RAN_STEPS=$((RAN_STEPS + 1)) ;;
       held) HELD_STEPS=$((HELD_STEPS + 1)) ;;
     esac
@@ -659,6 +676,11 @@ queue_one() {
   BG_REPORT+=("$report")
 }
 
+if [ "$PHASE" = dependencies ]; then
+  FLOW_INSTALLS="$(tmp_dir installs)"
+  export FLOW_INSTALLS
+fi
+
 slots="$(tmp_dir slots)"
 mkfifo "$slots/fifo"
 exec 3<>"$slots/fifo"
@@ -719,6 +741,10 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
   fi
   full=0
   [ "$result" != PASS ] || [ "$RAN_STEPS" -ne "$STEPS_PER_APP" ] || full=1
+  if [ "$full" -eq 1 ] && [ "$REBUILT" -eq 1 ]; then
+    echo "bin/ci: ${BG_DISPLAY[$i]} took ${secs}s, not timed: its packages had to be built first"
+    full=0
+  fi
   BG_RESULT+=("$result")
   BG_SECS+=("$secs")
   BG_FROM+=("$from")

@@ -71,7 +71,8 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 0
 fi
 
+prettier="$(node_bin prettier)"
 if [ "$check" -eq 1 ]; then
-  exec "$root/node_modules/.bin/prettier" --check --ignore-unknown --log-level=warn "${files[@]}"
+  exec "$prettier" --check --ignore-unknown --log-level=warn "${files[@]}"
 fi
-exec "$root/node_modules/.bin/prettier" --write --ignore-unknown --log-level=warn "${files[@]}"
+exec "$prettier" --write --ignore-unknown --log-level=warn "${files[@]}"

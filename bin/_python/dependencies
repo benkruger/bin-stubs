@@ -9,18 +9,19 @@ cd "$root"
 if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
+home="$(packages_home uv "$root")"
+cd "$home"
+sync_scope
 if [ "${1:-}" = --locked ]; then
-  ! uv sync --locked --offline --check >/dev/null 2>&1 || exit 0
+  ! uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --locked --offline --check >/dev/null 2>&1 || exit 0
   linked="$(readlink .venv || true)"
   [ -z "$linked" ] || rm .venv
-  ! uv sync --locked --offline || exit 0
+  ! uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --locked --offline || exit 0
   if [ -n "$linked" ]; then
     rm -rf .venv
     ln -s "$linked" .venv
   fi
   exit 1
 fi
-if [ -L .venv ]; then
-  rm .venv
-fi
-exec uv sync --upgrade --compile-bytecode
+[ ! -L .venv ] || rm -f .venv
+install_once "uv $(pwd -P)" uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --upgrade --compile-bytecode

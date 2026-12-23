@@ -383,7 +383,7 @@ twinless() {
     rails)
       src=app/models/extra.rb twin=test/models/extra_test.rb tests=test
       flag=-v selector=test/models/add_test.rb:6
-      cases=("-n test_adds_two_numbers" "-e test" "-ve test" "--profile -e test" "--environment test" "--exc test")
+      cases=("-n test_adds_two_numbers" "-e test" "-ve test" "--profile -e test" "--environment test" "--env test")
       body=$'# frozen_string_literal: true\n\nmodule Extra\n  def self.call\n    1\n  end\nend'
       ;;
     shell)

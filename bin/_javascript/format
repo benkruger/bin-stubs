@@ -72,7 +72,8 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 0
 fi
 
+biome="$(node_bin biome)"
 if [ "$check" -eq 1 ]; then
-  exec "$root/node_modules/.bin/biome" check --linter-enabled=false "${files[@]}"
+  exec "$biome" check --linter-enabled=false "${files[@]}"
 fi
-exec "$root/node_modules/.bin/biome" check --write --linter-enabled=false "${files[@]}"
+exec "$biome" check --write --linter-enabled=false "${files[@]}"

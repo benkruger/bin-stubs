@@ -10,11 +10,13 @@ if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
 
-npm update
+cd "$(packages_home npm "$root")"
+install_once "npm $(pwd -P)" npm update
+cd "$root"
 dir="$root"
 while :; do
   if [ -f "$dir/biome.json" ] || [ -f "$dir/biome.jsonc" ] || [ -f "$dir/.biome.json" ] || [ -f "$dir/.biome.jsonc" ]; then
-    "$root/node_modules/.bin/biome" migrate --write
+    install_once "biome $dir" "$(node_bin biome)" migrate --write
     break
   fi
   [ "$dir" != / ] || break

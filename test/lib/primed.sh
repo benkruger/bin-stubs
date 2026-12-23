@@ -26,6 +26,7 @@ test_dispatch_unprimed() {
   done
   rm -r "$repo/web"
   printf '[project]\nname = "root"\n' >"$repo/pyproject.toml"
+  : >"$repo/main.py"
   unprimed_line "$repo" ci "the root is a python app and bin/_python is missing"
   rm "$repo/pyproject.toml"
   chmod -x "$repo/bin/_shell/lint"

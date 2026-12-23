@@ -4,6 +4,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/test-options.sh
+. "$here/../lib/test-options.sh"
+refuse_left_out rails "$@"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
@@ -82,15 +85,8 @@ kept() {
   esac
 }
 
-all=0
-args=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    *) args+=("$arg") ;;
-  esac
-done
-split_arguments rails ${args[@]+"${args[@]}"}
+split_arguments rails "$@"
+all="$(split_all)"
 options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
 paths=()
 for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do

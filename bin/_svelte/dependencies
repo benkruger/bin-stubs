@@ -10,4 +10,5 @@ if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
 
-npm update
+cd "$(packages_home npm "$root")"
+install_once "npm $(pwd -P)" npm update

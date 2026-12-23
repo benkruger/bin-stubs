@@ -7,22 +7,23 @@ argument-hint: "[fix]"
 # Full Audit
 
 An audit finds real defects with concrete failing cases; a fix closes the
-whole class a defect belongs to, never just the reported instance. Only
-serious findings are fixed, every fix uses a real parser rather than a
-pattern, and when serious findings stop dropping the audits stop for a
-redesign. Run the audit with no argument; run `fix` to fix the latest
-audit's serious findings.
+whole class a defect belongs to, never just the reported instance. Every
+fix uses a real parser rather than a pattern, and when findings stop
+dropping the audits stop for a redesign. Run the audit with no argument;
+run `fix` to fix the latest audit's findings.
 
-A finding is **serious** when it is one of:
+A finding is something a person or an agent would hit in normal work. It
+says who hits it and doing what, and it names the cause, not the symptom.
+It is one of:
 
 - a check that fails clean code the repo ships or a real repo would write,
   including on a machine under ordinary load or with a cold cache;
-- an escape a person would plausibly write while working normally;
+- an escape someone would plausibly write while working normally;
 - a rule claim the code does not hold.
 
-Everything else is **parked**: another spelling nobody would plausibly
-write, or a missing test for a check that works. Parked findings stay in
-the table and are never fixed in a fix round.
+Anything else is not a finding and is not reported: another spelling
+nobody would plausibly write, or a missing test for a check that works.
+There is no second list.
 
 ## Audit
 
@@ -56,29 +57,30 @@ the table and are never fixed in a fix round.
    can run (the route to the tool, a fixture, or a tool the user installs
    from a `! <command>` you give them), then re-run that verifier. Nothing
    is reported while any claim is BLOCKED.
-7. **Hand check.** Re-run the proof of every serious finding yourself; a
-   proof whose output differs goes back to its verifier. Drop each FALSE
-   claim and every finding left with no TRUE claim; merge findings that
-   several auditors reported.
-8. **Classify.** Mark each surviving finding serious or parked, with the
-   reason, by the definitions above. When unsure, it is parked.
+7. **Hand check.** Re-run the proof of every finding yourself; a proof
+   whose output differs goes back to its verifier. Drop each FALSE claim
+   and every finding left with no TRUE claim.
+8. **Sift.** Drop every finding nobody would hit in normal work by the
+   definition above; when unsure, drop it. Merge findings that share a
+   cause into one, whoever reported them, and check that each names its
+   cause: what the code gets wrong, not what someone sees.
 9. **Report.** Number the findings once across the whole audit, so a
    number names one finding. Write `audit{N}/audit-{N}.md`, and give the
    user the same report as markdown tables, never in a code block:
-   1. A summary table with columns #, Group, What it covers, Serious,
-      Parked and Total: one row per group, its plain-words scope and
-      counts, then a total row.
-   2. Then one table per group, `# | Finding | Class`, serious rows first,
-      one terse plain-English line per finding holding only its TRUE
-      claims.
+   1. A summary table with columns #, Group, What it covers and Findings:
+      one row per group, its plain-words scope and count, then a total
+      row.
+   2. Then one table per group, `# | Finding | Who hits it, doing what`,
+      worst first, one terse plain-English line per finding that gives the
+      cause and holds only its TRUE claims.
 10. **Log it.** The audit log is `~/.claude/projects/{project}/audit-log.md`,
     `{project}` being the repo's absolute path with each `/` as `-`. Read
-    its last entry's serious count, then append a heading
-    `## Audit {N} — {date} — commit {sha}`, a line `Serious: {count}`
+    its last entry's count, `Findings:` or `Serious:`, then append a heading
+    `## Audit {N} — {date} — commit {sha}`, a line `Findings: {count}`
     ending `(baseline)` when the log had no entry, else `down from`,
     `up from` or `same as` the last count, and the summary table. Auditors
     and verifiers never see the log.
-11. **Converge or stop.** When the serious count is not lower than the last
+11. **Converge or stop.** When the count is not lower than the last
     entry's, do not start a fix round: tell the user, and propose the
     redesign that removes the class (a real parser, the tool's own output,
     enforcement at a boundary that cannot be talked around, or a narrower
@@ -89,9 +91,8 @@ they write, so no turn ends with a status update.
 
 ## Fix
 
-1. **Serious findings only. One worktree per group, one commit per
-   finding**, through the repo's own commit flow; land each group as one
-   squash before starting the next.
+1. **One worktree per group, one commit per finding**, through the repo's
+   own commit flow; land each group as one squash before starting the next.
 2. **Fix the class.** Before writing a fix, name the class the finding
    belongs to and close all of it:
    - use a real parser or the tool's own answer (Python's `ast`, the

@@ -13,7 +13,7 @@ if [ -z "${CI:-}" ]; then
 fi
 
 packages_check "$root" || exit 1
-playwright="$root/node_modules/.bin/playwright"
+playwright="$(node_bin playwright)"
 if [ ! -x "$playwright" ]; then
   echo "bin/qa: this app has no Playwright; add @playwright/test as a dev dependency" >&2
   exit 1

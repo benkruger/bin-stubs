@@ -8,6 +8,8 @@ GATE_DRIVER="${BASH_SOURCE[1]%/*}"
 . "${GATE_LIB:-/}/apps.sh"
 # shellcheck source=tmp.sh
 . "${GATE_LIB:-/}/tmp.sh"
+# shellcheck source=workspace.sh
+. "${GATE_LIB:-/}/workspace.sh"
 GATE_LIB="$(cd "${GATE_LIB:-/}" && pwd)"
 GATE_DRIVER="$(cd "${GATE_DRIVER:-/}" && pwd)"
 
@@ -33,16 +35,17 @@ case "${GATE_DRIVER##*/}" in
   _rust) ANCESTOR_NAMES=(rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml .cargo/config.toml .cargo/config) ;;
   _typescript | _svelte)
     ANCESTOR_NAMES=(eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts
-      eslint.config.cts package.json package.yaml .editorconfig .prettierrc .prettierrc.json .prettierrc.yaml
+      eslint.config.cts .nvmrc package.json package.yaml .editorconfig .prettierrc .prettierrc.json .prettierrc.yaml
       .prettierrc.yml .prettierrc.json5 .prettierrc.js .prettierrc.mjs .prettierrc.cjs .prettierrc.ts .prettierrc.mts
       .prettierrc.cts .prettierrc.toml prettier.config.js prettier.config.mjs prettier.config.cjs prettier.config.ts
       prettier.config.mts prettier.config.cts)
     ;;
   _javascript)
-    ANCESTOR_NAMES=(biome.json biome.jsonc .biome.json .biome.jsonc .editorconfig .c8rc .c8rc.json .nycrc .nycrc.json)
+    ANCESTOR_NAMES=(.nvmrc package.json biome.json biome.jsonc .biome.json .biome.jsonc .editorconfig .c8rc
+      .c8rc.json .nycrc .nycrc.json)
     ;;
   _python)
-    ANCESTOR_NAMES=(pyproject.toml ruff.toml .ruff.toml uv.toml pytest.ini .pytest.ini pytest.toml .pytest.toml
+    ANCESTOR_NAMES=(.python-version pyproject.toml ruff.toml .ruff.toml uv.toml pytest.ini .pytest.ini pytest.toml .pytest.toml
       tox.ini setup.cfg mypy.ini .mypy.ini conftest.py)
     ;;
   _rails) ANCESTOR_NAMES=(.rubocop.yml) ;;
@@ -268,7 +271,7 @@ config_chains() {
 uv_lock_of() {
   local top dir
   top="$(git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || top=""
-  dir="$(pwd -P)"
+  dir="$(cd "$(packages_home uv "$PWD")" && pwd -P)"
   while [ -n "$dir" ]; do
     if [ -f "$dir/uv.lock" ]; then
       printf '%s\n' "$dir/uv.lock"
@@ -345,7 +348,7 @@ RB
 
 typescript_seeds() {
   local listed
-  if listed="$(node_modules/.bin/tsc --listFilesOnly -p tsconfig.json 2>/dev/null)"; then
+  if listed="$("$(node_bin tsc)" --listFilesOnly -p tsconfig.json 2>/dev/null)"; then
     printf '%s\n' "$listed" | sed 's/^/path\t/'
   else
     printf 'unresolved\ttsc\n'
@@ -436,7 +439,7 @@ outside_list() {
     }
     if ($driver eq "_typescript" || $driver eq "_svelte" || $driver eq "_javascript") {
       my $top = abs_path($ARGV[1]) // $app;
-      for (my $at = $app; ; $at = dirname($at)) {
+      for (my $at = abs_path($ARGV[2]) // $app; ; $at = dirname($at)) {
         my $lock = "$at/package-lock.json";
         if (-f $lock) {
           note($lock);
@@ -623,7 +626,7 @@ outside_list() {
       printf "%s\t%s\n", File::Spec->abs2rel($file, $app), $file;
     }
     print "\t$unresolved: unresolved at $$ ", time, "\n" if defined $unresolved;' "$1" \
-    "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
+    "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" "$(packages_home npm "$PWD")"
 }
 
 outside_inputs() {

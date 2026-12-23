@@ -22,6 +22,7 @@ toolchain_check() {
       return 1
       ;;
   esac
+  export TOOLCHAIN_VERSION="$active"
 }
 
 pins_fetched() {

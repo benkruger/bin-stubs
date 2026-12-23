@@ -69,17 +69,20 @@ if [ "$branch" = main ]; then
   exit 0
 fi
 
+keep="$took"
+[ "${limit:-0}" -le "$keep" ] || keep="$limit"
+
 # shellcheck source=lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
 next="$(tmp_file bin-ci-timeout)"
 if [ -f "$file" ]; then
-  awk -v h="$host" -v n="$load" -v s="$took" '
+  awk -v h="$host" -v n="$load" -v s="$keep" '
     $1 == h && (NF != 3 || $2 == n) { if (!done) print h " " n " " s; done = 1; next }
     $1 !~ /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ { next }
     { print }
     END { if (!done) print h " " n " " s }' "$file" >"$next"
 else
-  printf '%s %s %s\n' "$host" "$load" "$took" >"$next"
+  printf '%s %s %s\n' "$host" "$load" "$keep" >"$next"
 fi
 cat "$next" >"$file"
 echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host with $load app(s) at once)"

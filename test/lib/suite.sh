@@ -74,6 +74,12 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/prime.sh"
 # shellcheck source=own_venv.sh
 . "$HERE/lib/own_venv.sh"
+# shellcheck source=workspaces.sh
+. "$HERE/lib/workspaces.sh"
+# shellcheck source=built.sh
+. "$HERE/lib/built.sh"
+# shellcheck source=test_options.sh
+. "$HERE/lib/test_options.sh"
 # shellcheck source=node_helpers.sh
 . "$HERE/lib/node_helpers.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP

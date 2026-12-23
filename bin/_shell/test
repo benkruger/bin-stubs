@@ -33,7 +33,13 @@ add_source() {
   add_twin "$twin"
 }
 
+tool_only=0
 for arg in "$@"; do
+  if [ "$tool_only" -eq 1 ] || [ "$arg" = -- ]; then
+    passed+=("$arg")
+    tool_only=1
+    continue
+  fi
   [ "$arg" != --all ] || continue
   path="$(selected_path "$arg")"
   if [ "$path" = test/run ]; then

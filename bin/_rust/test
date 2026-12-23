@@ -3,6 +3,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/test-options.sh
+. "$here/../lib/test-options.sh"
+refuse_left_out rust "$@"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
 export CARGO_NET_OFFLINE=true

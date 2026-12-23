@@ -18,7 +18,7 @@ packages_check "$PWD" || exit 1
 # shellcheck source=../lib/tsconfig.sh
 . "$here/../lib/tsconfig.sh"
 scratch="$(tmp_dir bin-svelte-build)"
-check="$root/node_modules/.bin/svelte-check"
+check="$(node_bin svelte-check)"
 
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
@@ -65,7 +65,7 @@ own="$(type_lookup_dir "$scratch")" || exit 1
 jq -n --arg root "$(pwd -P)" '{extends: ($root + "/tsconfig.json"), include: [], exclude: [],
   files: [$ARGS.positional[] | $root + "/" + .]}' --args ${sources[@]+"${sources[@]}"} >"$own/tsconfig.json"
 config="$scratch/shown.json"
-if ! "$root/node_modules/.bin/tsc" --showConfig -p "$own/tsconfig.json" >"$config" 2>&1; then
+if ! "$(node_bin tsc)" --showConfig -p "$own/tsconfig.json" >"$config" 2>&1; then
   cat "$config" >&2
   exit 1
 fi

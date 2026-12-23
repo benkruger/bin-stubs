@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=../../lib/workspace.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/workspace.sh"
+
 export NODE_DISABLE_COMPILE_CACHE=1
 unset NODE_NO_WARNINGS npm_config_loglevel NPM_CONFIG_LOGLEVEL npm_config_node_options NPM_CONFIG_NODE_OPTIONS
 
@@ -44,13 +47,16 @@ pm_version() {
 }
 
 toolchain_check() {
-  local root="$1" pinned active nvm_script options manager name version current
+  local root="$1" home pin pinned active nvm_script options manager name version current
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
-  if [ ! -f "$root/.nvmrc" ]; then
+  home="$(packages_home npm "$root")"
+  pin="$root/.nvmrc"
+  [ -f "$pin" ] || pin="$home/.nvmrc"
+  if [ ! -f "$pin" ]; then
     echo "toolchain: .nvmrc is missing; pin Node with: node --version | sed 's/^v//' > .nvmrc" >&2
     return 1
   fi
-  pinned="$(tr -d '[:space:]' <"$root/.nvmrc")"
+  pinned="$(tr -d '[:space:]' <"$pin")"
   pinned="${pinned#v}"
 
   active="$(node --version 2>/dev/null || true)"
@@ -77,6 +83,7 @@ toolchain_check() {
   fi
 
   manager="$(jq -r '.packageManager // ""' "$root/package.json" 2>/dev/null || true)"
+  [ -n "$manager" ] || manager="$(jq -r '.packageManager // ""' "$home/package.json" 2>/dev/null || true)"
   name="${manager%%@*}"
   version="${manager#*@}"
   version="${version%%+*}"
@@ -95,9 +102,11 @@ toolchain_check() {
 }
 
 packages_check() {
-  local root="$1"
+  local root="$1" home
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
-  if [ ! -d "$root/node_modules" ]; then
+  home="$(packages_home npm "$root")"
+  export FLOW_PACKAGES_HOME="$home"
+  if [ ! -d "$home/node_modules" ]; then
     echo "packages: node_modules is missing; run bin/dependencies" >&2
     return 1
   fi
@@ -105,13 +114,13 @@ packages_check() {
     echo "packages: node_modules does not match package.json; run bin/dependencies" >&2
     return 1
   fi
-  if [ ! -f "$root/package-lock.json" ]; then
+  if [ ! -f "$home/package-lock.json" ]; then
     echo "packages: package-lock.json is missing; run bin/dependencies" >&2
     return 1
   fi
-  if ! jq -e -n --slurpfile want "$root/package-lock.json" --slurpfile have "$root/node_modules/.package-lock.json" '
+  if ! jq -e -n --slurpfile want "$home/package-lock.json" --slurpfile have "$home/node_modules/.package-lock.json" '
     ($have[0].packages // {}) as $h
-    | all($want[0].packages // {} | to_entries[] | select(.key | startswith("node_modules/"));
+    | all($want[0].packages // {} | to_entries[] | select(.key | split("/") | index("node_modules"));
       ($h[.key] | {version, resolved, integrity}) == (.value | {version, resolved, integrity})
       or (.value.optional and $h[.key] == null))' >/dev/null 2>&1; then
     echo "packages: node_modules does not match package-lock.json; run bin/dependencies" >&2

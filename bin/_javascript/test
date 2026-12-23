@@ -3,6 +3,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/test-options.sh
+. "$here/../lib/test-options.sh"
+refuse_left_out javascript "$@"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
 
@@ -24,15 +27,8 @@ covdir="$(tmp_dir bin-javascript-test)"
 . "$here/../lib/apps.sh"
 
 rc=0
-all=0
-args=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    *) args+=("$arg") ;;
-  esac
-done
-split_arguments javascript ${args[@]+"${args[@]}"}
+split_arguments javascript "$@"
+all="$(split_all)"
 options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
 paths=()
 for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
@@ -187,7 +183,7 @@ done
 own_check=()
 [ "$all" -eq 1 ] || own_check=(--check-coverage=false --100=false)
 if [ "${#targets[@]}" -gt 0 ]; then
-  "$root/node_modules/.bin/c8" --reporter=json-summary --reports-dir="$covdir" ${own_check[@]+"${own_check[@]}"} \
+  "$(node_bin c8)" --reporter=json-summary --reports-dir="$covdir" ${own_check[@]+"${own_check[@]}"} \
     --exclude='tests/**' --exclude='e2e/**' --exclude='**/node_modules/**' --exclude='dist/**' \
     --exclude='public/**' --exclude='coverage/**' --exclude='**/*.test.{js,mjs,cjs,jsx}' \
     --exclude='**/*.spec.{js,mjs,cjs,jsx}' --exclude='**/test-*.{js,mjs,cjs,jsx}' \

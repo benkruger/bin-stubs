@@ -550,7 +550,7 @@ EOF
   printf 'bundle --verbose install\n' >>"$repo/bin/_rails/lint"
   printf 'swift package --package-path app resolve\n' >>"$repo/bin/_ios/lint"
   printf 'uv sync\n' >>"$repo/bin/_python/dependencies"
-  sed 's/^npm update$/npm ci/' "$BIN_STUBS/bin/_typescript/dependencies" >"$repo/bin/_typescript/dependencies"
+  sed 's/npm update$/npm ci/' "$BIN_STUBS/bin/_typescript/dependencies" >"$repo/bin/_typescript/dependencies"
   grep -v packages_check "$BIN_STUBS/bin/_python/lint" >"$repo/bin/_python/lint"
 
   local notes="$repo/comment-plants" plant expected actual
@@ -1027,8 +1027,8 @@ test_option_values() {
   cp "$stubs/cargo" "$stubs/swift"
   chmod +x "$stubs/cargo" "$stubs/swift"
   run_log env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$BIN_STUBS/bin/_rust/test" \
-    -p core --manifest-path core/Cargo.toml --target-dir core core -- --skip core
-  grep -qxF "TOOL args=[llvm-cov --workspace --fail-under-lines 100 -p core --manifest-path core/Cargo.toml --target-dir core -- --skip core]" \
+    -p core --manifest-path core/Cargo.toml --target-dir core core -- --test-threads core
+  grep -qxF "TOOL args=[llvm-cov --workspace --fail-under-lines 100 -p core --manifest-path core/Cargo.toml --target-dir core -- --test-threads core]" \
     "${LAST_LOG}" || die "Rust bin/test dropped an option's value that names a path, or kept a named path"
   run_log env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$BIN_STUBS/bin/_ios/test" \
     --scratch-path scratch -Xswiftc scratch --build-path scratch scratch
@@ -1126,7 +1126,7 @@ test_python_dependencies_once() {
   calls_stub "$stubs" uv "$calls"
   : >"$calls"
   expect_ok env CI=1 HOME="$app" PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_python/dependencies"
-  assert_eq "$(cat "$calls")" "uv sync --upgrade --compile-bytecode" "the tools Python bin/dependencies ran"
+  assert_eq "$(cat "$calls")" $'uv workspace list --paths\nuv sync --upgrade --compile-bytecode' "the tools Python bin/dependencies ran"
 }
 
 test_rails_dependencies_once() {

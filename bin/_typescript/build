@@ -11,7 +11,7 @@ if [ -z "${CI:-}" ]; then
 fi
 packages_check "$PWD" || exit 1
 
-tsc="$root/node_modules/.bin/tsc"
+tsc="$(node_bin tsc)"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
 # shellcheck source=../lib/cpus.sh

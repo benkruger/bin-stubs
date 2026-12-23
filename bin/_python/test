@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-all=0
-args=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    *) args+=("$arg") ;;
-  esac
-done
-set -- ${args[@]+"${args[@]}"}
 export PATH="${HOME}/.local/bin:${PATH}"
 export UV_NO_SYNC=1
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
+# shellcheck source=../lib/test-options.sh
+. "$here/../lib/test-options.sh"
+refuse_left_out python "$@"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
 # shellcheck source=lib/toolchain.sh
@@ -53,6 +47,7 @@ fi
 . "$here/../lib/apps.sh"
 
 split_arguments python "$@"
+all="$(split_all)"
 options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
 paths=()
 for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do

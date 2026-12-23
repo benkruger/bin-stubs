@@ -19,9 +19,11 @@ break each finding. Assume each one is wrong until your own run proves it.
 3. Look for what would make it false: a caller that already prevents the
    input, a test that already covers it, a rule that allows it, a wrong line
    number, a misread of the tool's behavior.
-4. Break the proposed fix: try the other forms of the same defect against
+4. Ask who would hit it in normal work, and whether the finding names the
+   cause or only a symptom of it.
+5. Break the proposed fix: try the other forms of the same defect against
    it, and check it does not fail clean code the repo ships.
-5. Give each claim a verdict:
+6. Give each claim a verdict:
    - TRUE: a command's output shows it holds;
    - FALSE: a command's output shows it does not;
    - BLOCKED: you could not run what decides it; give the command and what
@@ -55,7 +57,9 @@ the auditor's numbering:
     - Read: the files you read in full
     - Claim: {one claim} — TRUE | FALSE | BLOCKED, then the command and its
       output (for BLOCKED, the command and what stopped it); one line each
-    - Class: serious | parked, confirming or correcting the auditor's mark
+    - Who hits it, doing what: confirmed, corrected, or NOBODY when no one
+      would in normal work, and why
+    - Cause: confirmed, or the real cause when the finding names a symptom
     - Fix: confirmed, or the corrected fix, which uses a real parser or the
       tool's own answer rather than a pattern, plus the clean cases it must
       still pass

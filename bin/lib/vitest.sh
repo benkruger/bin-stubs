@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=workspace.sh
+. "${BASH_SOURCE[0]%/*}/workspace.sh"
+
 has_own_test() {
   local top="$1"
   [ "$root_app" -eq 1 ] && is_app_dir "$PWD/$top"
@@ -37,15 +40,8 @@ vitest_files() {
   local lang="$1" covdir
   shift
   covdir="$(tmp_dir "bin-$lang-test")"
-  all=0
-  args=()
-  for arg in "$@"; do
-    case "$arg" in
-      --all) all=1 ;;
-      *) args+=("$arg") ;;
-    esac
-  done
-  split_arguments "$lang" ${args[@]+"${args[@]}"}
+  split_arguments "$lang" "$@"
+  all="$(split_all)"
   options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
   paths=()
   for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
@@ -89,7 +85,7 @@ vitest_files() {
     targets+=("$arg")
   done
 
-  run=("$PWD/node_modules/.bin/vitest" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
+  run=("$(node_bin vitest)" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
     --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
     --coverage --coverage.provider=v8
     --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir"

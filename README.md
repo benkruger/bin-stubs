@@ -38,7 +38,14 @@ rare violation.
 An app is the repo root, or a top-level folder, holding a `package.json`,
 `pyproject.toml`, `Gemfile`, `Cargo.toml`, `Package.swift`, an Xcode project
 or workspace, or an executable `test/run`. A folder that is a member of the
-root's Cargo workspace belongs to the root app.
+root's Cargo workspace belongs to the root app. A root `package.json` or
+`pyproject.toml` beside other apps is not an app when the root has no code of
+its own in that language: it only holds settings.
+
+Apps can share an npm or a uv workspace. `bin/dependencies` installs its
+packages once, in the workspace's folder, and each app is still checked on its
+own. A member with no `.nvmrc`, `packageManager` or `.python-version` of its
+own uses the workspace's.
 
 Each root script, such as `bin/test`, hands its work to `bin/_dispatch`. The
 dispatcher finds the apps that own the paths it is given, or the files
@@ -112,7 +119,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   and with no download, so its tests run the branch's code.
 - `bin/ci --changed` works only on the files changed since the last commit.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
-  more than 20% and 5 seconds slower fails, so the gate stays fast.
+  more than 20% and 5 seconds slower fails, so the gate stays fast. A faster
+  run never lowers the recorded time. A Rust or iOS run that had to build its
+  packages first, as in a new worktree or after an update, is not timed.
 
 ### Tuned to the computer it runs on
 
@@ -324,7 +333,10 @@ changes a file:
 - `--<app>` (its folder name, `_` written `-`), `--root` and `--suite` pick
   apps by name. `--all`, with no path, runs every app on all of its files.
 - Options the app's own tools take pass through: `bin/test -k name`,
-  `bin/test -p core`.
+  `bin/test -p core`. Everything after `--` goes to the test tool, even a word
+  that names an app: `bin/test api -- web`.
+- `bin/test` refuses an option that leaves tests out, such as `--skip`,
+  `--exclude` or `-k "not slow"`. Name the test to run instead.
 - `bin/ci --force` reruns a step that has a sentinel; `--clean` deletes every
   sentinel; `--jobs N` caps how many apps run at once.
 

@@ -37,19 +37,19 @@ Real defects only, each with a concrete failing case:
 - dead code, repeated work, temp files that leak, races, quoting bugs;
 - a way around a hook, permission or review that should hold.
 
-For each defect, try the other spellings and forms of the same thing and
-report the whole class, not the first instance.
-Not: style preferences, "could be clearer", or speculative hardening with
-no concrete failing input.
+Report only what a person or an agent would hit in normal work: a check
+that fails clean code a real repo would write, including on a machine under
+ordinary load or with a cold cache; an escape someone would plausibly write
+while working normally; a rule claim the code does not hold. For each one,
+say who hits it and doing what. If you cannot name them, or are unsure
+anyone would, leave it out.
+Not: another spelling nobody would plausibly write, a missing test for a
+check that works, style preferences, "could be clearer", or speculative
+hardening.
 
-Mark each finding **serious** or **parked**, with one line of reason.
-Serious: a check that fails clean code a real repo would write, including
-on a machine under ordinary load or with a cold cache; an escape a person
-would plausibly write while working normally; a rule claim the code does
-not hold. Parked: another spelling nobody would plausibly write, or a
-missing test for a check that works. When unsure, mark it parked. Look
-hardest for serious ones; a regex check is itself a finding when a real
-parser or the tool's own answer exists.
+Find the cause of each defect: what the code gets wrong, not what someone
+sees when it does. Two symptoms of one cause are one finding, and the
+finding covers every form of it that someone would really write.
 
 ## Prove each finding before you report it
 
@@ -83,11 +83,11 @@ file you read in full with its line count, and the number of findings.
 Each finding in the file:
 
     ### {n}. {one-line claim}
-    - Where: path:line(s)
+    - Who hits it, doing what: the person or agent, and the normal work
+    - Cause: what the code gets wrong, at path:line(s)
     - Failure: concrete input or state -> wrong result
     - Evidence: for each claim, the command and its output, or BLOCKED with
       the command and what stopped it
-    - Class: serious | parked, and why
-    - Fix: the smallest change that closes the whole class, using a real
+    - Fix: the smallest change that removes the cause, using a real
       parser or the tool's own answer rather than a pattern
     - Rule: the rule file and statement it breaks, if any

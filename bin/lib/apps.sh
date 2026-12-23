@@ -108,8 +108,31 @@ app_folders() {
   done
 }
 
+settings_only() {
+  local d="$1" name path sources=('*.py') siblings=()
+  [ -e "$d/.git" ] || return 1
+  [ "$2" = python ] || sources=('*.js' '*.mjs' '*.cjs' '*.jsx' '*.ts' '*.mts' '*.cts' '*.tsx' '*.svelte')
+  while IFS= read -r name; do
+    ! is_app_dir "$d/$name" || siblings+=(":(exclude,literal)$name")
+  done < <(app_folders "$d")
+  [ "${#siblings[@]}" -gt 0 ] || return 1
+  while IFS= read -r -d '' path; do
+    [ -f "$d/$path" ] || continue
+    case "$2/$path" in
+      */.* | python/conftest.py) ;;
+      node/*/*) return 1 ;;
+      node/*.config.* | node/vitest.workspace.*) ;;
+      *) return 1 ;;
+    esac
+  done < <(git -C "$d" ls-files -z --cached --others --exclude-standard -- "${sources[@]}" "${siblings[@]}")
+}
+
 is_app_dir() {
   local d="$1" x
+  if [ -e "$d/.git" ]; then
+    app_language "$d" >/dev/null
+    return
+  fi
   ! workspace_member "$d" || return 1
   [ -f "$d/package.json" ] && return 0
   [ -f "$d/Gemfile" ] && return 0
@@ -129,7 +152,7 @@ lists_package() {
 }
 
 app_language() {
-  local d="$1" x
+  local d="$1" x node=0
   ! workspace_member "$d" || return 1
   for x in "$d"/Package.swift "$d"/*.xcodeproj "$d"/*.xcworkspace; do
     if [ -e "$x" ]; then
@@ -139,15 +162,24 @@ app_language() {
   done
   if [ -f "$d/Gemfile" ] && { [ -f "$d/config/application.rb" ] || [ -f "$d/test/dummy/config/application.rb" ]; }; then
     echo rails
-  elif [ -f "$d/Cargo.toml" ]; then
+    return 0
+  fi
+  if [ -f "$d/Cargo.toml" ]; then
     echo rust
-  elif [ -f "$d/pyproject.toml" ]; then
+    return 0
+  fi
+  if [ -f "$d/pyproject.toml" ] && ! settings_only "$d" python; then
     echo python
-  elif [ -f "$d/package.json" ] && lists_package "$d" svelte; then
+    return 0
+  fi
+  if [ -f "$d/package.json" ] && ! settings_only "$d" node; then
+    node=1
+  fi
+  if [ "$node" -eq 1 ] && lists_package "$d" svelte; then
     echo svelte
-  elif [ -f "$d/package.json" ] && [ -f "$d/tsconfig.json" ]; then
+  elif [ "$node" -eq 1 ] && [ -f "$d/tsconfig.json" ]; then
     echo typescript
-  elif [ -f "$d/package.json" ]; then
+  elif [ "$node" -eq 1 ]; then
     echo javascript
   elif [ -f "$d/Gemfile" ]; then
     echo rails
@@ -246,7 +278,7 @@ takes_value_typescript() {
     --maxWorkers | --mergeReports | --mode | --outputFile | --pool | --repeats | --reporter) return 0 ;;
     --reporters | --retry | --retry.condition | --retry.count | --retry.delay | --sequence) return 0 ;;
     --sequence.hooks | --sequence.seed | --sequence.setupFiles | --shard | --silent) return 0 ;;
-    --slowTestThreshold | --tagsFilter | --typecheck.checker) return 0 ;;
+    --slowTestThreshold | --tagsFilter | --tags-filter | --typecheck.checker) return 0 ;;
     --typecheck.spawnTimeout | --typecheck.tsconfig | --vmMemoryLimit) return 0 ;;
     *) return 1 ;;
   esac
@@ -373,8 +405,15 @@ split_arguments() {
   shift
   SPLIT_OPTIONS=()
   SPLIT_WORDS=()
+  SPLIT_ALL=0
   OPENS_DASH=0
-  for arg in "$@"; do
+  while [ "$#" -gt 0 ]; do
+    arg="$1"
+    shift
+    if [ "$arg" = -- ]; then
+      SPLIT_OPTIONS+=("$@")
+      return
+    fi
     if [ "$value" -eq 1 ]; then
       value=0
       if is_value "$arg"; then
@@ -383,6 +422,7 @@ split_arguments() {
       fi
     fi
     case "$arg" in
+      --all) SPLIT_ALL=1 ;;
       -?*)
         SPLIT_OPTIONS+=("$arg")
         if opens_value "$arg" "$langs"; then
@@ -392,6 +432,10 @@ split_arguments() {
       *) SPLIT_WORDS+=("$arg") ;;
     esac
   done
+}
+
+split_all() {
+  printf '%s\n' "$SPLIT_ALL"
 }
 
 named_files() {

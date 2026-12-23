@@ -651,8 +651,12 @@ test_ci_time() {
   grep -qx "$host 1 5" "$limits" || die "a passing run did not record its time"
   grep -qx "000000000000 1 1" "$limits" || die "a passing run changed another machine's line"
   printf 'Old-Hostname 1 40\n%s 1 10\n' "$host" >"$limits"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 9 1
-  assert_eq "$(cat "$limits")" "$host 1 9" "a line keyed on a hostname after a pass"
+  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 12 1
+  assert_eq "$(cat "$limits")" "$host 1 12" "a line keyed on a hostname after a pass"
+  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 3 1
+  assert_eq "$(cat "$limits")" "$host 1 12" "a time line after a faster pass"
+  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 14 1
+  assert_eq "$(cat "$limits")" "$host 1 14" "a time line after a faster pass and then an ordinary one"
   printf '%s 1 10\n' "$host" >"$limits"
   expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 30 3
   grep -qx "$host 3 30" "$limits" || die "a run beside two other apps did not record its own time"
@@ -823,6 +827,7 @@ test_root_paths() {
   copy_bin "$repo"
   stub_suite "$repo"
   printf '[project]\nname = "root"\n' >"$repo/pyproject.toml"
+  : >"$repo/main.py"
   for phase in format test; do
     printf '%s\n' '#!/usr/bin/env bash' "echo \"LEAF $phase args=[\$*]\"" >"$repo/bin/_python/$phase"
   done

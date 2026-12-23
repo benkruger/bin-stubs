@@ -100,6 +100,12 @@ if ! packages_check "$root"; then
 fi
 export FLOW_CHECKED_APP="$root"
 
+# shellcheck source=../lib/built.sh
+. "$here/../lib/built.sh"
+target="$(cargo metadata --no-deps --offline --format-version 1 2>/dev/null | jq -er .target_directory)" ||
+  target="$root/target"
+built_check "$target" Cargo.lock rust-toolchain.toml .cargo/config.toml
+
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
 steps_init "$force" "$pre_hash" "$log" "$branch" ''
@@ -108,6 +114,7 @@ start_step lint "$here/lint" --all
 start_step build "$here/build"
 start_step test "$here/test"
 finish_steps || exit 1
+built_save
 
 tally="$(awk '$1 == "test" && $2 == "result:" { n += $4; seen = 1 } END { if (seen) print n " passed" }' "$log")"
 
