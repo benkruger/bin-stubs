@@ -7,4 +7,4 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 "$ROOT/bin/merge" "$1" "$2"
-exec "$ROOT/bin/cleanup"
+exec "$ROOT/bin/cleanup" "$1"

@@ -220,7 +220,7 @@ EOF
   tail -n 1 "$repo/.claude/rules/own.md" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' || die "main holds the repo's own rule unreviewed"
   assert_eq "$("$repo/bin/deploy")" "deployed" "the repo's own script after the landing"
 
-  expect_ok "$repo/bin/cleanup"
+  expect_ok "$repo/bin/cleanup" prime
   grep -qxF "bin/cleanup: removed prime" "${LAST_LOG}" || die "bin/cleanup kept the landed branch"
   expect_ok "$repo/bin/ci"
   expect_ok "$repo/bin/start" next

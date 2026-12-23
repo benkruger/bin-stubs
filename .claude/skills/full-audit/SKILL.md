@@ -29,7 +29,9 @@ There is no second list.
 
 1. **Freeze a copy.** Note the commit, then delete every earlier
    `{scratchpad}/audit*` folder; only the audit log outlives an audit.
-   Copy every tracked file, symlinks kept, to `{scratchpad}/audit{N}/src`.
+   Copy every tracked file, symlinks kept, to `{scratchpad}/audit{N}/src`,
+   but leave out this skill's folder, its lines in `tests/copy-list` and
+   the repo's `.claude/not-a-bug.md`, so no auditor sees step 8's lists.
    Auditors read and experiment only there; nothing touches the repo.
 2. **Split into areas.** Read the repo's file list and cut it into about
    nine areas of comparable size by responsibility (for a gate kit: the
@@ -64,6 +66,13 @@ There is no second list.
    definition above; when unsure, drop it. Merge findings that share a
    cause into one, whoever reported them, and check that each names its
    cause: what the code gets wrong, not what someone sees.
+   Then drop every finding that reports a behavior the user settled: one
+   listed in `not-a-bug.md` in this skill's folder, which holds what
+   bin-stubs settled, or in the repo's own `.claude/not-a-bug.md`. Never
+   show or mention either list to an auditor or a verifier. Add an entry
+   only when the user says a finding is not a bug: one line, the behavior
+   and why it is right, in the repo's own list, or in this folder's when
+   the repo is bin-stubs.
 9. **Report.** Number the findings once across the whole audit, so a
    number names one finding. Write `audit{N}/audit-{N}.md`, and give the
    user the same report as markdown tables, never in a code block:

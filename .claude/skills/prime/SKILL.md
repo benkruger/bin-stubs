@@ -195,8 +195,8 @@ Changes the repo: one branch holds bin-stubs's files and the merges.
    rule to a commit, each with `bin/commit --no-push prime <msgfile>`.
 10. Stop for a go. Show `git -C <R> log --oneline main..prime` and say
     whether `main` has an upstream: `bin/merge` pushes to it.
-11. Run `bin/merge prime <msgfile>`, then `bin/cleanup`. `main` now holds
-    one new commit, and `bin/ci` passes on it.
+11. Run `bin/merge prime <msgfile>`, then `bin/cleanup prime`. `main` now
+    holds one new commit, and `bin/ci` passes on it.
 
 ### 6. Tune
 
@@ -219,7 +219,7 @@ every app.
    the user.
 4. Remove every plant, check that `git status` shows nothing and return
    to the root. `bin/cleanup` keeps a branch with no commit, so run
-   `git worktree remove .worktrees/prove` first, then `bin/cleanup`.
+   `git worktree remove .worktrees/prove` first, then `bin/cleanup prove`.
 
 Then tell the user what changed for the team, from the report's "Gains
 and gives up".
@@ -304,4 +304,4 @@ A second `/prime` on a primed repo is an update. Pull bin-stubs first.
 - A file the old list names and the new one does not is deleted.
 - The steps are the same. Step 5 uses the repo's own loop: `bin/start
   prime`, the copy in `.worktrees/prime`, `bin/commit`, `bin/merge`,
-  `bin/cleanup`.
+  `bin/cleanup prime`.

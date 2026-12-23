@@ -319,8 +319,8 @@ Procedure:
    never by line number; a verbatim command only in the form the hooks
    allow (bin/*); positive form; imperative, forward-facing present tense;
    every line at or under 80 characters; the scope folder the rule governs.
-3. A fix never adds words, except the fewest that name a constraint the
-   agent needs and the rule lacks.
+3. A fix only cuts or shortens. Report nothing that only added words would
+   fix.
 
 Rule files under audit:
 EOF
@@ -334,6 +334,8 @@ A file listed under "Changes since the last review" passed this review
 before: report only defects in the lines those changes add or edit, and read
 the rest of the file only for context. Review every other file whole. Every
 fix you name is an edit inside the file it names; never ask for a new file.
+Only a file under audit can change: report an overlap with any other rule
+against the file under audit, with a fix that cuts it there.
 
 Return your findings as the structured output, exactly once: an empty array
 when every file is clean, otherwise one finding per defect with the file, the
@@ -404,7 +406,10 @@ EOF
 }
 
 review_session() {
-  claude -p --output-format json --json-schema "$FINDINGS_SCHEMA" \
+  local schema
+  schema="$(jq -cn --argjson schema "$FINDINGS_SCHEMA" \
+    '$schema | .properties.findings.items.properties.file.enum = $ARGS.positional' --args "${@:2}")" || return 1
+  claude -p --output-format json --json-schema "$schema" \
     --setting-sources "" --no-session-persistence --permission-mode dontAsk \
     --tools Read,Glob,Grep --allowedTools Read Glob Grep \
     <"$1" >"$WORK/claude.out" 2>"$WORK/claude.err" || return 1
@@ -443,7 +448,7 @@ fix_files() {
   local findings="$1" i=0 f snap size flagged=()
   : >"$WORK/written"
   while IFS= read -r f; do
-    is_rule_file "$f" && flagged+=("$f")
+    is_rule_file "$f" && grep -qxF -- "$f" "$WORK/under-review" && flagged+=("$f")
   done < <(jq -r '[.[].file] | unique | .[]' <<<"$findings")
   [ "${#flagged[@]}" -gt 0 ] || return 1
   printf '%s\n' "${flagged[@]}" >"$WORK/allowed"
@@ -493,7 +498,8 @@ defect. Report each prior finding below that the current file still
 violates, verbatim. Report any other defect only in a line the fix below
 added or changed, judged against every requirement the authority states.
 Every fix you name cuts or shortens a line inside the file it names; never
-ask for a new file.
+ask for a new file. Only a file under audit can change: report an overlap
+with any other rule against the file under audit.
 
 Rule files under audit:
 EOF
@@ -527,6 +533,19 @@ stamp_current() {
   [ "$stamp" = "$(rule_body "$1" | shasum -a 256 | cut -c1-12)" ]
 }
 
+unchanged() {
+  local blob ref entry path
+  blob="$(git hash-object -- "$1")" || return 1
+  for ref in HEAD MERGE_HEAD; do
+    while IFS= read -r -d '' entry; do
+      path="${entry#*$'\t'}"
+      [[ "${entry%%$'\t'*}" == *" $blob" && "/$path" == */.claude/rules/*.md ]] || continue
+      if [ "$path" = "$1" ] || [ ! -e "$path" ]; then return 0; fi
+    done < <(git ls-tree -r -z "$ref" 2>/dev/null)
+  done
+  return 1
+}
+
 committed_before() {
   local blob ref
   blob="$(git hash-object -- "$1")" || return 1
@@ -555,7 +574,7 @@ read_files() {
   files=()
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    { stamp_current "$f" && { committed_before "$f" || shipped "$f"; }; } || files+=("$f")
+    unchanged "$f" || { stamp_current "$f" && { committed_before "$f" || shipped "$f"; }; } || files+=("$f")
   done <<<"$1"
 }
 
@@ -603,7 +622,7 @@ review_rules() {
     i=$((i + 1))
   done
   audit_prompt "${files[@]}" >"$WORK/audit-prompt"
-  if ! findings="$(review_session "$WORK/audit-prompt")"; then
+  if ! findings="$(review_session "$WORK/audit-prompt" "${files[@]}")"; then
     keep_session "$log/round-0-review-error.txt"
     printf 'rule audit: the auditor session never submitted a verdict\nreview log: %s' "$(kept_log "$log")" >"$WORK/review"
     return 1
@@ -628,7 +647,7 @@ review_rules() {
     fi
     [ "${#files[@]}" -gt 0 ] || return 0
     recheck_prompt "$findings" "${files[@]}" >"$WORK/recheck-prompt"
-    if ! rechecked="$(review_session "$WORK/recheck-prompt")"; then
+    if ! rechecked="$(review_session "$WORK/recheck-prompt" "${files[@]}")"; then
       stopped="the review in round $round submitted no verdict"
       keep_session "$log/round-$round-review-error.txt"
       break
@@ -672,7 +691,11 @@ fi
 branch="$1"
 msgfile="$2"
 case "$branch" in
-  "" | . | .. | */*)
+  */*)
+    error_text branch "unsafe branch: $branch; it cannot hold a slash"
+    exit 1
+    ;;
+  "" | . | ..)
     error_text branch "unsafe branch: $branch"
     exit 1
     ;;
@@ -784,3 +807,4 @@ if [ "$push" -eq 1 ] && ! git push origin "HEAD:$branch" >"$WORK/git.out" 2>"$WO
   exit 1
 fi
 jq -cn --arg sha "$sha" '{status: "ok", sha: $sha}' | with_review
+rm -f "$msgfile"

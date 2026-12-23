@@ -116,7 +116,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `bin/start` links or clones main's installed packages into a new worktree,
   which skips on main's sentinels, so a fresh branch starts warm. A Python
   app that installs itself gets a `.venv` of its own there, from the lockfile
-  and with no download, so its tests run the branch's code.
+  and with no download, so its tests run the branch's code. It names the
+  files git ignores that the worktree lacks, such as `.env`, and copies none.
 - `bin/ci --changed` works only on the files changed since the last commit.
 - `.ci-timeout` records each app's full-run time per machine and load. A run
   more than 20% and 5 seconds slower fails, so the gate stays fast. A faster
@@ -150,8 +151,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   deletes it.
 - What should outlive a run goes in `kept/` there: a failed `bin/qa`'s
   report and a refused rule review's log. `bin/start` wipes a new branch's
-  folder, `bin/cleanup` deletes the folder of every branch that is gone, and
-  anything kept for 7 days is deleted.
+  folder, `bin/cleanup <branch>` deletes that branch's folder, and anything
+  kept for 7 days is deleted.
 - SimpleCov's results and the TypeScript and Svelte builds' scratch config go
   there too, so a run writes nothing into the app.
 
@@ -167,8 +168,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   touched; the rest load every session, within 8,000 characters for the
   rules every repo gets.
 - `bin/commit` has a separate Claude session review every edited rule and
-  stamp it, and prints what that review cut and why. The guards fail a rule
-  whose stamp no longer matches its text.
+  stamp it, and prints what that review cut and why. A rule whose text the
+  commit does not change is never reviewed or rewritten. The guards fail a
+  rule whose stamp no longer matches its text.
 
 ### What came from bin-stubs stays as shipped
 
@@ -181,9 +183,10 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 ### Staying on the path
 
 - `.claude/hooks/require-bin` blocks direct toolchain and package-manager
-  calls, the git commands that rewrite history, and any command that names a
-  path in `.git/ci-passes/`. `.claude/settings.json` denies those git
-  commands too, and denies editing the gate and the sentinels.
+  calls, the git commands that rewrite history, a `git merge` of any branch
+  but `main`, and any command that names a path in `.git/ci-passes/`.
+  `.claude/settings.json` denies the commands that rewrite history too, and
+  denies editing the gate and the sentinels.
 - `bin/commit` is the only way to commit. It reviews edited rules, runs
   `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
   refuses any other commit; `bin/start` and `bin/commit` switch it on.
@@ -254,6 +257,8 @@ adds an exemption or narrows coverage.
 - `.claude/settings.json`, `.gitattributes` and `.gitignore`: yours, with
   bin-stubs's lines added.
 - `CLAUDE.md`: yours alone.
+- `.claude/not-a-bug.md`, when you settle that an audit's finding is not a
+  bug: one line for each, yours alone, and no later audit reports it.
 - `.ci-knobs` and `.ci-timeout`, which `bin/tune` and `bin/ci` write.
 
 ### What changes for the team
@@ -311,12 +316,13 @@ apps below a top-level folder, and a default branch other than `main`.
   outside `bin/ci`.
 - `bin/scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
   `files <pathspec>`.
-- `bin/query "<sql>"` runs a read-only database query.
+- `bin/query "<sql>"` runs a read-only database query. It refuses a role that
+  can change anything, and says what that role can change.
 - `bin/tune` times `bin/ci` at each setting on this computer and saves the
   fastest in `.ci-knobs`.
 - `bin/merge` squashes a branch onto `main` through `bin/commit`;
-  `bin/cleanup` removes the branches, and their worktrees, whose work is in
-  `main`.
+  `bin/cleanup <branch>` removes that branch and its worktree once its work
+  is in `main`, and touches no other; `bin/complete` runs both.
 
 Two more stay in bin-stubs and give the `prime` skill its facts. Neither
 changes a file:

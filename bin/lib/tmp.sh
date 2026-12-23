@@ -200,24 +200,10 @@ tmp_wipe() {
 }
 
 tmp_drop() {
-  local home base list path kept=() name dir
+  local home
   home="$(tmp_home)"
-  base="${home%/*}"
-  list="$(git -C "$_TMP_LIB" worktree list --porcelain 2>/dev/null)" || return 0
-  while IFS= read -r path; do
-    case "$path" in
-      "worktree "*) kept+=("$(tmp_home "${path#worktree }")") ;;
-    esac
-  done <<<"$list"
-  [ "${#kept[@]}" -gt 0 ] || return 0
-  for dir in "$base"/*; do
-    [ -d "$dir" ] || continue
-    for name in "${kept[@]}"; do
-      [ "$name" != "$dir" ] || continue 2
-    done
-    _tmp_remove "$dir"
-  done
-  rmdir "$base" 2>/dev/null || true
+  _tmp_remove "${home%/*}/$(_tmp_name "$1")"
+  rmdir "${home%/*}" 2>/dev/null || true
 }
 
 _tmp_start

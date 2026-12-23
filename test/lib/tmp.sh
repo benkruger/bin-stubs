@@ -400,7 +400,7 @@ test_steps_stop() {
 }
 
 test_tmp_wipe_drop() {
-  say "tmp_wipe deletes one checkout's home and tmp_drop deletes the homes with no checkout"
+  say "tmp_wipe deletes one checkout's home and tmp_drop deletes only the home of the branch it is given"
   local repo home base
   repo="$(tmp_repo)"
   keep "$repo"
@@ -410,7 +410,7 @@ test_tmp_wipe_drop() {
 tmp_wipe "$@"
 EOF
   tmp_probe "$repo" drop <<'EOF'
-tmp_drop
+tmp_drop "$1"
 EOF
   git -C "$repo" add -A
   git -C "$repo" commit -q -m probes
@@ -418,9 +418,13 @@ EOF
   git -C "$repo" worktree add -q -b landed "$repo/.worktrees/landed"
   mkdir -p "$base/main/kept/a" "$base/feature/kept/a" "$base/landed/kept/a" "$base/stray/7"
   git -C "$repo" worktree remove "$repo/.worktrees/landed"
-  expect_ok alone "$repo/bin/drop"
-  assert_eq "$(cd "$base" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" "./feature ./main " "the homes tmp_drop keeps"
-  [ -d "$base/main/kept/a" ] && [ -d "$base/feature/kept/a" ] || die "tmp_drop deleted a kept folder of a live checkout"
+  expect_ok alone "$repo/bin/drop" landed
+  assert_eq "$(cd "$base" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" "./feature ./main ./stray " \
+    "the homes tmp_drop keeps"
+  [ -d "$base/main/kept/a" ] && [ -d "$base/feature/kept/a" ] || die "tmp_drop deleted another branch's kept folder"
+  expect_ok alone "$repo/bin/drop" main
+  [ -d "$base/main/kept/a" ] || die "tmp_drop deleted the repo root's home"
+  rm -r "$base/stray"
   expect_ok alone "$repo/bin/wipe" "$repo/.worktrees/feature"
   [ ! -e "$base/feature" ] || die "tmp_wipe left the home it was given"
   [ -d "$base/main/kept/a" ] || die "tmp_wipe deleted another checkout's home"
@@ -428,11 +432,4 @@ EOF
   [ -d "$base/main/kept/a" ] || die "tmp_wipe with no path deleted another checkout's home"
   expect_ok alone "$repo/bin/wipe"
   [ ! -e "$base" ] || die "tmp_wipe with no path left its own checkout's home"
-  mkdir -p "$WORK/plain/bin"
-  cp -R "$repo/bin/." "$WORK/plain/bin/"
-  home="$(tmp_home_of "$WORK/plain")"
-  mkdir -p "${home%/*}/stray/7"
-  expect_ok alone "$WORK/plain/bin/drop"
-  [ -d "${home%/*}/stray/7" ] || die "tmp_drop deleted homes where git could not list the checkouts"
-  rm -rf "${home%/*}"
 }

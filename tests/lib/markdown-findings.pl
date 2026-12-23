@@ -87,11 +87,11 @@ for my $path (@ARGV) {
   my ($stamp) = defined $last
     ? $last =~ /^[[:space:]]*<!-- audited: ([0-9a-f]{12}) -->[[:space:]]*$/ : ();
   if (!defined $stamp) {
-    print "$path: no audit stamp (commit it through bin/commit)\n";
+    print "$path: no audit stamp; bin/commit reviews and stamps a rule once its text changes\n";
   } else {
     (my $body = $text) =~ s/$stamp_line/\n/;
     $body =~ s/\s*\z/\n/;
-    print "$path: audit stamp does not match its body (commit it through bin/commit)\n"
+    print "$path: audit stamp does not match its body; bin/commit reviews and stamps a rule once its text changes\n"
       if $stamp ne substr(sha256_hex($body), 0, 12);
   }
   my $dir = $path =~ m{\A(.*)/} ? $1 : '.';

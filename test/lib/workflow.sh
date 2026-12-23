@@ -7,6 +7,7 @@ test_start() {
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
+  printf '%s\n' '#!/usr/bin/env bash' 'OUTPUT_DIRS=(node_modules dist .venv)' >"$repo/tests/guards"
   grep -vxF '.worktrees/' "$repo/.gitignore" >"$WORK/gitignore"
   cp "$WORK/gitignore" "$repo/.gitignore"
   mkdir -p "$repo/python"
@@ -23,7 +24,7 @@ test_start() {
   assert_rc 2 "bin/start with no branch"
   run_log "$repo/bin/start" a/b
   assert_rc 1 "a branch with a slash"
-  grep -q "unsafe branch name" "${LAST_LOG}" || die "a slashed branch was not refused"
+  grep -qx "bin/start: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "a slashed branch was not refused by reason"
   run_log "$repo/bin/start" 'bad..name'
   assert_rc 1 "a branch name git refuses"
   grep -q "unsafe branch name: 'bad..name'" "${LAST_LOG}" || die "a branch name git refuses was not refused"
@@ -68,6 +69,9 @@ test_start() {
     die "bin/start did not end by naming the cd into its worktree"
   grep -qxF "bin/start: feature at .worktrees/feature from main $(git -C "$repo" rev-parse main | cut -c 1-12), with 1 .venv link(s), 1 node_modules clone(s) and 1 Swift package clone(s)" \
     "${LAST_LOG}" || die "bin/start did not say what it set its worktree up with"
+  if grep -q "this worktree lacks" "${LAST_LOG}"; then
+    die "bin/start named files its worktree does not need: $(cat "${LAST_LOG}")"
+  fi
   wt="$repo/.worktrees/feature"
   [ -L "$wt/python/.venv" ] || die "bin/start did not link python's .venv"
   assert_eq "$(cd "$wt/python/.venv" && pwd -P)" "$(cd "$repo/python/.venv" && pwd -P)" "the linked .venv"
@@ -99,7 +103,17 @@ test_start() {
   printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = -cR ]; then /bin/cp -R \"\$2\" \"\$3\"; exit 1; fi" \
     "exec /bin/cp \"\$@\"" >"$WORK/no-clone/cp"
   chmod +x "$WORK/no-clone/cp"
+  printf '%s\n' '.env*' 'dist/' 'secrets/' '.DS_Store' >>"$repo/.git/info/exclude"
+  mkdir -p "$repo/web/dist" "$repo/secrets"
+  : >"$repo/.env"
+  : >"$repo/web/.env.local"
+  : >"$repo/web/dist/app.js"
+  : >"$repo/secrets/key"
+  : >"$repo/web/.DS_Store"
   expect_ok env PATH="$WORK/no-clone:$PATH" "$repo/bin/start" copied
+  grep -qxF "bin/start: git ignores these files of main's, so this worktree lacks them, and a step that reads one fails here until it is copied: .env, secrets/, web/.env.local" \
+    "${LAST_LOG}" || die "bin/start did not name the ignored files its worktree lacks: $(cat "${LAST_LOG}")"
+  [ ! -e "$repo/.worktrees/copied/.env" ] || die "bin/start copied a file that may hold a secret"
   [ ! -e "$repo/.worktrees/copied/web/node_modules/node_modules" ] || die "bin/start nested node_modules in its fallback copy"
   assert_eq "$(cat "$repo/.worktrees/copied/web/node_modules/pkg/index.js")" "module.exports = 1;" "the fallback copy of node_modules"
   [ -f "$repo/.worktrees/copied/ios/.build/checkouts/dep/Package.swift" ] || die "bin/start's fallback copy lost the Swift checkouts"
@@ -140,7 +154,7 @@ test_merge() {
   assert_rc 2 "bin/merge with no arguments"
   run_log "$repo/bin/merge" a/b "$(minted 'Land nothing')"
   assert_rc 1 "a branch with a slash"
-  grep -q "unsafe branch name: 'a/b'" "${LAST_LOG}" || die "bin/merge took an unsafe branch name"
+  grep -qx "bin/merge: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "bin/merge took an unsafe branch name"
   run_log "$repo/bin/merge" nosuch "$(minted 'Land nothing')"
   assert_rc 1 "a missing branch"
   grep -q "no branch nosuch" "${LAST_LOG}" || die "a missing branch was not refused"
@@ -158,7 +172,10 @@ test_merge() {
   run_log "$repo/bin/merge" feature "$(minted 'Land the feature')"
   assert_rc 1 "main moved on"
   grep -q "main has moved on since feature started" "${LAST_LOG}" || die "a stale branch was not refused"
+  grep -qF "run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land feature again" \
+    "${LAST_LOG}" || die "a stale branch was not told what to run: $(cat "${LAST_LOG}")"
   git -C "$wt" merge -q --no-edit main
+  [ -z "$(git -C "$wt" status --porcelain)" ] || die "a clean merge of main left something for bin/commit"
 
   base="$(git -C "$repo" rev-parse HEAD)"
   expect_ok "$repo/bin/merge" feature "$(minted 'Land the feature')"
@@ -244,17 +261,22 @@ test_merge() {
 }
 
 test_cleanup() {
-  say "bin/cleanup removes branches whose work is in main"
-  local repo branch wts homes
+  say "bin/cleanup removes the branch it is given, once its work is in main, and no other"
+  local repo branch wts homes why
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "bin"
-  run_log "$repo/bin/cleanup" extra
-  assert_rc 2 "bin/cleanup with an argument"
+  run_log "$repo/bin/cleanup"
+  assert_rc 2 "bin/cleanup with no branch"
+  run_log "$repo/bin/cleanup" one two
+  assert_rc 2 "bin/cleanup with two branches"
+  run_log "$repo/bin/cleanup" nosuch
+  assert_rc 1 "bin/cleanup with a branch that is not there"
+  grep -qx "bin/cleanup: no branch nosuch" "${LAST_LOG}" || die "bin/cleanup did not say the branch is not there"
   wts="$repo/.worktrees"
-  for branch in merged squashed open dirty; do
+  for branch in merged squashed open dirty gone; do
     expect_ok "$repo/bin/start" "$branch"
     printf '%s\n' "$branch" >"$wts/$branch/$branch.txt"
     git -C "$wts/$branch" add -A
@@ -264,38 +286,70 @@ test_cleanup() {
   git -C "$repo" branch -q --no-track plain main
   git -C "$repo" worktree add -q "$WORK/elsewhere" -b elsewhere
   git -C "$repo" merge -q --ff-only merged
-  for branch in squashed dirty; do
+  for branch in squashed dirty gone; do
     git -C "$repo" merge -q --squash "$branch" >/dev/null 2>&1
     git -C "$repo" commit -q -m "squash $branch"
   done
   echo "edit" >>"$wts/dirty/dirty.txt"
   git -C "$repo" switch -q -c here
   homes="$(dirname "$(tmp_home "$repo")")"
-  mkdir -p "$homes/merged/kept" "$homes/open/kept" "$homes/gone/kept"
+  for branch in main merged squashed plain open dirty gone fresh; do
+    mkdir -p "$homes/$branch/kept"
+  done
   litter "$homes"
 
-  expect_ok "$repo/bin/cleanup"
-  [ ! -e "$homes/merged" ] && [ ! -e "$homes/gone" ] || die "bin/cleanup left the temp files of a branch that is gone"
-  [ -d "$homes/open/kept" ] || die "bin/cleanup deleted the temp files of a branch it kept"
-  grep -qx "bin/cleanup: kept here: checked out at the repo root" "${LAST_LOG}" ||
-    die "bin/cleanup did not keep the branch the root has checked out"
-  for branch in merged squashed plain; do
-    grep -qx "bin/cleanup: removed $branch" "${LAST_LOG}" || die "bin/cleanup kept $branch"
-    git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null && die "bin/cleanup left the $branch branch"
+  while IFS=: read -r branch why; do
+    run_log "$repo/bin/cleanup" "$branch"
+    assert_rc 1 "bin/cleanup of a branch to keep: $branch"
+    grep -q "^bin/cleanup: kept $branch: $why" "${LAST_LOG}" || die "bin/cleanup did not say why it kept $branch: $(cat "${LAST_LOG}")"
+    git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "bin/cleanup deleted the $branch branch"
+  done <<'EOF'
+main:every branch lands on it
+here:checked out at the repo root
+open:its work is not in main
+dirty:uncommitted changes in
+elsewhere:checked out at
+fresh:started but nothing committed
+EOF
+  for branch in open dirty fresh; do
+    [ -d "$wts/$branch" ] || die "bin/cleanup removed the $branch worktree"
+    [ -d "$homes/$branch/kept" ] || die "bin/cleanup deleted the temp files of a branch it kept: $branch"
   done
-  [ ! -e "$wts/merged" ] && [ ! -e "$wts/squashed" ] || die "bin/cleanup left a merged worktree"
-  grep -qx "bin/cleanup: kept open: its work is not in main" "${LAST_LOG}" || die "bin/cleanup did not keep unmerged work"
-  grep -q "^bin/cleanup: kept dirty: uncommitted changes in " "${LAST_LOG}" || die "bin/cleanup did not keep a dirty worktree"
-  grep -q "^bin/cleanup: kept elsewhere: checked out at " "${LAST_LOG}" || die "bin/cleanup did not keep a branch checked out elsewhere"
-  [ -d "$wts/open" ] && [ -d "$wts/dirty" ] || die "bin/cleanup removed a kept worktree"
-  grep -qx "bin/cleanup: kept fresh: started but nothing committed" "${LAST_LOG}" ||
-    die "bin/cleanup did not keep a worktree bin/start just opened"
-  [ -d "$wts/fresh" ] || die "bin/cleanup removed a worktree bin/start just opened"
+  [ -d "$homes/main/kept" ] || die "bin/cleanup deleted the repo root's temp files"
+
+  for branch in MAIN MERGED 'main~0' 'merged~0' 'merge*' ''; do
+    run_log "$repo/bin/cleanup" "$branch"
+    assert_rc 1 "bin/cleanup of a name no branch has: '$branch'"
+    grep -qxF "bin/cleanup: no branch $branch" "${LAST_LOG}" || die "bin/cleanup took '$branch' for a branch: $(cat "${LAST_LOG}")"
+  done
+  git -C "$repo" rev-parse -q --verify refs/heads/main >/dev/null || die "bin/cleanup MAIN deleted main"
+
+  expect_ok "$repo/bin/cleanup" merged
+  assert_eq "$(cat "${LAST_LOG}")" "bin/cleanup: removed merged" "all bin/cleanup printed"
+  for branch in squashed plain gone; do
+    git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "bin/cleanup merged deleted the $branch branch too"
+    [ -d "$homes/$branch/kept" ] || die "bin/cleanup merged deleted the temp files of $branch too"
+  done
+  [ -d "$wts/squashed" ] || die "bin/cleanup merged removed the squashed worktree too"
+  git -C "$wts/fresh" switch -q -c next
+  expect_ok "$wts/fresh/bin/cleanup" fresh
+  [ -d "$homes/fresh/kept" ] || die "bin/cleanup deleted the temp files of a worktree that moved on to another branch"
+  rm -r "$wts/gone"
+  expect_ok "$wts/squashed/bin/cleanup" squashed
+  for branch in plain gone; do
+    expect_ok "$repo/bin/cleanup" "$branch"
+  done
+  for branch in merged squashed plain gone; do
+    git -C "$repo" rev-parse -q --verify "refs/heads/$branch" >/dev/null && die "bin/cleanup left the $branch branch"
+    [ ! -e "$wts/$branch" ] || die "bin/cleanup left the $branch worktree"
+    [ ! -e "$homes/$branch" ] || die "bin/cleanup left the temp files of $branch"
+  done
+  return 0
 }
 
 test_complete() {
   say "bin/complete lands a branch and deletes it"
-  local repo origin wt base
+  local repo origin wt base others
   repo="$(new_repo)"
   keep "$repo"
   origin="$WORK/complete-origin.git"
@@ -310,6 +364,14 @@ test_complete() {
 
   run_log "$repo/bin/complete" feature
   assert_rc 2 "bin/complete with one argument"
+  expect_ok "$repo/bin/start" other
+  printf '# Other\n' >"$repo/.worktrees/other/other.md"
+  expect_ok "$repo/.worktrees/other/bin/commit" --no-push other "$(minted 'Add another branch')"
+  git -C "$repo" merge -q --ff-only other
+  git -C "$repo" push -q origin main
+  others="$(dirname "$(tmp_home "$repo")")/other/kept"
+  mkdir -p "$others"
+  litter "${others%/*/*}"
   expect_ok "$repo/bin/start" feature
   wt="$repo/.worktrees/feature"
   run_log "$repo/bin/complete" feature "$(minted 'Land nothing')"
@@ -346,7 +408,9 @@ test_complete() {
   grep -qx "bin/cleanup: removed feature" "${LAST_LOG}" || die "bin/complete did not clean up"
   [ ! -e "$wt" ] || die "bin/complete left the worktree"
   git -C "$repo" rev-parse -q --verify refs/heads/feature >/dev/null && die "bin/complete left the branch"
-  return 0
+  git -C "$repo" rev-parse -q --verify refs/heads/other >/dev/null || die "bin/complete deleted another branch"
+  [ -f "$repo/.worktrees/other/other.md" ] || die "bin/complete removed another branch's worktree"
+  [ -d "$others" ] || die "bin/complete deleted another branch's temp files"
 }
 
 test_query() {
@@ -370,7 +434,7 @@ EOF
   run_log "$HERE/../bin/query" "select 1" "select 2"
   assert_rc 2 "bin/query with two statements"
   : >"$log"
-  run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" '\! touch pwned'
+  run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" '\! touch pwned'
   assert_rc 2 "bin/query with a psql backslash command"
   grep -q "takes SQL, not a psql backslash command" "${LAST_LOG}" || die "bin/query ran a psql backslash command"
   [ ! -s "$log" ] || die "bin/query handed a backslash command to psql"
@@ -379,43 +443,58 @@ EOF
     "select E'\\''; commit; --'" "select x\$y\$; commit; select z\$y\$" "select name'\\'; commit; --'" \
     "select "$'\303\251'"\$y\$; commit; select "$'\303\251'"\$y\$" "select 1 /* /* */ ' */; commit; --'" \
     "select \$a1\$ ' \$a1\$; commit; --'" $'select 1 --x\r; commit' "select E'a'"$'\n'"'\\''; commit; --'" \
-    "select 1a\$b\$; commit; select 1a\$b\$"; do
-    run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
+    "select 1a\$b\$; commit; select 1a\$b\$" $'select 1; -- a\ncommit' "select 1; /* a */ commit" "select 1; 'x'"; do
+    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
     assert_rc 2 "bin/query with: $want"
     grep -q "takes one statement that reads" "${LAST_LOG}" || die "bin/query ran: $want"
     [ ! -s "$log" ] || die "bin/query handed psql: $want"
   done
   for want in "select ';' as x;" "with t as (select 1) select * from t" "(select 1)" "select \$q\$a;b\$q\$" \
-    "-- note"$'\n'"select 1" "select \"a;b\" from t" "select E'a\\';b'" "select \$a1\$x;y\$a1\$" "select 1 /* /* */ ; */"; do
+    "-- note"$'\n'"select 1" "select \"a;b\" from t" "select E'a\\';b'" "select \$a1\$x;y\$a1\$" "select 1 /* /* */ ; */" \
+    "select 1; -- every row" "select 1; /* every row; */" $'select 1; -- a\n-- b\n' "/* first */ select 1;"; do
     : >"$log"
-    run_log env QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
+    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
     assert_rc 0 "bin/query with: $want"
   done
   : >"$log"
-  run_log env QUERY_WRITES=t PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env QUERY_WRITES="app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
   assert_rc 1 "bin/query as a role that can write"
+  grep -qx "app can change t" "${LAST_LOG}" || die "bin/query did not say what the role can change"
   grep -q "set PGUSER to a role that can only read" "${LAST_LOG}" || die "bin/query ran as a role that can write"
   [ ! -s "$log" ] || die "bin/query ran a statement as a role that can write"
-  run_log env -u PGOPTIONS QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  want="every role can create objects in schema public; have its owner run REVOKE CREATE ON SCHEMA public FROM PUBLIC"
+  run_log env QUERY_WRITES="$want" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  assert_rc 1 "bin/query where every role can create objects"
+  grep -qxF "$want" "${LAST_LOG}" || die "bin/query did not name the schema every role can create objects in"
+  if grep -q "set PGUSER" "${LAST_LOG}"; then
+    die "bin/query asked for another role where every role can create objects"
+  fi
+  run_log env QUERY_WRITES="$want"$'\n'"app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  grep -q "set PGUSER to a role that can only read" "${LAST_LOG}" || die "bin/query hid that the role itself can write"
+  run_log env QUERY_WRITES= PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  assert_rc 1 "bin/query with no answer on what the role can change"
+  [ ! -s "$log" ] || die "bin/query ran a statement for a role it had to refuse"
+  run_log env -u PGOPTIONS QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
   assert_rc 0 "bin/query"
   conn="client_encoding=UTF8 options='-c default_transaction_read_only=on -c standard_conforming_strings=on'"
   grep -qxF "psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=$conn --command select 1" "$log" ||
     die "bin/query did not connect read-only and in UTF-8 through options a service file cannot override"
   grep -qF -- "--dbname=$conn" "$log.writes" || die "bin/query judged the role on another connection"
-  grep -q "FROM pg_roles m WHERE pg_has_role(m.oid, 'MEMBER')" "$log.writes" ||
+  grep -q "WHERE pg_has_role(m.oid, 'MEMBER')" "$log.writes" ||
     die "bin/query judged only the role it connects as, not every role it can SET ROLE to"
   for want in "m.rolname IN ('pg_execute_server_program', 'pg_write_server_files')" \
     "has_database_privilege(m.oid, current_database(), 'CREATE')" "has_schema_privilege(m.oid, n.oid, 'CREATE')" \
+    "has_schema_privilege('public', n.oid, 'CREATE')" "' FROM PUBLIC'" \
     "c.relowner = m.oid" "'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER'" "has_any_column_privilege(m.oid, c.oid, 'INSERT, UPDATE')" \
     "has_sequence_privilege(m.oid, c.oid, 'USAGE, UPDATE')"; do
     grep -qF "$want" "$log.writes" || die "bin/query does not check: $want"
   done
   : >"$log"
-  run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
   grep -qF "options='-c default_transaction_read_only=off -c default_transaction_read_only=on -c standard_conforming_strings=on'" "$log" ||
     die "a PGOPTIONS that turns writes on was not overridden"
   : >"$log"
-  run_log env PGOPTIONS="x' options='y\\" QUERY_WRITES=f PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env PGOPTIONS="x' options='y\\" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
   grep -qF "options='x\\' options=\\'y\\\\ -c default_transaction_read_only=on" "$log" ||
     die "a PGOPTIONS holding a quote or backslash broke out of the options value"
 }
@@ -522,6 +601,14 @@ test_hooks() {
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: commit with bin/commit" "${LAST_LOG}" || die "no commit block message for: $cmd"
   done
+  for cmd in "git merge feature" "git merge --squash feature" "git merge --ff-only feature" "git merge main feature" \
+    "git -C /repo merge feature" "cd /repo; git merge --no-edit feature" "git merge -m main feature" "git merge origin/feature" \
+    "git merge -" "git merge --no-edit -" "git merge feature -m 'Land it'" "git merge FETCH_HEAD" "git merge abc123" "git pull . feature" "git pull --ff-only . feature" \
+    "git -c alias.land=merge land feature"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: git merge takes only main.*bin/complete" "${LAST_LOG}" || die "no merge block message for: $cmd"
+  done
   git init -q "$WORK/aliased"
   git -C "$WORK/aliased" config alias.ci "commit --no-verify"
   git -C "$WORK/aliased" config alias.ct "!cargo test"
@@ -557,7 +644,10 @@ test_hooks() {
     "git config get core.hooksPath" "git config user.name 'A Person'" "git config -t bool core.bare" \
     "git config user.email \"\$EMAIL\"" "git config --get \"remote.\$r.url\"" "git config --help" \
     "git config --no-includes --get user.name" "git config rename-section user.x user.y" \
-    "git switch main" "git fetch origin" "git merge main" "git pull" "git log --oneline -3"; do
+    "git switch main" "git fetch origin" "git merge main" "git merge --no-edit main" "git merge main --no-edit" \
+    "git merge -F - main" "git merge -m 'Take feature in' main" "git merge -X ours main" "git merge --strategy-option=ours main" "git merge origin/main" \
+    "git merge @{upstream}" "git merge '@{u}'" "git merge" "git merge --abort" "git merge --quit" "git merge --continue" \
+    "git merge-base main feature" "git pull" "git pull origin main" "git pull --ff-only" "git log --oneline -3"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done

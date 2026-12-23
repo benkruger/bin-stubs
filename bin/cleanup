@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+ROOT="$(dirname "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)")"
 cd "$ROOT"
 
-if [ "$#" -ne 0 ]; then
-  echo "usage: bin/cleanup" >&2
+if [ "$#" -ne 1 ]; then
+  echo "usage: bin/cleanup <branch>" >&2
   exit 2
 fi
+branch="$1"
+
+kept() {
+  echo "bin/cleanup: kept $branch: $*" >&2
+  exit 1
+}
 
 worktree_of() {
   local want="branch refs/heads/$1" path="" line
@@ -22,46 +28,37 @@ worktree_of() {
   return 1
 }
 
-git worktree prune
-main_tree="$(git rev-parse 'main^{tree}')"
-current="$(git branch --show-current)"
-
-while IFS= read -r branch; do
-  [ "$branch" = main ] && continue
-  if [ "$branch" = "$current" ]; then
-    echo "bin/cleanup: kept $branch: checked out at the repo root"
-    continue
-  fi
-  worktree=""
-  if worktree="$(worktree_of "$branch")"; then
-    case "$worktree" in
-      "$ROOT/.worktrees/"*) ;;
-      *)
-        echo "bin/cleanup: kept $branch: checked out at $worktree"
-        continue
-        ;;
-    esac
-  fi
-  merged="$(git merge-tree --write-tree main "$branch" 2>/dev/null | head -n 1 || true)"
-  if [ "$merged" != "$main_tree" ]; then
-    echo "bin/cleanup: kept $branch: its work is not in main"
-    continue
-  fi
+[ "$branch" != main ] || kept "every branch lands on it"
+if [ -z "$branch" ] || [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" != "refs/heads/$branch" ]; then
+  echo "bin/cleanup: no branch $branch" >&2
+  exit 1
+fi
+[ "$branch" != "$(git branch --show-current)" ] || kept "checked out at the repo root"
+worktree=""
+if worktree="$(worktree_of "$branch")"; then
+  case "$worktree" in
+    "$ROOT/.worktrees/"*) ;;
+    *) kept "checked out at $worktree" ;;
+  esac
+fi
+merged="$(git merge-tree --write-tree main "$branch" 2>/dev/null | head -n 1 || true)"
+[ "$merged" = "$(git rev-parse 'main^{tree}')" ] || kept "its work is not in main"
+if [ -n "$worktree" ]; then
   created="$(git reflog show --format=%gs "refs/heads/$branch" 2>/dev/null || true)"
-  if [ -n "$worktree" ] && [[ "$created" == "branch: Created from "* && "$created" != *$'\n'* ]]; then
-    echo "bin/cleanup: kept $branch: started but nothing committed"
-    continue
+  if [[ "$created" == "branch: Created from "* && "$created" != *$'\n'* ]]; then
+    kept "started but nothing committed"
   fi
-  if [ -n "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain --untracked-files=normal)" ]; then
-    echo "bin/cleanup: kept $branch: uncommitted changes in $worktree"
-    continue
+  if [ -d "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain --untracked-files=normal)" ]; then
+    kept "uncommitted changes in $worktree"
   fi
-  if [ -n "$worktree" ]; then
-    git worktree remove "$worktree"
-  fi
-  git branch -q -D "$branch"
-  echo "bin/cleanup: removed $branch"
-done < <(git for-each-ref --format='%(refname:short)' refs/heads/)
-# shellcheck source=lib/tmp.sh
-. "$ROOT/bin/lib/tmp.sh"
-tmp_drop
+  git worktree remove "$worktree"
+fi
+git branch -q -D "$branch"
+echo "bin/cleanup: removed $branch"
+name="${worktree##*/}"
+name="${name:-$branch}"
+if [ ! -e ".worktrees/$name" ]; then
+  # shellcheck source=lib/tmp.sh
+  . "$ROOT/bin/lib/tmp.sh"
+  tmp_drop "$name"
+fi

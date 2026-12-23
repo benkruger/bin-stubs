@@ -111,6 +111,7 @@ commit() {
     shift
   done
   [ "$#" -eq 0 ] || shift
+  [ -z "${msg:-}" ] || [ -e "$msg" ] || printf '  Add notes  \n\n' >"$msg"
   : >"$CLAUDE_LOG"
   rm -f "$CLAUDE_LOG.prompt" "$CLAUDE_LOG.recheck"
   run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
@@ -153,7 +154,7 @@ test_commit() {
   commit -- a/b "$msg"
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
-  assert_eq "$(commit_json .detail)" "unsafe branch: a/b" "the unsafe branch refusal's detail"
+  assert_eq "$(commit_json .detail)" "unsafe branch: a/b; it cannot hold a slash" "the unsafe branch refusal's detail"
   printf 'x\n' >"$WORK/invented-msg"
   commit -- main "$WORK/invented-msg"
   assert_rc 1 "an invented message file"
@@ -186,6 +187,7 @@ test_commit() {
   assert_eq "$(commit_json .step)" "ci" "a red bin/ci"
   commit_json .detail | grep -q "the red check said no" || die "the red bin/ci output is missing from the detail"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "a red bin/ci committed"
+  [ -s "$msg" ] || die "a refused commit lost its message"
 
   commit_case
   printf '\nMore.\n' >>"$repo/notes.md"
@@ -195,6 +197,7 @@ test_commit() {
   assert_eq "$sha" "$(git -C "$repo" rev-parse HEAD)" "the printed sha"
   assert_eq "$(git -C "$origin" rev-parse main)" "$sha" "the push to origin"
   assert_eq "$(git -C "$repo" log -1 --format=%B)" "Add notes" "the trimmed message"
+  [ ! -e "$msg" ] || die "a commit left its message file in /tmp"
   [ ! -s "$CLAUDE_LOG" ] || die "claude ran with no rule edited"
 
   commit_case
@@ -244,6 +247,9 @@ test_commit_review() {
   tail -n 1 "$rule" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' || die "a clean review did not stamp the rule"
   assert_eq "$(sessions)" "audit " "a clean review's sessions"
   grep -q -- "--json-schema" "$CLAUDE_LOG" || die "the auditor ran without a findings schema"
+  assert_eq "$(grep -A 1 "^3\. " "$CLAUDE_LOG.prompt")" \
+    "$(printf '3. A fix only cuts or shortens. Report nothing that only added words would\n   fix.')" \
+    "what a review may ask for, as the fixer throws longer text away"
   if grep -q "## Changes since the last review" "$CLAUDE_LOG.prompt"; then
     die "a new rule was judged on changed lines only"
   fi
@@ -348,6 +354,64 @@ test_commit_review() {
     die "a rule whose name has a space was not reviewed and stamped"
 }
 
+conflicted_case() {
+  commit_case
+  git -C "$repo" switch -q -c side
+  printf 'Side.\n' >>"$repo/notes.md"
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -a -m side
+  git -C "$repo" switch -q main
+  printf 'Main.\n' >>"$repo/notes.md"
+  printf '# Probe\n\nA probe rule.\n' >"$rule"
+  "$repo/bin/stamp-rules" "$rule"
+  printf '# Plain\n\nA rule with no stamp.\n' >"$repo/.claude/rules/plain.md"
+  git -C "$repo" add -A
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "main moved on"
+  git -C "$repo" switch -q side
+  run_log git -C "$repo" merge main
+  assert_rc 1 "a merge of main that conflicts"
+  printf '# Notes\nSide.\nMain.\n' >"$repo/notes.md"
+}
+
+test_commit_unchanged() {
+  say "commit never reviews a rule the change did not edit"
+  local repo origin rule msg finding rules
+  commit_setup
+
+  conflicted_case
+  commit -- --no-push side "$msg"
+  assert_rc 0 "a conflicted merge of main"
+  assert_eq "$(sessions)" "" "the review of rules that arrived from main"
+  assert_eq "$(git -C "$repo" rev-parse HEAD^2)" "$(git -C "$repo" rev-parse main)" "the merge's second parent"
+
+  conflicted_case
+  printf '# Probe\n\nA probe rule, edited.\n' >"$rule"
+  commit -- --no-push side "$msg"
+  assert_rc 0 "a conflicted merge of main with a rule edited"
+  assert_eq "$(sessions)" "audit " "the review of a rule edited while resolving a merge"
+  assert_eq "$(grep -A 2 "^Rule files under audit:" "$CLAUDE_LOG.prompt")" \
+    "$(printf 'Rule files under audit:\n- .claude/rules/probe.md\n')" "the rules that review was given"
+
+  commit_case
+  rules="$repo/.claude/rules"
+  printf '# Plain\n\nA rule with no stamp.\n' >"$rules/plain.md"
+  git -C "$repo" add -A
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
+  chmod +x "$rules/plain.md"
+  mv "$rules/guard-tests.md" "$rules/planted-tests.md"
+  commit -- main "$msg"
+  assert_rc 0 "a rule whose mode changed and a rule renamed"
+  assert_eq "$(sessions)" "" "the review of rules whose text did not change"
+  mkdir -p "$repo/app/.claude/rules"
+  mv "$rules/plain.md" "$repo/app/.claude/rules/plain.md"
+  commit -- main "$msg"
+  assert_rc 0 "a rule moved to another folder"
+  assert_eq "$(sessions)" "" "the review of a rule moved to another folder"
+  cp "$rules/planted-tests.md" "$rules/again.md"
+  commit -- main "$msg"
+  assert_rc 0 "a second copy of a rule"
+  assert_eq "$(sessions)" "audit " "the review of a second copy of a rule"
+}
+
 test_commit_fix() {
   say "commit keeps only the fixer's edits to the flagged rules"
   local repo origin rule msg finding
@@ -376,6 +440,21 @@ test_commit_fix() {
   commit FAKE_AUDIT="$finding" FAKE_FIX=newfile -- main "$msg"
   assert_rc 0 "a fix that adds a rule file"
   [ ! -e "$repo/.claude/rules/split.md" ] || die "the fixer created a rule file nobody flagged"
+
+  commit_case
+  printf '# Settled\n\nA BAD rule.\n' >"$repo/.claude/rules/settled.md"
+  git -C "$repo" add -A
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
+  printf '# Probe\n\nA BAD rule.\n' >"$rule"
+  commit FAKE_AUDIT="$(jq -c '. + [.[0] | .file = ".claude/rules/settled.md"]' <<<"$finding")" FAKE_FIX=good -- main "$msg"
+  assert_rc 0 "a finding on a rule the change never touched"
+  grep -qx "A GOOD rule" "$rule" || die "the fixer left the edited rule alone"
+  assert_eq "$(cat "$repo/.claude/rules/settled.md")" "$(printf '# Settled\n\nA BAD rule.')" "a rule the change never touched"
+  assert_eq "$(git -C "$repo" show --name-only --format= HEAD)" ".claude/rules/probe.md" "the files the commit holds"
+  assert_eq "$(grep -cF '"enum":[".claude/rules/probe.md"]' "$CLAUDE_LOG")" "2" \
+    "the reviews that may name only the edited rule"
+  grep -qF "Only a file under audit can change" "$CLAUDE_LOG.prompt" ||
+    die "the review was not told to report an overlap against the edited rule"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"

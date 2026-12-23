@@ -15,7 +15,8 @@ fi
 branch="$1"
 msgfile="$2"
 case "$branch" in
-  "" | . | .. | main | */* | -*) refuse "unsafe branch name: '$branch'" ;;
+  */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
+  "" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
 esac
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
@@ -45,7 +46,7 @@ if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
   push=()
 fi
 git merge-base --is-ancestor main "$branch" ||
-  refuse "main has moved on since $branch started; merge main into $branch, commit it with bin/commit, then run bin/merge again"
+  refuse "main has moved on since $branch started; in its worktree run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land $branch again"
 if git diff --quiet main "$branch"; then
   refuse "$branch has nothing to merge into main"
 fi

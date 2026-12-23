@@ -72,7 +72,7 @@ copy_list_rows() {
 
 test_copy_list() {
   say "bin/copy-list prints every file a repo gets, with its hash, and fails a file nothing places"
-  local repo tab want sum own lang guarded
+  local repo tab want sum own lang guarded settled
   tab="$(printf '\t')"
   repo="$(new_repo)"
   keep "$repo"
@@ -147,6 +147,15 @@ test_copy_list() {
   expect_ok "$BIN_STUBS/bin/copy-list"
   own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey)$|README\.md$|\.claude/rules/bin-stubs-|\.claude/skills/prime/)' || true)"
   assert_eq "$own" "" "bin-stubs's own files in the list"
+  settled="$(cut -f 3,4 "${LAST_LOG}" | grep 'not-a-bug' || true)"
+  assert_eq "$settled" "every${tab}.claude/skills/full-audit/not-a-bug.md" \
+    "the lists of settled findings a repo gets, its own .claude/not-a-bug.md left alone"
+  for settled in 'not-a-bug.md` in this skill' '.claude/not-a-bug.md'; do
+    grep -qF "$settled" "$BIN_STUBS/.claude/skills/full-audit/SKILL.md" || die "the full-audit skill does not name $settled"
+  done
+  if grep -l "not-a-bug" "$BIN_STUBS"/.claude/skills/full-audit/*-brief.md; then
+    die "a brief tells its auditor about the settled findings"
+  fi
   for lang in "$BIN_STUBS"/bin/_*/; do
     lang="${lang%/}"
     lang="${lang##*/_}"

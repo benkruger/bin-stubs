@@ -16,9 +16,10 @@ if ! perl -e '
       exit 1 if $sql =~ /\G(?:[ \t\n\r\f\x0b]|--[^\n\r]*+)*\x27/;
       $code .= " \x01 ";
     } elsif ($sql =~ /\G\x27(?:[^\x27]|\x27\x27)*+(?:\x27|\z)/gc
-      || $sql =~ /\G"(?:[^"]|"")*+(?:"|\z)/gc
-      || $sql =~ /\G--[^\n\r]*/gc) {
+      || $sql =~ /\G"(?:[^"]|"")*+(?:"|\z)/gc) {
       $code .= " \x01 ";
+    } elsif ($sql =~ /\G--[^\n\r]*/gc) {
+      $code .= " ";
     } elsif ($sql =~ /\G([A-Za-z_\x80-\xff][A-Za-z0-9_\$\x80-\xff]*|[0-9]+(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\$\x80-\xff]*)?)/gc) {
       $code .= $1;
     } elsif ($sql =~ /\G\/\*/gc) {
@@ -32,7 +33,7 @@ if ! perl -e '
           $sql =~ /\G./gcs;
         }
       }
-      $code .= " \x01 ";
+      $code .= " ";
     } elsif ($sql =~ /\G(\$(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$)/gc) {
       my $tag = $1;
       my $end = index($sql, $tag, pos($sql));
@@ -54,21 +55,34 @@ options="${PGOPTIONS:+$PGOPTIONS }-c default_transaction_read_only=on -c standar
 options="${options//\\/\\\\}"
 options="${options//\'/\\\'}"
 conninfo="client_encoding=UTF8 options='$options'"
-writes="SELECT EXISTS (SELECT FROM pg_roles m WHERE pg_has_role(m.oid, 'MEMBER') AND (
-  m.rolsuper OR m.rolcreaterole OR m.rolcreatedb OR m.rolbypassrls OR m.rolreplication
-  OR m.rolname IN ('pg_execute_server_program', 'pg_write_server_files')
-  OR has_database_privilege(m.oid, current_database(), 'CREATE')
-  OR EXISTS (SELECT FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg\\_temp\\_%'
-    AND n.nspname NOT LIKE 'pg\\_toast\\_temp\\_%' AND has_schema_privilege(m.oid, n.oid, 'CREATE'))
-  OR EXISTS (SELECT FROM pg_class c WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
-    AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
-    AND (c.relowner = m.oid OR has_table_privilege(m.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER')
-      OR has_any_column_privilege(m.oid, c.oid, 'INSERT, UPDATE')))
-  OR EXISTS (SELECT FROM pg_class c WHERE c.relkind = 'S'
-    AND (c.relowner = m.oid OR has_sequence_privilege(m.oid, c.oid, 'USAGE, UPDATE')))))"
+writes="WITH schemas AS (SELECT n.oid, quote_ident(n.nspname) AS name, has_schema_privilege('public', n.oid, 'CREATE') AS open
+  FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg\\_temp\\_%' AND n.nspname NOT LIKE 'pg\\_toast\\_temp\\_%')
+SELECT coalesce(string_agg(found.why, chr(10)), 'none') FROM (
+  SELECT 'every role can create objects in schema ' || n.name
+    || '; have its owner run REVOKE CREATE ON SCHEMA ' || n.name || ' FROM PUBLIC' AS why FROM schemas n WHERE n.open
+  UNION ALL (SELECT quote_ident(m.rolname) || ' ' || w.why FROM pg_roles m CROSS JOIN LATERAL (
+    SELECT 1 AS rank, 'is a superuser, or can create roles or databases, bypass row security or replicate' AS why
+      WHERE m.rolsuper OR m.rolcreaterole OR m.rolcreatedb OR m.rolbypassrls OR m.rolreplication
+    UNION ALL SELECT 2, 'can write files or run programs on the server'
+      WHERE m.rolname IN ('pg_execute_server_program', 'pg_write_server_files')
+    UNION ALL SELECT 3, 'can create schemas in database ' || quote_ident(current_database())
+      WHERE has_database_privilege(m.oid, current_database(), 'CREATE')
+    UNION ALL SELECT 4, 'can create objects in schema ' || n.name FROM schemas n
+      WHERE NOT n.open AND has_schema_privilege(m.oid, n.oid, 'CREATE')
+    UNION ALL SELECT 5, 'can change ' || c.oid::regclass FROM pg_class c WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      AND c.relnamespace NOT IN ('pg_catalog'::regnamespace, 'information_schema'::regnamespace)
+      AND (c.relowner = m.oid OR has_table_privilege(m.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER')
+        OR has_any_column_privilege(m.oid, c.oid, 'INSERT, UPDATE'))
+    UNION ALL SELECT 6, 'can change sequence ' || c.oid::regclass FROM pg_class c WHERE c.relkind = 'S'
+      AND (c.relowner = m.oid OR has_sequence_privilege(m.oid, c.oid, 'USAGE, UPDATE'))
+  ) w WHERE pg_has_role(m.oid, 'MEMBER') ORDER BY w.rank LIMIT 1)
+) found"
 can_write="$(psql --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --dbname="$conninfo" --command "$writes")"
-if [ "$can_write" != f ]; then
-  echo "bin/query: the role it connects as can change data or schema; set PGUSER to a role that can only read" >&2
+if [ "$can_write" != none ]; then
+  printf 'bin/query: the role it connects as can change data or schema:\n%s\n' "$can_write" >&2
+  if grep -qv '^every role ' <<<"$can_write"; then
+    echo "bin/query: set PGUSER to a role that can only read" >&2
+  fi
   exit 1
 fi
 exec psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname="$conninfo" --command "$1"

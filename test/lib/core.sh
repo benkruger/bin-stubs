@@ -63,6 +63,13 @@ test_scan() {
   grep -q "add the needle" "${LAST_LOG}" || die "scan log missed the commit"
   expect_ok "$repo/bin/scan" grep needle
   grep -q "needle here" "${LAST_LOG}" || die "scan grep missed the match"
+  mkdir -p "$repo/.claude/rules"
+  printf 'needle here\n' >"$repo/.claude/rules/sew.md"
+  printf 'needle here\n' >"$repo/.git/needle.md"
+  expect_ok "$repo/bin/scan" grep -l --sort path needle
+  assert_eq "$(tr '\n' ' ' <"${LAST_LOG}")" ".claude/rules/sew.md notes.txt " "the files scan grep searched, hidden folders among them"
+  expect_ok "$repo/bin/scan" grep -l --glob '*.md' needle
+  assert_eq "$(cat "${LAST_LOG}")" ".claude/rules/sew.md" "the files scan grep searched for a glob"
   expect_ok "$repo/bin/scan" files
   grep -qx "notes.txt" "${LAST_LOG}" || die "scan files missed the file"
   expect_fail "$repo/bin/scan" sideways
@@ -859,8 +866,10 @@ EOF
     die "a script the parser cannot read passed the comment scan"
   grep -qF "comment-plants/hashless.sh: could not be read as bash" "${LAST_LOG}" && die "a script with no # was parsed for comments"
   grep -q "long.md: 47 lines (cap 20)" "${LAST_LOG}" || die "rule cap not enforced"
-  grep -q "unstamped.md: no audit stamp" "${LAST_LOG}" || die "missing stamp not caught"
-  grep -q "probe.md: audit stamp does not match its body" "${LAST_LOG}" || die "stale stamp not caught"
+  grep -q "unstamped.md: no audit stamp; bin/commit reviews and stamps a rule once its text changes" "${LAST_LOG}" ||
+    die "missing stamp not caught"
+  grep -q "probe.md: audit stamp does not match its body; bin/commit reviews and stamps a rule once its text changes" "${LAST_LOG}" ||
+    die "stale stamp not caught"
   check_bad_rules
   check_bad_claude
   check_bad_settings

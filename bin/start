@@ -14,7 +14,8 @@ if [ "$#" -ne 1 ]; then
 fi
 branch="$1"
 case "$branch" in
-  "" | . | .. | main | */* | -*) refuse "unsafe branch name: '$branch'" ;;
+  */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
+  "" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
 esac
 git check-ref-format --branch "$branch" >/dev/null 2>&1 || refuse "unsafe branch name: '$branch'"
 
@@ -88,5 +89,22 @@ while IFS= read -r -d '' build; do
   fetched=$((fetched + found))
 done < <(find . \( -path ./.worktrees -o -name node_modules -o -name .venv \) -prune -o -type d -name .build -print0 -prune)
 
+made="$(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' tests/guards 2>/dev/null || true)"
+lacks=""
+folder=""
+while IFS= read -r -d '' path; do
+  [ -z "$folder" ] || [[ "$path" != "$folder"* ]] || continue
+  name="${path%/}"
+  for dir in $made .worktrees __pycache__ log tmp .DS_Store; do
+    [[ "/$name/" != *"/$dir/"* ]] || continue 2
+  done
+  [ ! -e "$worktree/$name" ] || continue
+  [[ "$path" != */ ]] || folder="$path"
+  [ ! -e "$name/CACHEDIR.TAG" ] || continue
+  lacks+="${lacks:+, }$path"
+done < <(git ls-files -z --others --ignored --exclude-standard --directory)
+
 echo "bin/start: $branch at $worktree from main ${base:0:12}, with $linked .venv link(s), $cloned node_modules clone(s) and $fetched Swift package clone(s)"
+[ -z "$lacks" ] ||
+  echo "bin/start: git ignores these files of main's, so this worktree lacks them, and a step that reads one fails here until it is copied: $lacks"
 echo "bin/start: next, run 'cd $worktree' on its own and make every edit and run every script there"

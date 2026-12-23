@@ -79,6 +79,7 @@ if ! blocked="$(perl -e '
   my %GIT_CONFIG_WRITES = map { $_ => 1 } qw(add append replace-all unset unset-all rename-section remove-section);
   my %GIT_COMMIT_MAKERS = map { $_ => 1 } qw(commit-tree update-ref cherry-pick revert am rebase history replay
     filter-branch filter-repo fast-import replace reset);
+  my %MERGE_VALUE = map { $_ => 1 } qw(-m -F -s -X --file --strategy --strategy-option --into-name --cleanup);
   my %FIND_EXECS = map { $_ => 1 } qw(-exec -execdir -ok -okdir);
   my %FIND_VALUE = map { $_ => 1 } qw(-name -iname -path -ipath -wholename -iwholename -regex -iregex -lname
     -ilname -type -xtype -newer -anewer -cnewer -user -group -uid -gid -perm -size -mtime -mmin -atime -amin
@@ -593,6 +594,22 @@ if ! blocked="$(perl -e '
     return;
   }
 
+  sub check_merge {
+    my @rest = @_;
+    return if @rest == 1 && $rest[0]{t} =~ /\A--(?:abort|quit|continue)\z/;
+    block("merge") if grep { $rest[$_]{t} eq "-" && !($_ && $MERGE_VALUE{$rest[$_ - 1]{t}}) } 0 .. $#rest;
+    my $k = 0;
+    while ($k < @rest) {
+      block("expansion") unless $rest[$k]{lit};
+      if ($rest[$k]{t} =~ /\A-/) {
+        $k = read_options(\@rest, $k, \%MERGE_VALUE, {}, sub { });
+        next;
+      }
+      block("merge") unless $rest[$k]{t} =~ /\A(?:main|[^\/]+\/main|\@\{(?:u|upstream)\})\z/;
+      $k++;
+    }
+  }
+
   sub git_rest {
     my ($args, $j, $sub) = @_;
     my @rest = @$args[$j + 1 .. $#$args];
@@ -612,6 +629,8 @@ if ! blocked="$(perl -e '
     block("discard") if $sub eq "read-tree" && grep { /\A-[a-zA-Z]*u|\A--reset\z/ } @texts;
     block("discard") if $sub eq "worktree" && @texts && $texts[0] eq "remove" && grep { /\A-[a-zA-Z]*f|\A--force\z/ } @texts;
     block("commit") if ($sub eq "push" || $sub eq "fetch") && (grep { !/\A-/ } @texts)[0] && (grep { !/\A-/ } @texts)[0] eq ".";
+    block("merge") if $sub eq "pull" && grep { $_ eq "." } @texts;
+    check_merge(@rest) if $sub eq "merge";
     if ($sub eq "config") {
       my %subs = map { $_ => 1 } qw(get list set unset rename-section remove-section edit);
       my ($action, @pos, @lits, %seen);
@@ -1417,6 +1436,9 @@ case "$blocked" in
     ;;
   commit)
     echo "Blocked: commit with bin/commit <branch> <msgfile>, which runs bin/ci first, not git commit directly." >&2
+    ;;
+  merge)
+    echo "Blocked: git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch> <msgfile>, which runs bin/ci first." >&2
     ;;
   discard)
     echo "Blocked: git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." >&2
