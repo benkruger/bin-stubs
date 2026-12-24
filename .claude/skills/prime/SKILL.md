@@ -178,14 +178,15 @@ Changes the repo: one branch holds bin-stubs's files and the merges.
    root: `git -C <R> switch -c prime`.
 2. Do to each taken path what the user agreed.
 3. Move the repo's own rules out, to `<W>/rules`.
-4. Copy bin-stubs's files in and write the list: step 2's command with
+4. When the survey showed a `core.hooksPath` other than `.githooks`, name
+   each hook it ran and what replaces it; with the user's go, run
+   `git -C <R> config --unset core.hooksPath`. `bin/commit` then points it
+   at `.githooks`.
+5. Copy bin-stubs's files in and write the list: step 2's command with
    `<R>` in place of `<W>/clone`.
-5. Carry the merged files over from the clone that passed. Once the
+6. Carry the merged files over from the clone that passed. Once the
    settings arrive, their hooks are in force in this session: from here
    on, run only the repo's `bin/` scripts.
-6. When the survey showed a `core.hooksPath`, name each hook it ran and
-   what replaces it; with the user's go, run `git -C <R> config --unset
-   core.hooksPath`. `bin/commit` then points it at `.githooks`.
 7. In the repo run `bin/dependencies`, then `bin/ci`. Every line reads
    PASS.
 8. Commit. The message goes in a file made by `mktemp

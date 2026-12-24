@@ -16,6 +16,23 @@ prime_copy_tree() {
   (cd "$1" && find . -path ./.git -prune -o -type f -print | LC_ALL=C sort)
 }
 
+prime_unset_order() {
+  awk '
+    /^### / { on = /^### 5\. / }
+    on && /config --unset/ { unset = NR }
+    on && /Copy bin-stubs.s files in/ { copy = NR }
+    END { print (unset && copy && unset < copy ? "before" : "after") }
+  ' "$1"
+}
+
+test_prime_hooks_path() {
+  say "the prime skill drops a repo's own hooks path before the hook that refuses to is copied in"
+  hook_blocks "this git setting or variable" "git -C /repo config --unset core.hooksPath"
+  assert_eq "$(prime_unset_order "$BIN_STUBS/.claude/skills/prime/SKILL.md")" "before" "where the skill drops the hooks path"
+  printf '%s\n' "### 5. Land" "1. Copy bin-stubs's files in" "2. git config --unset core.hooksPath" >"$WORK/late-skill.md"
+  assert_eq "$(prime_unset_order "$WORK/late-skill.md")" "after" "where a skill that drops it too late does so"
+}
+
 test_prime_copy() {
   say "the copy command in the prime skill gives a repo the files the list names, as shipped"
   local skill="$BIN_STUBS/.claude/skills/prime/SKILL.md" repo twin short command

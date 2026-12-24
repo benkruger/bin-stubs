@@ -30,6 +30,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/commit.sh"
 # shellcheck source=workflow.sh
 . "$HERE/lib/workflow.sh"
+# shellcheck source=hook_forms.sh
+. "$HERE/lib/hook_forms.sh"
 # shellcheck source=xcode.sh
 . "$HERE/lib/xcode.sh"
 # shellcheck source=plants.sh

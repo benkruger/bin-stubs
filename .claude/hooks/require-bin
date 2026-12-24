@@ -17,27 +17,14 @@ if ! blocked="$(perl -e '
   use JSON::PP;
   use IPC::Open2;
 
-  my %TOOLS = map { $_ => 1 } qw(bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop
-    brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2);
-  my %RUNNERS = map { $_ => 1 } qw(npx pnpm yarn npm bundle uv uvx xcrun corepack);
-  my %RUNNER_DENY = (
-    npm => { map { $_ => 1 } qw(test t tst it cit install-test install-ci-test sit clean-install-test run run-script
-      rum urn start restart stop install i in ins add update up upgrade uninstall remove rm un unlink rebuild rb
-      dedupe ddp prune link ln ci clean-install ic install-clean publish) },
-    uv => { map { $_ => 1 } qw(sync add remove lock) },
-    bundle => { map { $_ => 1 } qw(install update add lock remove clean cache package binstubs) },
-  );
-  my %RUNNER_ALLOW = (
-    pnpm => { map { $_ => 1 } qw(ls list ll la outdated why view info audit config exec dlx root bin help licenses) },
-    yarn => { map { $_ => 1 } qw(why info list outdated config exec dlx bin help node licenses audit) },
-  );
-  my %RUNNER_VALUE = map { $_ => 1 } qw(-p --package --with --from --python --project --directory --sdk -sdk
-    --toolchain --prefix -C --cache --userconfig --globalconfig --tag -w --workspace --dir -F --filter --store-dir
-    --cwd --cache-dir --config-file --registry);
+  our %TOOLS = map { $_ => 1 } qw(bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop
+    brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2 svelte-check
+    bundler-audit bundle-audit rustfmt cargo-fmt cargo-clippy cargo-llvm-cov coverage);
+  our (%RUNNERS, %RUNNER_DENY, %RUNNER_ALLOW);
   my %SHELLS = map { $_ => 1 } qw(sh bash zsh dash ksh mksh);
   my %FOREIGN_SHELLS = map { $_ => 1 } qw(csh tcsh fish);
   my %WRAPPERS = map { $_ => 1 } qw(env time command exec nohup nice builtin timeout stdbuf xargs arch
-    caffeinate sudo script);
+    caffeinate sudo script setsid);
   my %WRAPPER_VALUE = (
     arch => { map { $_ => 1 } qw(-arch -d -e) },
     caffeinate => { map { $_ => 1 } qw(-t -w) },
@@ -78,7 +65,7 @@ if ! blocked="$(perl -e '
   my %GIT_CONFIG_READS = map { $_ => 1 } qw(get get-all get-regexp get-urlmatch get-color get-colorbool list help);
   my %GIT_CONFIG_WRITES = map { $_ => 1 } qw(add append replace-all unset unset-all rename-section remove-section);
   my %GIT_COMMIT_MAKERS = map { $_ => 1 } qw(commit-tree update-ref cherry-pick revert am rebase history replay
-    filter-branch filter-repo fast-import replace reset);
+    filter-branch filter-repo fast-import replace);
   my %MERGE_VALUE = map { $_ => 1 } qw(-m -F -s -X --file --strategy --strategy-option --into-name --cleanup);
   my %FIND_EXECS = map { $_ => 1 } qw(-exec -execdir -ok -okdir);
   my %FIND_VALUE = map { $_ => 1 } qw(-name -iname -path -ipath -wholename -iwholename -regex -iregex -lname
@@ -99,14 +86,18 @@ if ! blocked="$(perl -e '
   sub protected {
     my ($name) = @_;
     return "check-skip" if $name eq "CI" || $name eq "FLOW_CHECKED_APP";
-    return "shell-code" if $name =~ /\A(?:PS4|BASH_ENV|ENV|BASH_ALIASES|BASH_CMDS)\z/ || $name =~ /\ABASH_FUNC_/;
+    return "shell-code" if $name =~ /\A(?:PS4|BASH_ENV|BASH_ALIASES|BASH_CMDS)\z/ || $name =~ /\ABASH_FUNC_/;
     return "git-config" if $name =~ /\AGIT_CONFIG(?:|_GLOBAL|_SYSTEM|_COUNT|_PARAMETERS|_KEY_\d+|_VALUE_\d+)\z/
       || $name =~ /\AGIT_(?:EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|PAGER|SSH|SSH_COMMAND|PROXY_COMMAND|ASKPASS|EXEC_PATH)\z/;
     return;
   }
 
+  my ($env_set, $interactive) = (0, 0);
+
   sub guard_name {
-    my ($name) = @_;
+    my ($name, $value) = @_;
+    $env_set = 1 if ($name // "") eq "ENV";
+    return if ($name // "") eq "GIT_PAGER" && defined $value && $value =~ /\A(?:cat)?\z/;
     my $reason = protected($name // "");
     block($reason) if $reason;
   }
@@ -180,6 +171,12 @@ if ! blocked="$(perl -e '
     return $s;
   }
 
+  sub in_quotes {
+    my ($text) = @_;
+    $text =~ s/\A(?:[^\\\x27"]|\\.|\x27[^\x27]*\x27|"(?:[^\\"]|\\.)*")*+//s;
+    return $text ne "";
+  }
+
   sub word_info {
     my ($word) = @_;
     my @segs;
@@ -229,7 +226,7 @@ if ! blocked="$(perl -e '
     my $t = join "", map { $_->[0] } @segs;
     my $unq = $glob || grep { $_->[1] eq "u" } @segs;
     my $lit = !$unq && !grep { $_->[1] ne "l" } @segs;
-    block("subscript") if $lit && $t =~ /\[[^\]]*(?:\$[({]|`)/;
+    my $subscript = $lit && $t =~ /\[[^\]]*(?:\$[({]|`)/;
     my $name;
     if ($lit) {
       ($name = $t) =~ s{\A.*/}{}s;
@@ -241,12 +238,80 @@ if ! blocked="$(perl -e '
       my $tail = join "", map { $_->[0] } @segs[$last + 1 .. $#segs];
       $name = $1 if $tail =~ m{/([^/]*)\z}s;
     }
-    return { t => $t, lit => $lit, unq => $unq, name => $name };
+    my $prefix = "";
+    for my $seg (@segs) {
+      last if $seg->[1] ne "l";
+      $prefix .= $seg->[0];
+    }
+    my $text = "";
+    for my $seg (@segs) {
+      my $unknown = $seg->[1] ne "l" && $seg->[0] eq "\$";
+      $text .= !$unknown ? $seg->[0] : in_quotes($text) ? "\$x" : "\"\$x\"";
+    }
+    my $tilde = $t =~ /\A~/ && $shape =~ /\Ax/;
+    my $path = !(grep { $_->[1] eq "u" } @segs)
+      && ($tilde || $prefix =~ /\A[^-]/ && $shape =~ /\A[^*?\[{]/ || !$glob && (grep { $_->[1] eq "l" && $_->[0] =~ m{/} } @segs));
+    return { t => $t, lit => $lit, unq => $unq, name => $name, prefix => $prefix, subscript => $subscript, path => $path,
+      text => $text };
+  }
+
+  my %KEEPS_WORDS = map { $_ => 1 } qw(set eval source . test [);
+  my %NAMES_WORDS = map { $_ => 1 } qw(read getopts mapfile readarray wait unset printf);
+  my ($subscript_kept, $subscript_run) = (0, 0);
+  my (%functions, @subscript_calls);
+
+  sub names_in {
+    my ($node) = @_;
+    return grep { names_in($_) } @$node if ref $node eq "ARRAY";
+    return 0 unless ref $node eq "HASH";
+    return 1 if ($node->{Type} // "") =~ /\A(?:ParamExp|CmdSubst)\z/;
+    return 1 if defined $node->{Value} && !ref $node->{Value} && $node->{Value} =~ /[A-Za-z_]/;
+    return grep { names_in($node->{$_}) } keys %$node;
+  }
+
+  sub note_subscripts {
+    my ($args, $stdin) = @_;
+    my $k = 0;
+    $k++ while $k < $#$args && ($args->[$k]{t} =~ /\A(?:command|builtin|time|exec|-.*)\z/s);
+    my $word = $args->[$k]{lit} ? $args->[$k]{t} : "";
+    my @rest = @$args[$k + 1 .. $#$args];
+    if (grep { $_->{lit} && $SHELLS{ $_->{name} } } @$args) {
+      for my $n (1 .. $#$args) {
+        $subscript_kept = 1 if $args->[$n]{subscript} && $args->[$n - 1]{t} !~ /\A-[a-zA-Z]*c\z/;
+      }
+    }
+    my $own = grep { $_->{subscript} } @rest;
+    my $names = $NAMES_WORDS{$word} && ($word ne "printf" || (@rest && $rest[0]{t} =~ /\A-v/));
+    $subscript_run = 1 if $names && $own;
+    $subscript_run = 1 if $word eq "unset" && grep { !$_->{lit} } @rest;
+    $subscript_run = 1 if $word =~ /\A(?:test|\[)\z/ && grep { $_->{t} eq "-v" } @rest;
+    return unless $own || ($stdin && $stdin->{subscript});
+    $subscript_kept = 1 if $names || $KEEPS_WORDS{$word};
+    push @subscript_calls, $word;
   }
 
   sub unknown {
+    my ($w, $mark) = @_;
+    my $text = $w->{text} // $w->{t};
+    $text = "\"\$x\"" unless defined $mark && $text =~ s/\Q$mark\E/"\$x"/g;
+    return { %$w, lit => 0, unq => 1, name => undef, whole => !$w->{unq}, text => $text };
+  }
+
+  sub one_word {
     my ($w) = @_;
-    return { %$w, lit => 0, unq => 1, name => undef };
+    return !$w->{unq} || $w->{whole};
+  }
+
+  sub asks_version {
+    my ($word, @rest) = @_;
+    return @rest == 1 && $rest[0]{lit}
+      && ($rest[0]{t} eq "--version" || ($rest[0]{t} eq "-version" && $word =~ /\A(?:xcodebuild|swift)\z/));
+  }
+
+  sub only_parses {
+    my ($option, @rest) = @_;
+    return @rest && @rest <= 2 && $rest[0]{lit} && $rest[0]{t} =~ $option
+      && (@rest == 1 || (one_word($rest[1]) && $rest[1]{t} !~ /\A-/));
   }
 
   sub delimiter_quoted {
@@ -420,14 +485,6 @@ if ! blocked="$(perl -e '
     return $i;
   }
 
-  sub skip_options {
-    my ($args, $i, $values) = @_;
-    while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
-      $i += $values->{ $args->[$i]{t} } ? 2 : 1;
-    }
-    return $i;
-  }
-
   sub joined {
     my @words = @_;
     for (@words) {
@@ -443,12 +500,12 @@ if ! blocked="$(perl -e '
     for my $k (reverse $j + 1 .. $#$args) {
       $risky[$k] = $later;
       my $w = $args->[$k];
-      $later = 1 if $w->{unq} || ($w->{lit} && ($w->{t} eq ";" || $w->{t} eq "+"));
+      $later = 1 if ($w->{unq} && !$w->{path}) || ($w->{lit} && ($w->{t} eq ";" || $w->{t} eq "+"));
     }
     $j++;
     while ($j < @$args) {
       my $w = $args->[$j];
-      block("expansion") unless $w->{lit} || (!$w->{unq} && !$risky[$j]);
+      block("expansion") unless $w->{lit} || $w->{path} || (!$w->{unq} && !$risky[$j]);
       if ($w->{lit} && $FIND_EXECS{ $w->{t} }) {
         my @run;
         $j++;
@@ -493,7 +550,9 @@ if ! blocked="$(perl -e '
         my $from_env = $w->{t} ne "-c";
         block("expansion") unless $value && $value->{lit};
         my ($key, $setting) = split /=/, $value->{t}, 2;
-        block("git-config") unless git_config_ok($key) || (!$from_env && lc($key) =~ /\Aalias\./);
+        my $no_pager = !$from_env && defined $setting && $key =~ /\A(?:core\.pager|(pager)\..+)\z/i
+          && ($setting =~ /\A(?:cat)?\z/ || ($1 && $setting eq "false"));
+        block("git-config") unless $no_pager || git_config_ok($key) || (!$from_env && lc($key) =~ /\Aalias\./);
         $config->{ lc $key } = $setting // "true" unless $from_env;
         $j += $w->{t} =~ /=/ ? 1 : 2;
       } elsif ($w->{lit} && $w->{t} =~ /\A--exec-path=/) {
@@ -610,11 +669,31 @@ if ! blocked="$(perl -e '
     }
   }
 
+  sub last_setting {
+    my ($long, $short, @texts) = @_;
+    my $on = 0;
+    for my $t (@texts) {
+      last if $t eq "--";
+      my $value;
+      if ($t =~ /\A--(no-)?([^=]+)(?:=(.*))?\z/s && index($long, $2) == 0) {
+        $value = $1 ? "no" : $3 // "true";
+      } elsif ($short && $t =~ /\A-(?:[^-sXSjor][^sXSjor]*)?$short(.*)\z/s) {
+        $value = $1;
+      } else {
+        next;
+      }
+      $on = $value !~ /\A(?:false|no|off|0)\z/i;
+    }
+    return $on;
+  }
+
   sub git_rest {
     my ($args, $j, $sub) = @_;
     my @rest = @$args[$j + 1 .. $#$args];
     my @texts = map { $_->{t} } @rest;
     my %flags = map { $_ => 1 } @texts;
+    return if git_only_reads($sub, @rest);
+    block("reset") if $sub eq "reset";
     my $recovery = @texts == 1 && $texts[0] =~ /\A--(?:abort|quit)\z/;
     block("commit") if $GIT_COMMIT_MAKERS{$sub} && !($recovery && $sub =~ /\A(?:cherry-pick|revert|am|rebase)\z/);
     block("commit") if $sub eq "branch" && grep { /\A-[a-zA-Z]*[fMC]|\A--force\z/ } @texts;
@@ -630,6 +709,9 @@ if ! blocked="$(perl -e '
     block("discard") if $sub eq "worktree" && @texts && $texts[0] eq "remove" && grep { /\A-[a-zA-Z]*f|\A--force\z/ } @texts;
     block("commit") if ($sub eq "push" || $sub eq "fetch") && (grep { !/\A-/ } @texts)[0] && (grep { !/\A-/ } @texts)[0] eq ".";
     block("merge") if $sub eq "pull" && grep { $_ eq "." } @texts;
+    block("force-fetch") if $sub =~ /\A(?:fetch|pull)\z/ && forces_branch(@texts);
+    block("pull-rebase") if $sub eq "pull" && last_setting("rebase", "r", @texts);
+    block("discard") if $sub =~ /\A(?:pull|merge)\z/ && last_setting("autostash", "", @texts);
     check_merge(@rest) if $sub eq "merge";
     if ($sub eq "config") {
       my %subs = map { $_ => 1 } qw(get list set unset rename-section remove-section edit);
@@ -767,215 +849,10 @@ if ! blocked="$(perl -e '
     }
   }
 
-  my %RAKE_OPTS = (
-    (map { $_ => "" } qw(-A -B -n -m -N -q -s -g -G -t -v -X --all --build-all --comments --dry-run --multitask
-      --no-search --nosearch --quiet --rules --silent --system --no-system --nosystem --verbose
-      --no-deprecation-warnings --trace --backtrace)),
-    (map { $_ => "x" } qw(-D -P -T -V -W -h -H -e -p --describe --prereqs --tasks --version --where --help --execute
-      --execute-print)),
-    (map { $_ => "r" } qw(-E -I -R -r --execute-continue --libdir --rakelibdir --rakelib --require
-      --suppress-backtrace)),
-    (map { $_ => "p" } qw(-C -f -j --directory --rakefile --jobs --job-stats)),
-  );
-
-  sub check_rake {
-    my ($args, $i) = @_;
-    my @tasks;
-    for (my $k = $i + 1; $k < @$args; $k++) {
-      my $w = $args->[$k];
-      block("expansion") unless $w->{lit};
-      my $t = $w->{t};
-      my $takes = sub {
-        my ($kind) = @_;
-        return $kind eq "r" || ($kind eq "p" && $k + 1 < @$args && $args->[$k + 1]{t} !~ /\A-./s);
-      };
-      if ($t =~ /\A(--[^=]+)(=.*)?\z/s) {
-        my $kind = $RAKE_OPTS{$1} // block("rake test");
-        return if $kind eq "x";
-        $k++ if !defined $2 && $takes->($kind);
-      } elsif ($t =~ /\A-./s) {
-        for my $n (1 .. length($t) - 1) {
-          my $kind = $RAKE_OPTS{ "-" . substr($t, $n, 1) } // block("rake test");
-          return if $kind eq "x";
-          next if $kind eq "";
-          $k++ if $n == length($t) - 1 && $takes->($kind);
-          last;
-        }
-      } elsif ($t ne "-" && $t !~ /\A\w+=/) {
-        push @tasks, $t;
-      }
-    }
-    block("rake test") if !@tasks || grep { /\A(?:rake:|\^+)?(?:test|default)(?:[:\[]|\z)/ && $_ ne "test:prepare" } @tasks;
-  }
-
   my %RAILS_THOR = map { $_ => 1 } qw(about app:update application boot console c credentials credentials:diff
     credentials:edit credentials:fetch credentials:show db:system:change dbconsole db destroy d dev dev:cache
     devcontainer encrypted encrypted:edit encrypted:show generate g help initializers middleware new notes plugin
     restart routes runner r secret server s stats unused_routes version -h -? --help -v --version test t);
-
-  sub ruby_script {
-    my ($args, $k) = @_;
-    while ($k < @$args) {
-      my $w = $args->[$k];
-      block("expansion") unless $w->{lit};
-      my $t = $w->{t};
-      return $k if $t !~ /\A-./s;
-      return $k + 1 if $t eq "--";
-      my $step = 1;
-      if ($t !~ /\A--/) {
-        for my $n (1 .. length($t) - 1) {
-          my $c = substr($t, $n, 1);
-          return -1 if $c eq "e";
-          if (index("IrCE", $c) >= 0) {
-            $step = 2 if $n == length($t) - 1;
-            last;
-          }
-          last if index("FxiKW0", $c) >= 0;
-        }
-      }
-      $k += $step;
-    }
-    return $k;
-  }
-
-  my %EDITORS = (
-    sed => { inplace => "iI", rest => "efl", next => "efl" },
-    gsed => { inplace => "i", rest => "efl", next => "efl" },
-    perl => { inplace => "i", rest => "IMmxCdDVFeE", next => "eE", digits => "0l", script => 1 },
-    ruby => { inplace => "i", rest => "IrCExFKWTe", next => "IrCEe", digits => "0", script => 1 },
-  );
-
-  sub awk_in_place {
-    my ($args, $i) = @_;
-    for my $k ($i + 1 .. $#$args) {
-      my $t = $args->[$k]{t};
-      my $lib = $t =~ /\A(?:-[il]|--include|--load)\z/ ? ($args->[$k + 1] // { t => "" })->{t}
-        : $t =~ /\A(?:-[il]|--include=|--load=)(.+)\z/s ? $1 : undef;
-      return 1 if defined $lib && $lib =~ /\Ainplace(?:\.awk)?\z/;
-    }
-    return 0;
-  }
-
-  sub in_place {
-    my ($args, $i, $word) = @_;
-    return awk_in_place($args, $i) if $word eq "awk" || $word eq "gawk";
-    my $tool = $EDITORS{$word} or return 0;
-    my $k = $i + 1;
-    while ($k < @$args) {
-      my $w = $args->[$k];
-      if (!$w->{lit}) {
-        last if $tool->{script};
-        $k++;
-        next;
-      }
-      my $t = $w->{t};
-      last if $t eq "--";
-      if ($t =~ /\A--/) {
-        return 1 if !$tool->{script} && $t =~ /\A--in-place(?:=|\z)/;
-        $k++;
-        next;
-      }
-      if ($t !~ /\A-./s) {
-        last if $tool->{script};
-        $k++;
-        next;
-      }
-      my $step = 1;
-      my $n = 1;
-      while ($n < length $t) {
-        my $c = substr($t, $n++, 1);
-        return 1 if index($tool->{inplace}, $c) >= 0;
-        if (index($tool->{digits} // "", $c) >= 0) {
-          $n += length $1 if substr($t, $n) =~ /\A(x[0-9A-Fa-f]*|[0-7]*)/;
-          next;
-        }
-        if (index($tool->{rest}, $c) >= 0) {
-          $step = 2 if $n == length($t) && index($tool->{next}, $c) >= 0;
-          last;
-        }
-      }
-      $k += $step;
-    }
-    return 0;
-  }
-
-  sub check_python {
-    my ($args, $i) = @_;
-    $i++;
-    while ($i < @$args) {
-      my $w = $args->[$i];
-      block("expansion") unless defined $w->{name};
-      my $t = $w->{t};
-      return if $t !~ /\A-/ || $t eq "--" || $t eq "-";
-      block("expansion") unless $w->{lit};
-      my $cluster = substr($t, 1);
-      if ($cluster =~ /\A-/) {
-        $i++;
-        next;
-      }
-      while ($cluster ne "") {
-        my $letter = substr($cluster, 0, 1, "");
-        return if $letter eq "c";
-        if ($letter eq "m") {
-          my $module = $cluster ne "" ? { t => $cluster, lit => 1 } : $args->[$i + 1];
-          return unless $module;
-          block("expansion") unless $module->{lit};
-          block($module->{t}) if $TOOLS{ $module->{t} };
-          if ($module->{t} =~ /\A(?:pip3?|uv)\z/) {
-            check_argv([{ %$module, name => $module->{t} }, @$args[($cluster ne "" ? $i + 1 : $i + 2) .. $#$args]],
-              undef);
-          }
-          return;
-        }
-        if ($letter eq "W" || $letter eq "X") {
-          $i++ if $cluster eq "";
-          last;
-        }
-      }
-      $i++;
-    }
-  }
-
-  sub runner_verb {
-    my ($runner, $words) = @_;
-    my ($verb, @rest) = @$words;
-    my @named = grep { !/\A-/ } @rest;
-    if ($runner eq "npm") {
-      my $self_update = $verb =~ /\A(?:install|i|in)\z/ && (grep { /\A(?:-g|--global)\z/ } @rest)
-        && @named && !(grep { !/\Anpm(?:@|\z)/ } @named);
-      block("package-manager") if $RUNNER_DENY{npm}{$verb} && !$self_update;
-      block("package-manager") if $verb eq "version" && @named;
-      block("package-manager") if $verb eq "audit" && grep { $_ eq "fix" } @rest;
-    } elsif ($runner eq "uv") {
-      my $checking = grep { /\A(?:--check|--dry-run)\z/ } @rest;
-      block("package-manager") if $RUNNER_DENY{uv}{$verb} && !$checking;
-      block("package-manager") if $verb eq "pip" && @named && $named[0] =~ /\A(?:install|uninstall|sync|compile)\z/;
-      block("package-manager") if $verb eq "tool" && @named && $named[0] =~ /\A(?:install|upgrade)\z/;
-    } elsif ($runner eq "bundle") {
-      block("package-manager") if $RUNNER_DENY{bundle}{$verb};
-    } elsif ($RUNNER_ALLOW{$runner}) {
-      block("package-manager") unless $RUNNER_ALLOW{$runner}{$verb} || $verb =~ /\A-/;
-      block("package-manager") if $verb eq "audit" && grep { /\A(?:fix|--fix)\z/ } @rest;
-    }
-  }
-
-  sub check_runner {
-    my ($args, $i) = @_;
-    while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
-      my $t = $args->[$i]{t};
-      if ($t eq "-c" || $t eq "--call" || $t eq "--shell-mode") {
-        check_text(joined($args->[$i + 1] // { t => "", lit => 1 }));
-        return -1;
-      }
-      if ($t =~ /\A--call=(.*)\z/s) {
-        block("expansion") unless $args->[$i]{lit};
-        check_text($1);
-        return -1;
-      }
-      $i += $RUNNER_VALUE{$t} ? 2 : 1;
-    }
-    return $i;
-  }
 
   sub check_builtin {
     my ($args, $i, $word) = @_;
@@ -1045,6 +922,11 @@ if ! blocked="$(perl -e '
     }
   }
 
+  sub without_g {
+    my ($name) = @_;
+    return $name =~ /\Ag(.+)\z/s && ($WRAPPERS{$1} || $1 eq "find") ? $1 : $name;
+  }
+
   sub check_argv {
     my ($args, $stdin) = @_;
     my ($i, $xargs, $last) = (0, 0, "");
@@ -1055,15 +937,16 @@ if ! blocked="$(perl -e '
         $i++;
         next;
       }
-      if ($i > 0 && $w->{lit} && $w->{t} =~ /\A([^=]*)=/s) {
-        (my $name = $1) =~ s/\+\z//;
-        guard_name($name);
+      if ($i > 0 && !$w->{unq} && ($w->{lit} ? $w->{t} : $w->{prefix}) =~ /\A([^=]*)=(.*)\z/s) {
+        my ($name, $value) = ($1, $2);
+        undef $value if $name =~ s/\+\z// || !$w->{lit};
+        guard_name($name, $value);
         $ASSIGNED{$name} = 1;
         $i++;
         next;
       }
       block("expansion") unless defined $w->{name};
-      my $n = $w->{name};
+      my $n = without_g($w->{name});
       if ($DECLARES{$n}) {
         for my $v (@$args[$i + 1 .. $#$args]) {
           block("expansion") unless $v->{lit};
@@ -1099,7 +982,7 @@ if ! blocked="$(perl -e '
       return;
     }
     if (defined $repl && $repl ne "") {
-      $args = [map { index($_->{t}, $repl) >= 0 ? unknown($_) : $_ } @$args];
+      $args = [map { index($_->{t}, $repl) >= 0 ? unknown($_, $repl) : $_ } @$args];
     }
     my $w = $args->[$i];
     block("expansion") unless defined $w->{name};
@@ -1109,14 +992,16 @@ if ! blocked="$(perl -e '
     block("shell") if $FOREIGN_SHELLS{ $w->{name} };
     if ($SHELLS{ $w->{name} }) {
       $i++;
-      my ($cmode, $smode) = (0, 0);
+      return if !$xargs && asks_version($w->{name}, @$args[$i .. $#$args]);
+      my ($cmode, $smode, $parses, $plus) = (0, 0, 0, 0);
       while ($i < @$args) {
         my $t = $args->[$i]{t};
         if ($t !~ /\A[-+]/) {
-          block("expansion") unless defined $args->[$i]{name};
+          block("expansion") unless defined $args->[$i]{name} || ($parses && !$plus && one_word($args->[$i]));
           last;
         }
         block("expansion") unless $args->[$i]{lit};
+        $plus = 1 if $t =~ /\A\+/;
         if ($t eq "--" || $t eq "-") {
           $i++;
           last;
@@ -1128,6 +1013,8 @@ if ! blocked="$(perl -e '
           my $cluster = $1;
           $cmode = 1 if $t =~ /\A-/ && index($cluster, "c") >= 0;
           $smode = 1 if $t =~ /\A-/ && index($cluster, "s") >= 0;
+          $parses = 1 if $t =~ /\A-/ && index($cluster, "n") >= 0;
+          $interactive = 1 if $t =~ /\A-/ && index($cluster, "i") >= 0;
           $i += 1 + ($cluster =~ tr/oO//);
         } else {
           last;
@@ -1139,6 +1026,7 @@ if ! blocked="$(perl -e '
         check_text($args->[$i]{t});
         return;
       }
+      return if $parses && !$plus && !$smode;
       if ($smode || $i >= @$args) {
         check_stdin($stdin);
         return;
@@ -1152,7 +1040,11 @@ if ! blocked="$(perl -e '
     return if $i >= @$args;
     $w = $args->[$i];
     block("expansion") unless defined $w->{name};
-    my $word = $w->{name};
+    my $word = without_g($w->{name});
+    return if check_launcher($args, $i, $word);
+    return check_watch($args, $i) if $word eq "watch";
+    return check_parallel($args, $i) if $word eq "parallel";
+    return check_fd($args, $i) if $word eq "fd";
     if ($word eq "eval") {
       my @rest = @$args[$i + 1 .. $#$args];
       shift @rest if @rest && $rest[0]{lit} && $rest[0]{t} eq "--";
@@ -1164,10 +1056,19 @@ if ! blocked="$(perl -e '
       return;
     }
     check_builtin($args, $i, $word);
+    block("git-write") if writes_git($word, @$args[$i + 1 .. $#$args]);
     block("in-place") if in_place($args, $i, $word);
+    return if $word eq "node" && only_parses(qr/\A(?:--check|-c)\z/, @$args[$i + 1 .. $#$args]);
+    return if $word eq "ruby" && only_parses(qr/\A-(?:c|cw|wc)\z/, @$args[$i + 1 .. $#$args]);
     if ($word eq "node") {
       block("package-manager") if grep { $_->{t} =~ /\A--run(?:=|\z)/ } @$args[$i + 1 .. $#$args];
-      $i = skip_options($args, $i + 1, \%NODE_VALUE);
+      $i++;
+      while ($i < @$args && $args->[$i]{t} =~ /\A-/) {
+        my $t = $args->[$i]{t};
+        block("node --test") if $t eq "--test";
+        return if $t =~ /\A(?:-e|--eval|-p|--print|-pe)\z/;
+        $i += $NODE_VALUE{$t} ? 2 : 1;
+      }
       return if $i >= @$args;
       block("expansion") unless defined $args->[$i]{name};
       ($word = $args->[$i]{name}) =~ s/\.[^.]*js\z//;
@@ -1182,25 +1083,34 @@ if ! blocked="$(perl -e '
       block("force-push") if @texts >= 2 && $texts[0] eq "repo" && $texts[1] eq "sync" && grep { /\A--force/ } @texts;
       if (@texts && $texts[0] eq "api") {
         block("force-push") if grep { /updateRef/i } @texts;
-        block("force-push") if (grep { m{git/refs} } @texts)
-          && grep { /\A(?:-X|--method|-f|-F|--field|--raw-field|--input)/ } @texts;
+        block("force-push") if (grep { m{git/refs} } @texts) && gh_changes_ref(@$args[$i + 2 .. $#$args]);
       }
     }
     if ($RUNNERS{$word}) {
       my ($runner, $start) = ($word, $i);
-      $i = check_runner($args, $i + 1);
+      $i = check_runner($args, $start, $i + 1);
       return if $i < 0;
-      block("package-manager") if $i == $start + 1 && $i >= @$args && ($runner eq "bundle" || $runner eq "yarn");
+      if ($runner eq "uv" && $i < @$args && $args->[$i]{t} eq "tool") {
+        my $k = check_runner($args, $start, $i + 1);
+        if ($k < @$args && $args->[$k]{t} eq "run") {
+          check_argv([{ t => "uvx", lit => 1, unq => 0, name => "uvx" }, @$args[$k + 1 .. $#$args]], undef);
+          return;
+        }
+      }
+      block("package-manager") if $i >= @$args && $runner =~ /\A(?:bundle|yarn)\z/
+        && !grep { $_->{t} =~ /\A(?:--version|-v|--help|-h)\z/ } @$args[$start + 1 .. $#$args];
       if ($runner eq "yarn" && $i < @$args && $args->[$i]{lit} && $args->[$i]{t} eq "workspace") {
-        $i = check_runner($args, $i + 2);
+        $i = check_runner($args, $start, $i + 2);
         return if $i < 0;
       }
       if ($i < @$args && ($RUNNER_DENY{$runner} || $RUNNER_ALLOW{$runner})) {
         block("expansion") unless $args->[$i]{lit};
+        $args = [@$args];
+        $args->[$i] = { %{ $args->[$i] }, t => bundle_verb($args->[$i]{t}) } if $runner eq "bundle";
         runner_verb($runner, [map { $_->{t} } @$args[$i .. $#$args]]);
       }
       if ($i < @$args && $args->[$i]{lit} && $args->[$i]{t} =~ /\A(?:exec|run|x|dlx)\z/) {
-        $i = check_runner($args, $i + 1);
+        $i = check_runner($args, $start, $i + 1);
         return if $i < 0;
       }
       return if $i >= @$args;
@@ -1210,16 +1120,18 @@ if ! blocked="$(perl -e '
         return;
       }
       ($word = $args->[$i]{name}) =~ s/\@.*//s;
-      if ($RUNNERS{$word}) {
-        check_argv([@$args[$i .. $#$args]], undef);
+      if ($RUNNERS{$word} || $SHELLS{$word} || $WRAPPERS{$word}) {
+        check_argv([{ %{ $args->[$i] }, name => $word }, @$args[$i + 1 .. $#$args]], $stdin);
         return;
       }
     }
-    if ($word =~ /\A(?:pip3?|gem)\z/ && $i + 1 < @$args && $args->[$i + 1]{t} =~ /\A(?:install|uninstall|update)\z/) {
-      block("package-manager");
+    if ($word eq "node" || $word eq "tsx") {
+      my $k = past_options($args, $i + 1, { %NODE_VALUE, "--tsconfig" => 1 });
+      block("node --test") if grep { $_->{t} eq "--test" } @$args[$i + 1 .. $k - 1];
     }
+    check_installer($args, $i, $word);
     if ($PYTHONS{ $word =~ s/[0-9.].*\z//sr }) {
-      check_python($args, $i);
+      check_python($args, $i, $xargs);
       return;
     }
     my $gate = $word =~ /\A(?:ci|_dispatch|_root-tests)\z/;
@@ -1240,7 +1152,11 @@ if ! blocked="$(perl -e '
       $word = $args->[$i]{name};
       block("rails test") if $word =~ /\A(?:test_.*|.*_test)\.rb\z/s;
     }
-    block($word) if $TOOLS{$word};
+    block($word) if $TOOLS{$word} && ($xargs || !asks_version($word, @$args[$i + 1 .. $#$args]));
+    if ($word eq "playwright" && $i + 1 < @$args) {
+      block("expansion") unless $args->[$i + 1]{lit};
+      block("playwright test") if $args->[$i + 1]{t} eq "test";
+    }
     if ($word eq "rails" && $i + 1 < @$args) {
       block("expansion") unless $args->[$i + 1]{lit};
       my $first = $args->[$i + 1]{t};
@@ -1253,15 +1169,20 @@ if ! blocked="$(perl -e '
   sub check_assign {
     my ($assign, $declared) = @_;
     if ($assign->{Name}) {
-      guard_name($assign->{Name}{Value});
+      my $given = $assign->{Value} ? word_info($assign->{Value}) : { t => "", lit => 1 };
+      my $plain = $given->{lit} && !$assign->{Append} && !$assign->{Naked} && !$assign->{Array};
+      guard_name($assign->{Name}{Value}, $plain ? $given->{t} : undef);
     } elsif ($assign->{Naked} && $assign->{Value}) {
       my $w = word_info($assign->{Value});
       block("expansion") unless $w->{lit};
-      guard_name($1) if $w->{t} =~ /\A([^=+-][^=+]*)\+?(?:=|\z)/s;
+      guard_name($1, $2) if $w->{t} =~ /\A([^=+-][^=+]*)(?:=(.*)|\+?=.*|\z)/s;
+      $subscript_kept = 1 if $w->{subscript};
+      $subscript_run = 1 if $w->{t} =~ /\A(?:-[a-zA-Z]*[in]|[^=\[]*\[[^\]=]*(?:\$[({]|`))/;
       return;
     }
     return unless $assign->{Value};
     my $w = word_info($assign->{Value});
+    $subscript_kept = 1 if $w->{subscript};
     guard_name($w->{t}) if $declared && $w->{lit};
   }
 
@@ -1272,6 +1193,7 @@ if ! blocked="$(perl -e '
         my $at = $redir->{OpPos}{Offset};
         my $op = defined $at ? substr($src, $at, 2) : ">";
         my $target = $redir->{Word} ? word_info($redir->{Word}) : { t => "", lit => 1 };
+        next if $op eq ">>" && $target->{t} =~ m{(?:\A|/)\.git/info/exclude\z};
         block("git-write") if $op =~ /\A(?:>|&>|<>)/ && $target->{t} =~ m{(?:\A|/)\.git(?:/|\z)};
         block("saved-pass") if $target->{t} =~ m{/ci-passes(?:/|\z)};
         next;
@@ -1299,7 +1221,10 @@ if ! blocked="$(perl -e '
     local %ASSIGNED = map { (($_->{Name} ? $_->{Name}{Value} : "") // "") => 1 } @{ $cmd->{Assigns} || [] };
     my @args = map { word_info($_) } @{ $cmd->{Args} || [] };
     block("saved-pass") if grep { $_->{t} =~ m{/ci-passes(?:/|\z)} } @args;
-    check_argv(\@args, stdin_script($stmt, $src)) if @args;
+    return unless @args;
+    my $stdin = stdin_script($stmt, $src);
+    note_subscripts(\@args, $stdin);
+    check_argv(\@args, $stdin);
   }
 
   sub check_param {
@@ -1355,22 +1280,35 @@ if ! blocked="$(perl -e '
     if (($ctx->{arith} || $ctx->{test}) && ref $node->{Parts} eq "ARRAY") {
       my $w = word_info($node);
       guard_name($w->{t}) if $w->{lit} && $ctx->{arith};
+      $subscript_kept = 1 if $w->{subscript};
+    }
+    $functions{ $node->{Name}{Value} } = 1 if $type eq "FuncDecl" && $node->{Name};
+    $subscript_run = 1 if ($c{arith} && !$ctx->{arith} && names_in($node)) || ($type eq "ParamExp" && $node->{Excl});
+    if ($type eq "TestClause") {
+      my ($from, $to) = ($node->{Left}{Offset} // 0, $node->{Right}{Offset} // length $src);
+      $subscript_run = 1 if substr($src, $from, $to - $from) =~ /\s-(?:v|eq|ne|lt|le|gt|ge)\s/;
     }
     guard_name($node->{Name}{Value}) if $type eq "WordIter" && $node->{Name};
     check_param($node, $src) if $type eq "ParamExp";
     check_stmt($node, $src, $ctx) if ref $node->{Cmd} eq "HASH";
     for my $k (sort keys %$node) {
       my %cc = %c;
-      $cc{arith} = 1 if $k eq "Index" || $k eq "Slice";
+      if ($k eq "Index" || $k eq "Slice") {
+        $cc{arith} = 1;
+        $subscript_run = 1 if names_in($node->{$k});
+      }
       $cc{pexp} = 1 if $type eq "ParamExp" && ($k eq "Exp" || $k eq "Repl");
       $cc{dq} = 1 if $k eq "Hdoc" && !delimiter_quoted($node);
       walk($node->{$k}, $src, \%cc);
     }
   }
 
-  my $src = $ARGV[0];
+  my ($src, $lib) = @ARGV;
+  require "$lib/$_.pl" for qw(programs git);
   walk(parse_sh($src), $src, {});
-' "$command")"; then
+  block("shell-code") if $env_set && $interactive;
+  block("subscript") if $subscript_run && ($subscript_kept || grep { $functions{$_} } @subscript_calls);
+' "$command" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib")"; then
   echo "require-bin hook: could not check the command" >&2
   exit 2
 fi
@@ -1393,7 +1331,7 @@ case "$blocked" in
     echo "Blocked: CI and FLOW_CHECKED_APP make the bin/ scripts skip their toolchain and package checks; run the command without them." >&2
     ;;
   shell-code)
-    echo "Blocked: PS4, BASH_ENV, ENV, BASH_FUNC_*, BASH_ALIASES, BASH_CMDS and \${x@P} make bash run code the hook cannot see; leave them alone." >&2
+    echo "Blocked: PS4, BASH_ENV, ENV beside an interactive shell, BASH_FUNC_*, BASH_ALIASES, BASH_CMDS and \${x@P} make bash run code the hook cannot see; leave them alone." >&2
     ;;
   alias)
     echo "Blocked: an alias or hash -p renames a command so the hook cannot see it; call the command by its own name." >&2
@@ -1439,6 +1377,15 @@ case "$blocked" in
     ;;
   merge)
     echo "Blocked: git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch> <msgfile>, which runs bin/ci first." >&2
+    ;;
+  pull-rebase)
+    echo "Blocked: git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." >&2
+    ;;
+  force-fetch)
+    echo "Blocked: a forced fetch into a local branch drops the commits only that branch holds; fetch without forcing, as in git fetch origin main:main." >&2
+    ;;
+  reset)
+    echo "Blocked: git reset moves the branch or drops what is staged; leave the tree as it is, since bin/commit stages what it commits." >&2
     ;;
   discard)
     echo "Blocked: git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." >&2
