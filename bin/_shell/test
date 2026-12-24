@@ -7,6 +7,8 @@ cd "$root"
 . "$here/../lib/tmp.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
+# shellcheck source=../lib/playwright.sh
+. "$here/../lib/playwright.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 
@@ -190,6 +192,7 @@ if [ "$runner" -eq 1 ]; then
   exec test/run ${passed[@]+"${passed[@]}"}
 fi
 
+playwright_held || exit 1
 findings="$(twin_findings)"
 if [ -n "$findings" ]; then
   printf '%s\n' "$findings" | sed 's/^/bin\/test: /' >&2

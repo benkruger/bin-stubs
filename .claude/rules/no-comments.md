@@ -1,5 +1,6 @@
 # No Comments
 
-Code carries no comments; `comment_lines` in `tests/guards` fails every one
-but a line a tool reads: a shebang, and the one its language's rules name.
-<!-- audited: abb8196785ce -->
+Code carries no comments; `tests/guards` or `bin/lint` fails every one but a
+line a tool reads: a shebang, a Dockerfile's opening directive, an HTML
+placeholder, and the one its language's rules name.
+<!-- audited: 14f5b7f9d54f -->

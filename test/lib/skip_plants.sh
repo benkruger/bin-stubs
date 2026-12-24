@@ -123,8 +123,10 @@ EOF
     'harness = false' '' '[[bench]]' 'name = "speed"' 'harness = false' >"$skips/rust/Cargo.toml"
   printf '%s\n' '<TestableReference skipped = "YES">' '<SkippedTests>' '<Test Identifier = "ATests/testA()"/>' \
     '</SkippedTests>' '<TestableReference skipped = "NO">' >"$skips/ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
-  printf '%s\n' '{' '  "testTargets" : [' '    {' '      "enabled" : false,' '      "skippedTests" : ["ATests/testA()"],' \
-    '      "selectedTags" : ["fast"]' '    }' '  ]' '}' >"$skips/ios/App.xctestplan"
+  printf '%s\n' '{' '  "defaultOptions" : { "addressSanitizer" : { "enabled" : false } },' '  "testTargets" : [' '    {' \
+    '      "enabled" : false,' '      "skippedTests" : ["ATests/testA()"],' '      "selectedTags" : ["fast"],' \
+    '      "target" : { "name" : "AppTests" }' '    },' '    { "parallelizable" : false, "target" : { "name" : "OtherTests" } }' \
+    '  ]' '}' >"$skips/ios/App.xctestplan"
   form="pend"
   form+="ing"
   printf 'class BTest\n  def test_b\n    %s = 1\n    assert_equal 1, %s\n  end\n\n  def test_c\n    %s "later"\n  end\nend\n' \
@@ -317,9 +319,11 @@ check_skips() {
     fi
   done
   for msg in rust/Cargo.toml:3 rust/Cargo.toml:6 rust/Cargo.toml:10 ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:1 \
-    ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:2 ios/App.xctestplan:4 ios/App.xctestplan:5 ios/App.xctestplan:6; do
+    ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:2; do
     grep -qF "skips/$msg: leaves tests out of the run" "${LAST_LOG}" || die "a test left out of the run was not caught: $msg"
   done
+  assert_eq "$(sed -n 's/^guards: skips\/ios\/App.xctestplan: test target \(.*\), which leaves tests out.*/\1/p' "${LAST_LOG}" |
+    sort | tr '\n' ',')" "AppTests sets enabled to false,AppTests sets selectedTags,AppTests sets skippedTests," "test plan settings reported"
   for msg in rust/Cargo.toml:14 ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:5; do
     if grep -qF "skips/$msg:" "${LAST_LOG}"; then
       die "a setting that runs its tests was flagged: $msg"

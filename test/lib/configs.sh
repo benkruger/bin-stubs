@@ -160,7 +160,7 @@ check_bad_configs() {
   for msg in "biome.json: Biome settings outside its list" \
     "eslint.config.js: sets an ESLint rule to anything but a bare error" \
     ".rubocop.yml: RuboCop settings outside its list" \
-    "Cargo.toml: a lint level other than warn, deny or forbid" \
+    "Cargo.toml:2: a lint level other than warn, deny or forbid" \
     "pyproject.toml: Ruff settings outside its list" \
     ".swift-format: turns a swift-format rule off" \
     ".shellcheckrc: holds a directive other than" \
@@ -215,7 +215,7 @@ check_bad_configs() {
     "inline/pyproject.toml: Ruff settings outside its list" \
     "inline/pyproject.toml: mypy settings outside its list" \
     "quoted/pyproject.toml: Ruff settings outside its list" \
-    "levels/Cargo.toml: a lint level other than warn, deny or forbid" \
+    "levels/Cargo.toml:2: a lint level other than warn, deny or forbid" \
     "plugin/pyproject.toml: loads a mypy plugin from the app's own code" \
     "plugdot/pyproject.toml: loads a mypy plugin from the app's own code" \
     "plugquote/pyproject.toml: loads a mypy plugin from the app's own code" \

@@ -4,9 +4,8 @@ use IPC::Open2;
 use FindBin;
 require "$FindBin::Bin/notebook.pl";
 require "$FindBin::Bin/slash-lex.pl";
+require "$FindBin::Bin/line-kinds.pl";
 require "$FindBin::Bin/svelte-lines.pl";
-
-my $magic = qr/\A#\s*(?:frozen_string_literal:\s*(?:true|false)|(?:en)?coding:\s*[\w.-]+|warn_indent:\s*(?:true|false)|shareable_constant_value:\s*(?:none|literal|experimental_everything|experimental_copy))\s*\z/;
 
 sub notebook_lines {
   my $cells = notebook_cells($_[0]);
@@ -25,13 +24,11 @@ sub kind_of {
   return 'slash' if $path =~ /\.(?:[cm]?[jt]sx?|jsonc?|rs|swift)\z/;
   return 'css' if $path =~ /\.css\z/;
   return 'svelte' if $path =~ /\.svelte\z/;
-  return 'ruby' if $path =~ /$ENV{RUBY_FILES}/;
   return 'python' if $path =~ /\.pyi?\z/;
   return 'toml' if $path =~ /\.toml\z/;
   return 'yaml' if $path =~ /\.ya?ml\z/;
-  return 'line' if $path =~ /(?:\A|\/)(?:\.gitignore|\.gitattributes|\.?shellcheckrc)\z/;
+  return 'line' if lines_of_kind($path);
   return 'shell' if $path =~ /\.(?:sh|bash)\z/;
-  return 'ruby' if $first =~ /\A#!.*\bruby\b/;
   return 'python' if $first =~ /\A#!.*\bpython/;
   return 'shell' if $first =~ /\A#!.*\b(?:ba|z)?sh\b/;
   return '';
@@ -56,8 +53,8 @@ sub shell_comments {
   return ' could not be read as bash' if $? != 0 || !defined $json || $json eq '';
   my @lines = split /\n/, $text, -1;
   my %found;
-  while ($json =~ /"Hash":\s*\{[^{}]*?"Line":\s*(\d+)[^{}]*\},\s*"Text":\s*"((?:[^"\\]|\\.)*)"/g) {
-    my ($no, $comment) = ($1, $2);
+  while ($json =~ /"Hash":\s*\{[^{}]*?"Line":\s*(\d+)[^{}]*\}(?:,\s*"Text":\s*"((?:[^"\\]|\\.)*)")?/g) {
+    my ($no, $comment) = ($1, $2 // '');
     my $source = $lines[$no - 1] // '';
     $found{$no} = 1 unless ($no == 1 && $comment =~ /\A!/) || $source =~ /\A\s*# shellcheck source=\S+\s*\z/;
   }
@@ -76,32 +73,25 @@ sub hash_comment_at {
 sub hash_lines {
   my ($text, $kind) = @_;
   my @found;
-  my ($quote, $heredoc, $block, $leading, $scalar) = ('', '', 0, 1, -1);
-  my ($pct_open, $pct_depth, $pct_interp) = ('', 0, 0);
-  my (@outer, @depth, @closer, @paren, @pct, @arith, $let);
+  my ($quote, $heredoc, $scalar) = ('', '', -1);
+  my (@outer, @depth, @closer, @paren, @arith, $let);
   my $enter = sub {
     push @outer, $quote;
     push @depth, 0;
     push @closer, $_[0];
     push @paren, 0;
-    push @pct, [$pct_open, $pct_depth, $pct_interp];
-    ($quote, $pct_open, $pct_depth, $pct_interp) = ('', '', 0, 0);
+    $quote = '';
   };
   my $leave = sub {
     pop @depth;
     pop @closer;
     pop @paren;
-    ($pct_open, $pct_depth, $pct_interp) = @{ pop @pct };
     $quote = pop @outer;
   };
   my $fprefix = qr/(?:\A|\W)(?:[rR]?[fFtT]|[fFtT][rR])\z/;
   my @lines = split /\n/, $text, -1;
   for my $k (0 .. $#lines) {
     my ($line, $no) = ($lines[$k], $k + 1);
-    if ($kind eq 'line') {
-      push @found, $no if $line =~ /\A\s*#/;
-      next;
-    }
     if ($heredoc ne '') {
       $heredoc = '' if $line =~ /\A\s*\Q$heredoc\E\s*\z/;
       next;
@@ -111,14 +101,7 @@ sub hash_lines {
       next if $line =~ /\A\s*\z/ || length($indent) > $scalar;
       $scalar = -1;
     }
-    if ($kind eq 'ruby' && ($block || $line =~ /\A=begin/)) {
-      push @found, $no;
-      $block = $line !~ /\A=end/;
-      next;
-    }
     next if $no == 1 && $line =~ /\A#!/;
-    $leading = 0 if $line !~ /\A\s*(?:#|\z)/;
-    next if $kind eq 'ruby' && $leading && $quote eq '' && $line =~ $magic;
     next if $kind eq 'shell' && $quote eq '' && $line =~ /\A\s*# shellcheck source=\S+\s*\z/;
     my ($i, $hit, $opens) = (0, 0, '');
     $let = 0;
@@ -135,7 +118,7 @@ sub hash_lines {
       }
       if ($quote ne '') {
         my $single = $quote =~ /\Af?'(?:'')?\z/;
-        if ($c eq '\\' && (!$single || $kind eq 'python' || $kind eq 'ruby')) {
+        if ($c eq '\\' && (!$single || $kind eq 'python')) {
           $i += 2;
           next;
         }
@@ -165,20 +148,12 @@ sub hash_lines {
           $i += 3;
           next;
         }
-        my $opener = substr($line, $i, 2);
-        if (($kind eq 'shell' && $quote eq '"' && $opener eq '$(')
-          || ($kind eq 'ruby' && ($quote eq '"' || $quote eq '`' || $pct_interp) && $opener eq '#{')) {
-          $enter->($opener eq '$(' ? ')' : '}');
+        if ($kind eq 'shell' && $quote eq '"' && substr($line, $i, 2) eq '$(') {
+          $enter->(')');
           $i += 2;
           next;
         }
-        if ($pct_open ne '' && $c eq $pct_open) {
-          $pct_depth++;
-        } elsif ($pct_open ne '' && $c eq $quote && $pct_depth) {
-          $pct_depth--;
-        } elsif ($c eq substr($quote, -1)) {
-          ($quote, $pct_open, $pct_interp) = ('', '', 0);
-        }
+        $quote = '' if $c eq substr($quote, -1);
       } elsif ($c eq '\\') {
         $i += 2;
         next;
@@ -211,7 +186,7 @@ sub hash_lines {
         $i += 3;
         next;
       } elsif ((($c eq "'" || $c eq '"') && ($kind ne 'yaml' || substr($line, 0, $i) =~ /(?:\A|[:,\[{-])\s*\z/))
-        || ($c eq '`' && ($kind eq 'shell' || $kind eq 'ruby'))) {
+        || ($c eq '`' && $kind eq 'shell')) {
         $quote = $kind eq 'shell' && $c eq "'" && $i > 0 && substr($line, $i - 1, 1) eq '$' ? "\$'" : $c;
         $quote = "f$c" if $kind eq 'python' && substr($line, 0, $i) =~ $fprefix;
       } elsif (@outer && $c eq ($closer[-1] eq ')' ? '(' : '{')) {
@@ -228,27 +203,12 @@ sub hash_lines {
         $paren[-1]--;
       } elsif (@outer && $outer[-1] =~ /\A(?:f|spec)/ && $c eq ':' && !$depth[-1] && !$paren[-1]) {
         $quote = 'spec';
-      } elsif ($kind eq 'ruby' && $c eq '/'
-        && substr($line, 0, $i) =~ /(?:\A|[=~(,|&!;{\[]|\b(?:if|unless|when|and|or|not|return))\s*\z/) {
-        ($quote, $pct_open, $pct_depth, $pct_interp) = ('/', '', 0, 1);
-        $i++;
-        next;
-      } elsif ($kind eq 'ruby' && $c eq '%' && substr($line, $i) =~ /\A%([rqQwWiIsx]?)([^\w\s=])/) {
-        my %pair = ('(' => ')', '[' => ']', '{' => '}', '<' => '>');
-        my ($letter, $open, $end) = ($1, $2, $+[2]);
-        $quote = $pair{$open} // $open;
-        ($pct_open, $pct_depth, $pct_interp) = (exists $pair{$open} ? $open : '', 0, $letter =~ /\A[QWIrx]?\z/ ? 1 : 0);
-        $i += $end;
-        next;
       } elsif ($c eq '#' && hash_comment_at($kind, $line, $i)) {
         $hit = 1;
         last;
       } elsif ($kind eq 'shell' && ($i == 0 || substr($line, $i - 1, 1) ne '<') && !@arith && !$let
         && substr($line, $i) =~ /\A<<(?!<)-?\s*\\?(?:(['"])(.+?)\1|([^\s;&|<>()'"\\]+))/) {
         $opens = defined $2 ? $2 : $3;
-      } elsif ($kind eq 'ruby' && ($i == 0 || substr($line, $i - 1, 1) ne '<')
-        && substr($line, $i) =~ /\A<<(?!<)[-~]?([`'"]?)([A-Za-z_][A-Za-z0-9_]*)\1/) {
-        $opens = $2;
       }
       $i++;
     }
@@ -280,6 +240,7 @@ for my $path (@ARGV) {
     : $kind eq 'slash' ? slash_lines($text, 0, $path)
     : $kind eq 'css' ? slash_lines($text, 1, $path)
     : $kind eq 'svelte' ? svelte_lines($text)
+    : $kind eq 'line' ? lines_of_kind($path)->($text)
     : hash_lines($text, $kind);
   print "$path:$_\n" for @lines;
 }

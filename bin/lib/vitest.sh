@@ -2,6 +2,8 @@
 
 # shellcheck source=workspace.sh
 . "${BASH_SOURCE[0]%/*}/workspace.sh"
+# shellcheck source=playwright.sh
+. "${BASH_SOURCE[0]%/*}/playwright.sh"
 
 has_own_test() {
   local top="$1"
@@ -34,6 +36,13 @@ already() {
     [ "$t" = "$n" ] && return 0
   done
   return 1
+}
+
+never_ran() {
+  local results="$1"
+  shift
+  jq -r --arg real "$(pwd -P)" --arg logical "$PWD" '[.testResults[]?.name] as $ran | $ARGS.positional[]
+    | select(($real + "/" + . | IN($ran[]) | not) and ($logical + "/" + . | IN($ran[]) | not))' "$results" --args "$@"
 }
 
 vitest_files() {
@@ -125,6 +134,7 @@ vitest_files() {
   missing_mirror=()
   orphans=()
   strays=()
+  tests=()
 
   if [ "$filtered" -eq 1 ]; then
     for arg in "$@"; do
@@ -163,6 +173,7 @@ vitest_files() {
           missing_mirror+=("$path → $mirror")
         fi
       elif is_test "$path"; then
+        tests+=("$path")
         src="$(source_for_test "$path")"
         if [ -f "$src" ]; then
           already "$src" || required+=("$src")
@@ -176,6 +187,29 @@ vitest_files() {
   fi
 
   ratchet=0
+  if [ -f "$covdir/results.json" ]; then
+    todo="$(jq '.numTodoTests // 0' "$covdir/results.json")"
+    if [ "$todo" -gt 0 ]; then
+      echo "bin/test: $todo test(s) marked todo or given no body; write or delete them" >&2
+      ratchet=1
+    fi
+    skipped="$(jq '.numPendingTests // 0' "$covdir/results.json")"
+    if [ "${#options[@]}" -eq 0 ] && [ "$skipped" -gt 0 ]; then
+      echo "bin/test: $skipped test(s) skipped; make them run or delete them" >&2
+      ratchet=1
+    fi
+    if [ "$all" -eq 1 ] && [ "${#options[@]}" -eq 0 ]; then
+      while IFS= read -r msg; do
+        case "/$msg" in
+          */dist/* | */build/* | */coverage/* | */.venv/* | */target/* | */.build/*)
+            echo "bin/test: $msg is in a folder kept for build output, which bin/test does not run; move it" >&2
+            ;;
+          *) echo "bin/test: Vitest never ran $msg; remove the setting that leaves it out" >&2 ;;
+        esac
+        ratchet=1
+      done < <(never_ran "$covdir/results.json" ${tests[@]+"${tests[@]}"})
+    fi
+  fi
   shared_twins=""
   for src in "${required[@]+"${required[@]}"}"; do
     twin="$(test_for_source "$src")"
@@ -232,6 +266,9 @@ vitest_files() {
     fi
   done
 
+  if [ "$all" -eq 1 ] && ! playwright_held is_test; then
+    ratchet=1
+  fi
   if [ "$all" -eq 1 ] && [ "${#required[@]}" -eq 0 ]; then
     echo "bin/test: --all found no source to hold at 100%" >&2
     ratchet=1

@@ -97,6 +97,7 @@ EOF
       mv "$WORK/eslint.config.keep" "$app/eslint.config.js"
       rm "$app/src/shout.ts"
       html_page "$app" "$lang"
+      script_comments "$app" "$lang"
       lint_leaves_no_cache "$app" "$lang"
       ;;
     javascript)

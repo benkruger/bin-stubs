@@ -90,6 +90,7 @@ svelte_lint_plants() {
   rm "$app/src/one.js"
   mv "$WORK/eslint.config.keep" "$app/eslint.config.js"
   html_page "$app" svelte
+  script_comments "$app" svelte
   lint_leaves_no_cache "$app" svelte
   svelte_typescript "$app"
   expect_ok leaf "$app" svelte lint --all

@@ -29,9 +29,14 @@ for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
   esac
 done
 set -- ${args[@]+"${args[@]}"} ${passed[@]+"${passed[@]}"}
+# shellcheck source=../lib/playwright.sh
+. "$here/../lib/playwright.sh"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 packages_check "$PWD" || exit 1
+if [ "$#" -eq 0 ] && ! playwright_held; then
+  exit 1
+fi
 
 if ! command -v rustup >/dev/null 2>&1 && [ -z "${LLVM_COV:-}" ]; then
   llvm_bin=""

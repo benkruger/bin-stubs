@@ -4,6 +4,23 @@ use FindBin;
 use File::Spec;
 require "$FindBin::Bin/slash-lex.pl";
 
+sub belongs_elsewhere {
+  my ($text, $blank, $at) = @_;
+  my $depth = 0;
+  while (--$at >= 0) {
+    my $c = substr($blank, $at, 1);
+    $depth++ if $c =~ /[\])}]/;
+    next unless $c =~ /[\[({]/;
+    next if $depth-- > 0;
+    $depth = 0;
+    my $before = substr($blank, 0, $at);
+    $before =~ s/(?:\b(?:new|await)\s+)?[\w\$.]+\s*\z// if $c eq '(';
+    return 1 if $before =~ /[{,]\s*(["\x27]?)([\w\$ -]+)\1\s*:\s*\z/
+      && substr($text, $-[2], $+[2] - $-[2]) !~ /\A(?:projects|workspace)\s*\z/;
+  }
+  return 0;
+}
+
 my $keys = qr/$ENV{KEYS}/;
 my @queue = @ARGV;
 my %seen;
@@ -30,6 +47,7 @@ while (defined(my $path = shift @queue)) {
     next if !$quoted && substr($blank, $at, $end - $at) ne 'test';
     next if $quoted && substr($blank, $at + 1, 4) ne '    ';
     next unless substr($blank, 0, $at) =~ /[{,]\s*\z/;
+    next if belongs_elsewhere($text, $blank, $at);
     my $rest = substr($blank, $end);
     unless ($rest =~ /\A\s*:\s*\{/) {
       print "$path:", $line_of->($at), "\n";

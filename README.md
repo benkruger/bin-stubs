@@ -80,11 +80,20 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   split by responsibility, each part with its own twin test, so an agent can
   always read a whole file and its test.
 - **No comments.** The code is its own account. Only lines a tool reads stay:
-  a shebang, a Ruby magic comment, a shellcheck `source=` line and Swift's
-  tools-version line.
+  a shebang, a Ruby magic comment, a shellcheck `source=` line, Swift's
+  tools-version line, a Dockerfile's opening directives and an HTML
+  placeholder such as `<!--app-html-->`. The guards fail the rest, or
+  `bin/lint` where ESLint reads the file. They read Bash, CSS, SCSS, Less,
+  Dockerfiles, `.env` files, HTML, INI, `setup.cfg`, JavaScript, TypeScript,
+  Svelte, JSON, Makefiles, notebooks, Python, Ruby, Rust, Swift, `.xcconfig`,
+  TOML and YAML. In INI, `setup.cfg` and Makefiles a `#` can be part of a
+  value or a command, so only a line that is all comment counts.
 - **Every test runs.** The guards fail a test marked skipped, focused, todo
   or expected to fail. They also fail a setting that leaves tests out of the
-  run, and a raised time limit.
+  run and a time limit set on a whole suite, higher or lower, in a config or
+  with a test command's `--timeout`; only one test may have its own, as a
+  fixed number. `bin/test` asks Vitest, Mocha and Playwright themselves
+  which settings they run with and which tests they leave out.
 - **Pinned toolchains and packages.** Each app pins its toolchain:
   `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
   `.xcode-version`. Only `bin/dependencies` installs packages, and every other
@@ -159,9 +168,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 ### Guards and rules
 
 - `tests/guards` runs inside `bin/ci` and checks what no single tool covers:
-  file size, comments, suppressions, skipped tests, raised time limits, lint
-  configs that turn rules off, shell script standards, Markdown, and the
-  format of the rules themselves.
+  file size, comments, suppressions, skipped tests, time limits set on
+  a whole suite, lint configs that turn rules off, shell script standards,
+  Markdown, and the format of the rules themselves.
 - `.claude/rules/` holds one topic per file and no folders. A rule a check
   can test names the check; a rule on how to work names none. A rule about
   one kind of file opens with `paths:` and loads when such a file is

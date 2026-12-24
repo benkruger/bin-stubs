@@ -18,7 +18,7 @@ plant_bad_rules() {
   printf '## Lead\n\n# Late\n' >"$rules/late.md"
   printf '# One\n\n# Two\n' >"$rules/twice.md"
   printf '# Fenced\n\n\x60\x60\x60bash\n# build\n\x60\x60\x60\n\n~~~~\n# also\n~~~~\n' >"$rules/fenced.md"
-  printf '# Old\n\nThis rule %s apply.\n' "used to" >"$rules/old.md"
+  printf '# Old\n\nThis rule %s applied.\n' "formerly" >"$rules/old.md"
   printf '# Moved\n\nThis rule was %s flow.\n' "ported from" >"$rules/moved.md"
   printf '# Present\n\nIt takes the port from \x60PORT\x60, which is %s pick it.\n' "used to" >"$rules/present.md"
   printf -- '---\nname: front\n---\n\n# Front\n' >"$rules/front.md"
@@ -46,7 +46,7 @@ plant_bad_rules() {
   printf '# Linked\n\nA rule kept outside the rules folder.\n' >"$1/shared-rule.md"
   ln -s ../../shared-rule.md "$rules/linked.md"
   mkdir -p "$1/app/.claude/rules" "$1/lib/.claude/rules"
-  printf '# Nested\n\nThis rule %s apply; see \x60peer.md\x60 and \x60absent.md\x60.\n' "used to" \
+  printf '# Nested\n\nThis rule %s applied; see \x60peer.md\x60 and \x60absent.md\x60.\n' "formerly" \
     >"$1/app/.claude/rules/nested.md"
   printf '# Peer\n\nA peer rule.\n' >"$1/lib/.claude/rules/peer.md"
   mkdir -p "$1/shared" "$1/shared2" "$1/shared3/rules" "$1/svc/.claude/rules" "$1/app2/.claude" "$1/app3"
@@ -65,11 +65,12 @@ plant_bad_rules() {
 }
 
 check_bad_rules() {
-  local msg missed="" backward="backward-facing wording; state what is true now"
+  local msg missed=""
   local narrative="narrative heading; an H2 is a constraint, a scope or ## The Rule"
   for msg in "wide.md: 2109 characters (cap 2000)" "wide.md:3: 2100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
     "late.md: does not lead with an H1" "twice.md: 2 H1 headings (want 1)" \
-    "old.md: $backward" "moved.md: $backward" "full.md: 21 lines (cap 20)" \
+    'old.md:3: backward-facing wording ("formerly"); state what is true now' \
+    'moved.md:3: backward-facing wording ("was ported from"); state what is true now' "full.md: 21 lines (cap 20)" \
     "front.md: frontmatter other than a paths: list, the only frontmatter a rule takes" \
     "mixed.md: frontmatter other than a paths: list, the only frontmatter a rule takes" "story.md: $narrative" \
     "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
@@ -80,7 +81,7 @@ check_bad_rules() {
     "linked.md: links to a file outside every .claude/rules folder, which bin/commit never reviews or stamps"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
-  for msg in "app/.claude/rules/nested.md: backward-facing wording" "app/.claude/rules/nested.md: no audit stamp" \
+  for msg in "app/.claude/rules/nested.md:3: backward-facing wording" "app/.claude/rules/nested.md: no audit stamp" \
     "app/.claude/rules/nested.md: cites missing absent.md" "lib/.claude/rules/peer.md: no audit stamp" \
     "app2/.claude/rules/web.md: links to a file outside" "svc/.claude/rules/web/deep.md: links to a file outside" \
     "app3/.claude/rules/whole.md: links to a file outside" "app4/.claude/rules/ancestor.md: links to a file outside" \
@@ -96,22 +97,24 @@ check_bad_rules() {
   ! grep -qE "(app|lib)/\.claude/rules/[a-z]+\.md: nested in a folder" "${LAST_LOG}" ||
     die "a rule directly in an app's rules folder was failed as nested"
   ! grep -qE "fenced\.md: [0-9]+ H1 headings" "${LAST_LOG}" || die "a # line inside a code fence counted as an H1"
-  ! grep -qF "present.md: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
+  ! grep -qF "present.md:3: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
   ! grep -qE "scoped\.md: (frontmatter|does not lead|0 H1)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"
   ! grep -qE "roomy\.md: [0-9]+ lines" "${LAST_LOG}" || die "a rule's paths: list counted toward its line cap"
 }
 
 plant_bad_claude() {
   {
-    printf 'Read .claude/rules/probe.md first; it %s differ.\n' "used to"
+    printf 'Read .claude/rules/probe.md first; it %s differ.\n' "formerly"
     for _ in $(seq 1 401); do printf -- '- a line padded out to thirty-one\n'; done
   } >"$1/CLAUDE.md"
 }
 
 check_bad_claude() {
   local msg missed=""
-  for msg in "402 lines (cap 400)" "13688 characters (cap 12000)" "does not lead with an H1" "0 H1 headings (want 1)" \
-    "backward-facing wording; state what is true now" "points at the rules directory" "names the rule probe.md"; do
+  grep -qxF 'guards: CLAUDE.md:1: backward-facing wording ("formerly"); state what is true now' "${LAST_LOG}" ||
+    missed+=" [backward-facing wording]"
+  for msg in "402 lines (cap 400)" "13689 characters (cap 12000)" "does not lead with an H1" "0 H1 headings (want 1)" \
+    "points at the rules directory" "names the rule probe.md"; do
     grep -qxF "guards: CLAUDE.md: $msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "CLAUDE.md was not checked:$missed"
@@ -220,22 +223,24 @@ EOF
   failing_scans "$repo" "$WORK/failing" perl "copy-list.pl" "copy list"
   failing_scans "$repo" "$WORK/failing" perl "js-test-calls.pl" "JS test call"
   failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
-  failing_scans "$repo" "$WORK/failing" perl "(?:Test|Suite)" "Swift trait"
+  failing_scans "$repo" "$WORK/failing" perl "swift-traits.pl" "Swift trait"
   failing_scans "$repo" "$WORK/failing" python3 "-I -" "Python test marks"
-  failing_scans "$repo" "$WORK/failing" ruby "< Ripper" "Ruby warnings"
+  failing_scans "$repo" "$WORK/failing" ruby "< Ripper" Ruby
   failing_scans "$repo" "$WORK/failing" perl "RUBY_FILES}/) {" "Ruby file"
   failing_scans "$repo" "$WORK/failing" perl "vitest-collection.pl" "Vitest collection"
   failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
     "dependencies install" packages_check SimpleCov "uv run file"
   failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install" "pytest hook"
   failing_scans "$repo" "$WORK/failing" grep "-nE -noE -LE" skip "matching line" "time limit value" update \
-    "Xcode test selection" "uv run"
+    "Xcode test selection" "Xcode test plan" "uv run"
   failing_scans "$repo" "$WORK/failing" perl "autotests" "Cargo test target"
+  failing_scans "$repo" "$WORK/failing" perl "cargo-lints.pl" "Cargo lint"
+  failing_scans "$repo" "$WORK/failing" perl "timeout-flags.pl" "test command"
   failing_scans "$repo" "$WORK/failing" grep "-lI" "text file"
   failing_scans "$repo" "$WORK/failing" grep "-E" rustfmt setup.cfg
   failing_scans "$repo" "$WORK/failing" perl "pop @stack" "config section"
   failing_scans "$repo" "$WORK/failing" perl "install = shift" "helper install"
-  failing_scans "$repo" "$WORK/failing" perl "my %seen" "sourced file"
+  XDG_CACHE_HOME="$WORK/unsaved" failing_scans "$repo" "$WORK/failing" perl "sourced-files" "sourced file"
   failing_scans "$repo" "$WORK/failing" perl "abs_path" "rule link"
   failing_scans "$repo" "$WORK/failing" awk "keys=" shellcheckrc
 }
@@ -372,7 +377,8 @@ scan_plants() {
   printf 'source-path=SCRIPTDIR\n' >"$repo/.shellcheckrc"
   printf '[metadata]\nname = app\n' >"$repo/setup.cfg"
   printf '[package]\nname = "app"\n' >"$repo/Cargo.toml"
-  printf '{}\n' >"$repo/App.xctestplan"
+  printf '{\n' >"$repo/App.xctestplan"
+  printf '<Scheme/>\n' >"$repo/App.xcscheme"
 }
 
 failing_tool_stubs() {
@@ -513,9 +519,7 @@ check_only() {
   echo "install it with: npm install -g npm@1"
 }
 EOF
-  mkdir -p "$repo/gaps/pw/e2e" "$repo/gaps/pw2"
-  printf '%s\n' 'export default { timeout: 600_000 };' >"$repo/gaps/pw/playwright.config.ts"
-  printf '%s\n' 'export default {' '  globalTimeout: 600_000,' '};' >"$repo/gaps/pw2/playwright.config.ts"
+  mkdir -p "$repo/gaps/pw/e2e"
   printf '%s\n' 'import { test } from "@playwright/test";' '' 'test("home", async ({}, testInfo) => {' '  test.slow();' \
     '  test.setTimeout(LIMIT);' '  testInfo.setTimeout(LIMIT);' '  test.setTimeout(5_000);' '});' \
     >"$repo/gaps/pw/e2e/home.spec.ts"
@@ -607,8 +611,7 @@ test_guard_gaps() {
     grep -qF "guards: bin/_g/test:$path: installs packages" "${LAST_LOG}" || missed+=" [install with no subcommand :$path]"
   done
   grep -qF "guards: bin/_y/lib/toolchain.sh:4: installs packages" "${LAST_LOG}" || missed+=" [install in a helper]"
-  for path in gaps/pw/playwright.config.ts:1 gaps/pw2/playwright.config.ts:2 gaps/pw/e2e/home.spec.ts:4 \
-    gaps/pw/e2e/home.spec.ts:5 gaps/pw/e2e/home.spec.ts:6; do
+  for path in gaps/pw/e2e/home.spec.ts:4 gaps/pw/e2e/home.spec.ts:5 gaps/pw/e2e/home.spec.ts:6; do
     grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
   done
   grep -qF "guards: gaps/pw/e2e/home.spec.ts:7:" "${LAST_LOG}" && missed+=" [a plain-number setTimeout failed]"
@@ -753,23 +756,39 @@ EOF
 
 test_backward_wording() {
   say "guards fail backward-facing wording, not its forward-facing look-alikes"
-  local repo line
-  for line in "- A check whose revisit date is in the past fails; renew it." \
-    "- Keep each script no longer than the file-size cap."; do
-    repo="$(bare_guards)"
-    printf '%s\n' '# Project' '' "$line" >"$repo/CLAUDE.md"
-    run_log "$repo/tests/guards"
-    grep -qF "guards: CLAUDE.md: backward-facing wording" "${LAST_LOG}" &&
-      die "forward-facing wording failed as backward-facing: $line"
-  done
-  for line in "- In the past this ran by hand." "- The hook no longer blocks it." "- Then we hit a bug." \
-    "- It changed during PR #12." "- It passes after the fix." "- It ran previously by hand." "- It was formerly manual." \
-    "- It was removed in PR 9." "- It was ported of flow."; do
-    repo="$(bare_guards)"
-    printf '%s\n' '# Project' '' "$line" >"$repo/CLAUDE.md"
-    run_log "$repo/tests/guards"
-    grep -qF "guards: CLAUDE.md: backward-facing wording" "${LAST_LOG}" ||
-      die "backward-facing wording passed: $line"
-  done
-  return 0
+  local repo
+  forms_repo
+  cat >"$repo/CLAUDE.md" <<'EOF'
+# Project
+
+- A check whose revisit date is in the past fails; renew it.
+- Keep each script no longer than the file-size cap.
+- Store the key used to encrypt the payload apart from the payload.
+- Use the flag the app used to start.
+- When a flag is no longer read, delete it.
+- Remove a flag that is no longer
+  needed.
+- Run `bin/ci` again after the fix.
+- Restore a record previously archived.
+- When we hit the rate limit, wait a minute.
+- Give a script ported from another repo its own twin test.
+EOF
+  run_log "$repo/tests/guards"
+  assert_found CLAUDE.md "backward-facing wording" ""
+  cat >"$repo/CLAUDE.md" <<'EOF'
+# Project
+
+- In the past this ran by hand.
+- The hook no longer blocks it.
+- Then we hit a bug.
+- It changed during PR #12.
+- It was formerly manual.
+- It was removed in PR 9.
+- It was ported of flow.
+- The gate is slow, and it no
+  longer runs.
+- When it runs, it no longer waits.
+EOF
+  run_log "$repo/tests/guards"
+  assert_found CLAUDE.md "backward-facing wording" "3 4 5 6 7 8 9 10 12"
 }

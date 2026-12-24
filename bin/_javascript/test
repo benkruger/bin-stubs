@@ -22,6 +22,10 @@ covdir="$(tmp_dir bin-javascript-test)"
 
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
+# shellcheck source=lib/mocha.sh
+. "$here/lib/mocha.sh"
+# shellcheck source=../lib/playwright.sh
+. "$here/../lib/playwright.sh"
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
@@ -193,6 +197,15 @@ fi
 covjson="$covdir/coverage-summary.json"
 
 ratchet=0
+settings="$(mocha_settings)"
+while IFS= read -r msg; do
+  [ -n "$msg" ] || continue
+  echo "bin/test: $msg" >&2
+  ratchet=1
+done <<<"$settings"
+if [ "$all" -eq 1 ] && ! playwright_held is_test; then
+  ratchet=1
+fi
 shared_twins=""
 for src in "${required[@]+"${required[@]}"}"; do
   twin="$(test_for_source "$src")"

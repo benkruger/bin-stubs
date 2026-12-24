@@ -715,7 +715,8 @@ EOF
     'tagged: !!str |' '  Order #2 shipped' 'anchored: &a |' '  Order #3 shipped' "title: 'it''s # not a comment'" \
     "list2: ['a''b # not', 'c']" "real: 'x''y' # flagged" "flow: {k: 'it''s # not'}" >"$notes/y.yml"
   printf '%s\n' '// swift-tools-version: 6.0' 'import PackageDescription' '/// flagged' 'let s = "// no"' \
-    'let doc = """' '  see http://example.com' '  """' '// flagged' >"$notes/Package.swift"
+    'let doc = """' '  see http://example.com' '  """' '// flagged' |
+    tee "$notes/Package@swift-5.9.swift" >"$notes/Package.swift"
   printf '%s\n' '// swift-tools-version: 6.0 flagged outside Package.swift' 'export const b = 1;' >"$notes/b.ts"
   printf '%s\n' '//! flagged' "fn f<'a>(s: &'a str) -> &'a str { s }" 'const U: &str = "http://x";' '/// flagged' \
     "fn g() -> &'static str { \"x\" } // flagged" "const C: char = '\"';" '// flagged' \
@@ -855,7 +856,7 @@ EOF
     die "a bin/dependencies that only installs was not caught"
   grep -qF "bin/_python/lint: never runs packages_check" "${LAST_LOG}" ||
     die "a gate script that skips packages_check was not caught"
-  for plant in a.ts c.tsx b.ts s.sh r.rb p.py t.toml y.yml Package.swift Body.swift lib.rs s.css C.svelte .gitignore shellcheckrc pytool rbtool shtool \
+  for plant in a.ts c.tsx b.ts s.sh r.rb p.py t.toml y.yml Package.swift Package@swift-5.9.swift Body.swift lib.rs s.css C.svelte .gitignore shellcheckrc pytool rbtool shtool \
     zshtool; do
     expected="$(grep -n flagged "$notes/$plant" | cut -d: -f1 | tr '\n' ' ')"
     actual="$(sed -nE "s|^guards: comment-plants/$plant:([0-9]+): a comment.*|\1|p" "${LAST_LOG}" | tr '\n' ' ')"

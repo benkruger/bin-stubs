@@ -24,6 +24,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/root.sh"
 # shellcheck source=guards.sh
 . "$HERE/lib/guards.sh"
+# shellcheck source=guard_forms.sh
+. "$HERE/lib/guard_forms.sh"
 # shellcheck source=skip_plants.sh
 . "$HERE/lib/skip_plants.sh"
 # shellcheck source=commit.sh

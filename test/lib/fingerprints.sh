@@ -169,8 +169,12 @@ outside_locks_hashed() {
   printf 'export const one = 1;\n' | tee "$repo/jsshared/index.js" "$repo/tsshared/half.ts" >/dev/null
   changes_hash "$repo/javascript" javascript "$repo/jsshared/index.js" ||
     die "a JavaScript app's hash missed a change to a folder its package-lock.json links"
+  changes_hash "$repo/javascript" javascript "$repo/.mocharc.yml" ||
+    die "a JavaScript app's hash missed a change to a Mocha config above it"
   TSC_LISTS="$repo/tsshared/half.ts" changes_hash "$repo/typescript" typescript "$repo/tsshared/half.ts" ||
     die "a TypeScript app's hash missed a change to a file tsc reads from outside its folder"
+  changes_hash "$repo/typescript" typescript "$repo/.gitattributes" ||
+    die "a TypeScript app's hash missed a change to .gitattributes, which names the generated files its lint leaves out"
 }
 
 tool_inputs_hashed() {

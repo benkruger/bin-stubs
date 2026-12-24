@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 
+generated_sources() {
+  local top prefix probe
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  prefix="$(git rev-parse --show-prefix)" || return 1
+  [ -f "$top/.gitattributes" ] || return 0
+  probe="$(tmp_dir bin-lib-eslint-attrs)"
+  git init -q "$probe" || return 1
+  cp "$top/.gitattributes" "$probe/" || return 1
+  printf '%s\0' "$@" | P="$prefix" perl -0pe '$_ = "$ENV{P}$_"' | git -C "$probe" check-attr -z --stdin linguist-generated |
+    P="$prefix" perl -0ne 'chomp; push @f, $_; next if @f < 3; print substr($f[0], length $ENV{P}), "\n" if $f[2] =~ /^(set|true)$/; @f = ()'
+}
+
 eslint_files() {
-  local logs rc=0
+  local logs rc=0 generated
   logs="$(tmp_dir bin-lib-eslint)"
-  node --input-type=module -e '
+  generated="$(generated_sources "$@")" || return 1
+  GENERATED="$generated" node --input-type=module -e '
     import { readFileSync, writeSync } from "node:fs";
     import { extname } from "node:path";
     import { inspect } from "node:util";
-    const { ESLint } = await import("eslint");
+    const { ESLint, Linter } = await import("eslint");
     const prettier = await import("prettier");
     const files = process.argv.slice(1);
     const eslint = new ESLint();
@@ -41,6 +54,25 @@ eslint_files() {
         .flatMap((kind) => kind.configs(kind.plugin).map((config) => ({ ...config, files: kind.exts.map((ext) => "**/*." + ext) }))),
     })]));
     const linted = files.filter((file) => extname(file) !== ".html");
+    const generated = new Set(process.env.GENERATED.split("\n"));
+    const comments = {
+      create: ({ sourceCode, report: found }) => ({
+        Program: () => sourceCode.getAllComments().filter(({ type }) => type !== "Shebang")
+          .forEach(({ loc }) => found({ loc, message: "comment" })),
+      }),
+    };
+    const commentLines = (file, { languageOptions }) => {
+      const { project, projectService, programs, ...parserOptions } = languageOptions?.parserOptions ?? {};
+      const found = new Linter({ configType: "flat" }).verify(readFileSync(file, "utf8"), [{
+        files: ["**/*.*"],
+        languageOptions: { ...languageOptions, parserOptions },
+        linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: "off" },
+        plugins: { gate: { rules: { comments } } },
+        rules: { "gate/comments": "error" },
+      }], { filename: file });
+      return new Set(found.map(({ line, ruleId, message }) =>
+        line + ": " + (ruleId ? "a comment; only a shebang may stay" : "comments not checked: " + message)));
+    };
     let failed = false;
     const report = (line) => {
       writeSync(3, line + "\n");
@@ -71,6 +103,11 @@ eslint_files() {
         const needs = set.filter((kind) => kind.exts.includes(extname(file).slice(1)));
         for (const kind of needs.filter((need) => !need.plugin)) {
           report(file + ": ESLint needs " + kind.name + " for its recommended rules");
+        }
+        if (config && kinds[0].exts.includes(extname(file).slice(1)) && !generated.has(file)) {
+          for (const line of commentLines(file, config)) {
+            report(file + ":" + line);
+          }
         }
         if (config && needs.length > 0 && needs.every((need) => need.plugin)) {
           const base = await baselines.get(set).calculateConfigForFile(file);

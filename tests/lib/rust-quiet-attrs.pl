@@ -26,6 +26,7 @@ for my $path (@ARGV) {
       $depth-- if $c eq ']';
       $body .= $c;
     }
+    $body =~ s/\.\s*(?:r#)?(?:allow|expect)\b//g;
     my $gate = 0;
     if ($body =~ /\A\s*cfg_attr\s*\(/) {
       my ($inner, $level, @parts) = (substr($body, $+[0]), 0, '');

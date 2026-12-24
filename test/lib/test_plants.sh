@@ -12,11 +12,44 @@ section_test_plants() {
       ;;
     typescript)
       decoy_coverage "$app" ts
+      printf 'import { test } from "vitest";\n\ntest("later");\n' >"$app/tests/later.test.ts"
+      printf '%s\n' 'const kept = { unit: { test: { exclude: ["node_modules/**", "tests/later.test.ts"] } } };' '' 'export default kept.unit;' \
+        >"$app/vitest.config.ts"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
+        die "$lang passed a run that left a test file out"
+      rm "$app/vitest.config.ts"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: 1 test(s) marked todo or given no body; write or delete them" "${LAST_LOG}" ||
+        die "$lang passed a test with no body"
+      mkdir "$app/tests/build"
+      mv "$app/tests/later.test.ts" "$app/tests/build/later.test.ts"
+      git -C "$app" add -f tests/build
+      expect_fail leaf "$app" "$lang" test --all
+      assert_eq "$(grep "^bin/test: .*later" "${LAST_LOG}" | grep -v "no source")" \
+        "bin/test: tests/build/later.test.ts is in a folder kept for build output, which bin/test does not run; move it" \
+        "what $lang bin/test says of a test in a build folder"
+      git -C "$app" rm -rqf tests/build
+      playwright_plants "$app" "$lang"
+      ;;
+    svelte)
+      playwright_plants "$app" "$lang"
       ;;
     javascript)
       expect_ok leaf "$app" "$lang" test --all --test-reporter=tap
       grep -q "^TAP version 13" "${LAST_LOG}" || die "$lang test dropped an option meant for its runner"
       decoy_coverage "$app" js
+      cp "$app/package.json" "$WORK/package.keep"
+      mocha_stub "$app"
+      jq '.scripts.test = "mocha"' "$WORK/package.keep" >"$app/package.json"
+      expect_ok leaf "$app" "$lang" test --all
+      printf '{ "grep": "x" }\n' >"$app/mocha.settings"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: Mocha runs with grep, which leaves tests out of the run; remove the setting" "${LAST_LOG}" ||
+        die "$lang passed a Mocha config that leaves tests out"
+      rm -r "$app/node_modules/mocha" "$app/node_modules/.bin/mocha" "$app/mocha.settings"
+      mv "$WORK/package.keep" "$app/package.json"
+      playwright_plants "$app" "$lang"
       printf '{ bad json\n' >"$app/.c8rc.json"
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: missing coverage-summary.json" "${LAST_LOG}" || die "$lang passed a run c8 wrote no coverage for"
@@ -112,6 +145,10 @@ EOF
       rails_test_plants "$app"
       ;;
   esac
+  case "$lang" in
+    typescript | svelte | javascript) ;;
+    *) playwright_elsewhere "$app" "$lang" ;;
+  esac
 }
 
 python_outside_src() {
@@ -160,6 +197,12 @@ rails_test_plants() {
     die "$lang test --all failed an integration, system, support or fixture test that has no source"
   rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures" "$app/test/dummy"
   decoy_coverage "$app" rb
+  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class LaterTest < ActiveSupport::TestCase' \
+    "  test 'later' do" "    public_send(:skip, 'later')" '  end' 'end' >"$app/test/later_test.rb"
+  expect_fail leaf "$app" "$lang" test --all
+  grep -qxF "bin/test: a test was skipped (above); make it run and pass, or delete it" "${LAST_LOG}" ||
+    die "$lang test passed a skipped test"
+  rm "$app/test/later_test.rb"
   cp "$app/test/test_helper.rb" "$WORK/helper.keep"
   perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  coverage_dir 'elsewhere'\n/" "$app/test/test_helper.rb"
   expect_ok leaf "$app" "$lang" test --all

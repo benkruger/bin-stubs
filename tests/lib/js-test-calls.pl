@@ -21,6 +21,8 @@ my %marks = (
 $marks{shared} = $marks{all};
 my $flag = qr/["\x27`]?(?:skip|only|todo|fails)["\x27`]?/;
 my $members = qr/skip|only|todo|skipIf|runIf|fails|failing|fixme|fail|each|for|concurrent|sequential|serial|parallel|shuffle|describe|test|it|suite|step|use|extend|override|scoped|configure|info|slow|setTimeout|$hooks/;
+my $runners = qr{\A(?:(?:node|bun):test|test|vitest|vite-plus/test|mocha|jasmine|ava|tap|uvu|qunit|\@?playwright/.*|\@(?:jest|vitest|japa|playwright)/.*)\z};
+my $spec_file = qr{\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)\z|/test-[^/]*\.(?:[cm]?js|jsx)\z|/tests/.*\.(?:[cm]?[jt]s|[jt]sx)\z|/__tests__/.*\.[jt]sx?\z};
 my $context_types = qr/TestInfo|TestStepInfo|TestContext|TaskContext/;
 
 sub split_args {
@@ -109,7 +111,7 @@ sub body_end {
   return $i;
 }
 
-my (%seen, %groups, @queue, @prefixes, @tests, $blank, $text, $path, $decls, @spans, @pending);
+my (%seen, %groups, @queue, @prefixes, @tests, $blank, $text, $path, $decls, @spans, @pending, @calls);
 my $positive = qr/[1-9][0-9_]*/;
 my $generic = qr/<(?:[^<>()]|<[^<>()]*>)*>/;
 
@@ -301,6 +303,132 @@ sub declarations {
   return \%decls;
 }
 
+sub import_of {
+  my ($name) = @_;
+  my $names = qr/\{[^{}]*\}/;
+  pos($blank) = 0;
+  while ($blank =~ /\bimport\s+(?:type\s+)?((?:$ident\s*,\s*)?(?:$names|$ident))\s*from\s*["\x27]|\b(?:const|let|var)\s*($names)\s*=\s*(?:require|await\s+import)\s*\(\s*["\x27`]/g) {
+    my ($clause, $at) = ($1 // $2, $+[0]);
+    next unless $clause =~ /(?<![\w\$])\Q$name\E\s*(?:[,}]|\z)/;
+    my ($source) = substr($text, $at) =~ /\A([^"\x27`]*)/;
+    return ($source, $clause);
+  }
+  return;
+}
+
+sub local_function {
+  my ($name) = @_;
+  return defined $decls->{$name} && function_at($blank, $decls->{$name}, length $blank);
+}
+
+sub foreign {
+  my ($name) = @_;
+  return 1 if local_function($name);
+  my ($source, $clause) = import_of($name) or return 0;
+  return $source !~ $runners && $clause !~ /(?<![\w\$])(?:test|it|describe|expect)(?![\w\$])/;
+}
+
+sub local_file {
+  my ($source, $from) = @_;
+  return unless $source =~ /\A\.\.?(?:\/|\z)/;
+  my $base = $from =~ m{\A(.*/)} ? "$1$source" : $source;
+  $base =~ s/\.[cm]?jsx?\z//;
+  my ($file) = grep { -f } $base, map({ "$base.$_" } qw(ts tsx mts cts d.ts js mjs cjs jsx)), "$base/index.ts", "$base/index.js";
+  return $file;
+}
+
+sub names_runner {
+  my ($code, $from, $read) = @_;
+  while ($code =~ /\b(?:from|import|require)\s*\(?\s*["\x27`]([^"\x27`\n]*)/g) {
+    my $source = $1;
+    return 1 if $source =~ $runners;
+    my $file = $read && local_file($source, $from);
+    return 1 if defined $file && length $file && file_names_runner($file, $read);
+  }
+  return 0;
+}
+
+sub file_names_runner {
+  my ($file, $read) = @_;
+  return 0 if $read->{$file}++;
+  open my $fh, '<', $file or die "$file: $!\n";
+  my $code = do { local $/; <$fh> } // '';
+  close $fh;
+  return names_runner($code, $file, $read);
+}
+
+sub own_import {
+  my ($name) = @_;
+  my $resume = pos $blank;
+  my ($source) = import_of($name);
+  pos($blank) = $resume;
+  return substr($blank, 0) =~ /\b(?:const|let|var)\s*\{(?:[^{}]*[\s,:])?\Q$name\E\s*[,}][^=;]*=/ unless defined $source;
+  return 0 if $source =~ $runners;
+  my $file = local_file($source, $path);
+  return !defined $file || !file_names_runner($file, {});
+}
+
+sub own_type {
+  my ($name) = @_;
+  my ($source) = import_of($name);
+  return $blank =~ /\b(?:interface|class|type)\s+\Q$name\E\b/ && !names_runner($text) unless defined $source;
+  return own_import($name);
+}
+
+sub lone_marks {
+  my ($decls) = @_;
+  return unless "/$path" =~ $spec_file;
+  while ($blank =~ /(?<![\w\$.])(xit|xtest|xspecify|xdescribe|xcontext|fdescribe|fit)\s*\(/g) {
+    my ($name, $start, $open) = ($1, $-[0], $+[0] - 1);
+    my $resume = pos $blank;
+    my @args = split_args($blank, $open + 1);
+    my $titled = @args > 1 && substr($text, $args[0][0], $args[0][1]) =~ /\A\s*["\x27`]/;
+    my $marked = !foreign($name) && ($name ne 'fit' || $titled || grep { callback($args[$_], $decls) } 1 .. $#args);
+    pos($blank) = $resume;
+    report(skip => $start) if $marked;
+  }
+}
+
+sub chained_limit {
+  my ($start, $single, $end) = @_;
+  while (substr($blank, $end) =~ /\A\s*\.\s*(\w+)\s*\(/) {
+    my ($name, $open) = ($1, $end + $+[0] - 1);
+    my $close = close_of($blank, $open);
+    return if $close < 0;
+    my $value = substr($text, $open + 1, $close - $open - 1);
+    report(limit => $start) if $name eq 'timeout' && !($single && $value =~ /\A\s*$positive\s*\z/);
+    $end = $close + 1;
+  }
+}
+
+sub own_marks {
+  my @classes;
+  while ($blank =~ /(?<![\w\$.])class\b[^{}();]*\{/g) {
+    push @classes, [$-[0], close_of($blank, $+[0] - 1)];
+  }
+  pos($blank) = 0;
+  while ($blank =~ /[{,]\s*(?:(?:async|get|set)\s+)?\*?\s*(?!(?:if|for|while|switch|with|function)\b)$ident\s*(?::\s*(?:async\s+)?function\b[^(){}]*)?(\()/g) {
+    my $close = close_of($blank, $-[1]);
+    next unless $close >= 0 && substr($blank, $close + 1) =~ /\A\s*\{/;
+    my $open = $close + $+[0];
+    push @classes, [$-[0] + $close, close_of($blank, $open)];
+  }
+  pos($blank) = 0;
+  while ($blank =~ /(?<![\w\$.])this\s*\.\s*(skip|timeout)\s*\(/g) {
+    my ($name, $start, $open) = ($1, $-[0], $+[0] - 1);
+    my ($call) = sort { $a->[1] - $a->[0] <=> $b->[1] - $b->[0] } grep { $_->[0] <= $start && $start < $_->[1] } @calls;
+    my $close = close_of($blank, $open);
+    next unless $call && $close >= 0;
+    next if grep { $_->[0] >= $call->[0] && $_->[0] < $start && $start < $_->[1] } @classes;
+    my $value = substr($text, $open + 1, $close - $open - 1);
+    if ($name eq 'skip') {
+      report(skip => $start);
+    } elsif ($value =~ /\S/) {
+      report(limit => $start) unless $call->[2] && $value =~ /\A\s*$positive\s*\z/;
+    }
+  }
+}
+
 sub calls {
   my ($decls) = @_;
   my $pre = join '|', map { quotemeta } @prefixes;
@@ -310,6 +438,10 @@ sub calls {
   while ($blank =~ /$call/g) {
     my ($chain, $tagged, $open, $start) = ($1, defined $2, $+[0] - 1, $-[0]);
     my $resume = pos $blank;
+    if ($chain =~ /\A(?:$hooks)\z/ && foreign($chain)) {
+      pos($blank) = $resume;
+      next;
+    }
     report(skip => $start) if $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\z/
       || $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\./;
     my ($last) = $chain =~ /(\w+)\s*\z/;
@@ -349,6 +481,12 @@ sub calls {
     }
     my $setup = $last =~ /\A(?:use|step)\z/;
     my $group = $chain =~ /\b(?:describe|suite)\b/ || $groups{ ($chain =~ /\A([\w\$]+)/)[0] };
+    my $single = !$group && !$hook && !$setup;
+    push @calls, [@span, $single] if @span;
+    if (@args && defined $fn) {
+      my $end = $args[-1][0] + $args[-1][1] + 1;
+      chained_limit($start, $single, $end);
+    }
     for my $i (0 .. $#args) {
       entries_check($args[$i][0] + $+[0] - 1, $setup, $group) if $bodies[$i] =~ /\A\s*\{/;
     }
@@ -359,6 +497,12 @@ sub calls {
       }
     }
     next if $hook || $setup;
+    if (@bodies > 1 && $bodies[-1] !~ /\S/) {
+      pop @bodies;
+      pop @args;
+    }
+    report(skip => $start) if !$group && @bodies == 1 && "/$path" =~ $spec_file && !local_function($chain)
+      && !own_import($chain =~ /\A([\w\$]+)/) && $bodies[0] =~ /\A\s*(["\x27`])(?:[^\\]|\\.)*?\1\s*\z/s;
     push @spans, [@span] if @span && !$group;
     my $lone = qr/\A(\s*)[\w\$.]+\s*\z/;
     if (defined $fn) {
@@ -379,8 +523,8 @@ sub calls {
       }
     }
   }
-  while ($blank =~ /\.\s*(?:extend|override|scoped|use)\b/g) {
-    my $resume = pos $blank;
+  while ($blank =~ /\.\s*(extend|override|scoped|use)\b/g) {
+    my ($member, $resume) = ($1, pos $blank);
     my $open = after_generic($blank, $resume);
     pos($blank) = $resume;
     next unless substr($blank, $open, 1) eq '(';
@@ -392,7 +536,7 @@ sub calls {
       } elsif ($body =~ /\A\s*($ident)\s*\z/ && defined $decls->{$1}) {
         my $start = $decls->{$1};
         fixtures($start + $+[0] - 1, $decls) if substr($blank, $start) =~ /\A\s*\{/;
-      } elsif (my @found = callback($arg, $decls)) {
+      } elsif ($member ne 'use' && (my @found = callback($arg, $decls))) {
         my ($from, $to, $params, $plain) = @found;
         param_subjects($params, $plain, $from, $to, 'first', undef, 'shared');
       }
@@ -427,8 +571,9 @@ for my $file (@ARGV) {
   @queue = ();
   @spans = ();
   @pending = ();
+  @calls = ();
   @prefixes = qw(t c ctx context);
-  @tests = qw(test it describe suite);
+  @tests = qw(test it specify describe suite);
   %groups = ();
   $decls = declarations();
   while (1) {
@@ -452,14 +597,20 @@ for my $file (@ARGV) {
     last unless @new;
     push @prefixes, @new;
   }
+  lone_marks($decls);
+  own_marks();
   for my $check (@pending) {
     my ($start, $plain) = @$check;
     report(limit => $start) unless $plain && in_test($start);
   }
   my $names_re = join '|', map { quotemeta } @tests;
   subject(qr/(?:$names_re)\s*\.\s*info\s*\(\s*\)/, 'all', 0, length $blank);
-  while ($blank =~ /(?<![\w\$.])($ident)\s*\??\s*:\s*(?:$context_types)\b/g) {
-    subject(qr/(?:this\s*\.\s*)?\Q$1\E/, 'all', 0, length $blank);
+  while ($blank =~ /(?<![\w\$.])($ident)\s*\??\s*:\s*($context_types)\b/g) {
+    my ($name, $type, $resume) = ($1, $2, pos $blank);
+    my $own = own_type($type);
+    pos($blank) = $resume;
+    next if $own;
+    subject(qr/(?:this\s*\.\s*)?\Q$name\E/, 'all', 0, length $blank);
   }
   while (my $next = shift @queue) {
     run_subject(@$next);

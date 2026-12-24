@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-LIB="$(dirname "$(perl -MCwd=abs_path -e 'print abs_path(shift)' "${BASH_SOURCE[0]}")")/lib"
+LIB="${BASH_SOURCE[0]}"
+if [ -L "$LIB" ]; then
+  LIB="$(cd "$HERE" && link="$(readlink "$LIB")" && cd "$(dirname "$link")" && pwd -P)/lib"
+else
+  LIB="$HERE/lib"
+fi
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 cd "$ROOT"
 
@@ -19,7 +24,7 @@ GENERATED_NAMES=(
 )
 
 BANNED_SUPPRESSIONS='shellcheck[ ]disable|eslint[-](disable|enable)|@ts[-](ignore|expect-error|nocheck)|(istanbul|v8|c8)[ ]ignore|biome[-]ignore|svelte[-]ignore|warning[F]ilter|rubocop[:](disable|todo)|:no[c]ov:|#[ ]*no[q]a|type[:][ ]*ignore|no[_]type[_]check|pragma[:] no cover|prettier[-]ignore|markdownlint[-](disable|configure[-]file)|#!?\[(al[l]ow|expec[t])\(|swift[-]format[-]ignore|swiftlint[:]disable|[$](VERBOS[E]|-[vw])[[:space:]]*=[[:space:]]*(nil|false)|Warning\[[^]]*\][[:space:]]*=[[:space:]]*(nil|false)|(filterwarning[s]|simplefilte[r])[[:space:]]*\([[:space:]]*(action[[:space:]]*=[[:space:]]*)?["'"'"'](ignore|always|default|once|module)|(filterwarning[s]|simplefilte[r]|catch_warning[s])[[:space:]]*\(([^)]*[,[:space:]])?action[[:space:]]*=[[:space:]]*["'"'"'](ignore|always|default|once|module)|#[[:space:]]*(ruff|flake8)[:][[:space:]]*no[q]a|#[[:space:]]*fmt[:][[:space:]]*(off|on|skip)|#[[:space:]]*yapf[:][[:space:]]*(disable|enable)|#[[:space:]]*(ruff[:][[:space:]]*)?isort[:][[:space:]]*(skip_file|skip|off)'
-BACKWARD_FACING='\bwe hit\b|during PR #|after the fix|(?<!\bis )(?<!\bare )(?<!\bbe )(?<!\bbeen )(?<!\bwas )(?<!\bwere )\bused to\b|\bno longer\b(?! than\b)|\b(previously|formerly)\b|(?<!\bis )(?<!\bare )(?<!\bwas )(?<!\bwere )\bin the past\b|removed in PR|\bported (of|from)\b'
+BACKWARD_FACING='\b(?:that|which|who|if|when|once|until|unless)\b[^.,;:]*?\b(?:we hit|no longer)\b(*SKIP)(*FAIL)|\b(?:is|are|was|were) in the past\b(*SKIP)(*FAIL)|\bwe hit\b|during PR #|\bno longer\b(?! than\b)|\bformerly\b|\bin the past\b|removed in PR|\b(?:is|are|was|were|been) ported (?:of|from)\b'
 NARRATIVE_HEADING='^##[[:space:]]+(why|rationale|background|history|cross-references?|how to apply)\b'
 
 failures=0
@@ -91,11 +96,11 @@ if [ "${#measured[@]}" -gt 0 ]; then
 fi
 
 suppressed=$'\n'
-if [ "${#files[@]}" -gt 0 ]; then
+if [ "${#measured[@]}" -gt 0 ]; then
   while IFS= read -r line; do
     suppressed+="$line"$'\n'
     fail "$line: suppression comment; fix what it silences and remove it"
-  done < <(printf '%s\0' "${files[@]}" | xargs -0 bash -c "$SCAN_EACH" suppression -nIHE "$BANNED_SUPPRESSIONS" -- |
+  done < <(printf '%s\0' "${measured[@]}" | xargs -0 bash -c "$SCAN_EACH" suppression -nIHE "$BANNED_SUPPRESSIONS" -- |
     cut -d: -f1,2)
 fi
 
@@ -122,19 +127,49 @@ if [ "${#python_files[@]}" -gt 0 ]; then
       *$'\n'"$line"$'\n'*) continue ;;
     esac
     [ -n "$line" ] || continue
+    ! is_exempt "${line%:*}" || continue
     fail "$line: suppression comment; fix what it silences and remove it"
   done <<<"$silenced"
 fi
 
 RUBY_FILES='(?:\.(?:rb|arb|axlsx|builder|gemfile|gemspec|jb|jbuilder|mspec|opal|pluginspec|podspec|rabl|rake|rbw|ru|ruby|schema|spec|thor)|(?:\A|/)(?:\.irbrc|\.pryrc|\.simplecov|buildfile|Appraisals|Berksfile|Brewfile|Buildfile|Capfile|Dangerfile|Deliverfile|[^/]*Fastfile|Gemfile|Guardfile|Jarfile|Mavenfile|Podfile|Puppetfile|Rakefile|rakefile|Schemafile|Snapfile|Steepfile|Thorfile|Vagrantfile))\z'
 
-comment_lines() {
-  RUBY_FILES="$RUBY_FILES" perl "$LIB/comment-lines.pl" "$@"
+comment_lines() { perl "$LIB/comment-lines.pl" "$@"; }
+skip_found() {
+  fail "$1: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it"
+}
+comment_found() {
+  fail "$1: a comment; only a shebang, a Ruby magic comment, a shellcheck source= line, Swift's tools-version line, a Dockerfile's opening directives or an HTML placeholder may stay"
+}
+
+app_tops=$'\n'
+eslint_tops=$'\n'
+if [ -f "$ROOT/bin/lib/apps.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$ROOT/bin/lib/apps.sh"
+  gated_tops=$'\n.\n'"$(app_folders "$ROOT")"$'\n'
+  for top in . */; do
+    top="${top%/}"
+    is_app_dir "$top" || continue
+    app_tops+="$top"$'\n'
+    [[ "$gated_tops" == *$'\n'"$top"$'\n'* ]] || continue
+    case "$(app_language "$top")" in
+      typescript | svelte) eslint_tops+="$top"$'\n' ;;
+    esac
+  done
+fi
+
+read_by_eslint() {
+  local top="${1%%/*}"
+  [[ "$1" =~ \.([cm]?[jt]s|[jt]sx)$ && "/$1" != */node_modules/* && "/$1" != */.venv/* ]] || return 1
+  [[ "$app_tops" == *$'\n'"$top"$'\n'* ]] || top=.
+  [[ "$eslint_tops" == *$'\n'"$top"$'\n'* ]]
 }
 
 code=()
 for path in "${text_files[@]+"${text_files[@]}"}"; do
   is_exempt "$path" && continue
+  read_by_eslint "$path" && continue
   case "$path" in
     *.md) continue ;;
   esac
@@ -147,16 +182,16 @@ if [ "${#code[@]}" -gt 0 ]; then
     [ -n "$hit" ] || continue
     case "$hit" in
       *": could not be read as "*) fail "$hit, so its comments cannot be checked" ;;
-      *) fail "$hit: a comment; only a shebang, a Ruby magic comment, a shellcheck source= line or Swift's tools-version line may stay" ;;
+      *) comment_found "$hit" ;;
     esac
   done <<<"$hits"
 fi
 
 ruby_sources=()
-if [ "${#code[@]}" -gt 0 ]; then
+if [ "${#text_files[@]}" -gt 0 ]; then
   while IFS= read -r -d '' path; do
     ruby_sources+=("$path")
-  done < <(printf '%s\0' "${code[@]}" | RUBY_FILES="$RUBY_FILES" perl -0 -lne '
+  done < <(printf '%s\0' "${text_files[@]}" | RUBY_FILES="$RUBY_FILES" perl -0 -lne '
     if (/$ENV{RUBY_FILES}/) { print; next }
     open my $fh, "<", $_ or die "$_: $!\n";
     my $first = <$fh> // "";
@@ -206,135 +241,16 @@ each_pin_group() {
   return "$rc"
 }
 
-ruby_silencers() {
-  local dir="$1" path full=()
-  shift
-  for path in "$@"; do
-    full+=("$ROOT/$path")
-  done
-  (cd "./$dir" && GUARDS_ROOT="$ROOT" ruby - "${full[@]}") <<'RB'
-require "ripper"
-
-GVARS = %w[$VERBOSE $-v $-w].freeze
-READS = %w[warn [] categories].freeze
-HELPERS = %w[silence_warnings with_warnings].freeze
-SHARED = %w[.spec .schema].freeze
-ROOT = ENV.fetch("GUARDS_ROOT")
-
-def pin_note(path)
-  dir = File.dirname(path)
-  pin = nil
-  loop do
-    pin = dir == "." ? ".ruby-version" : File.join(dir, ".ruby-version")
-    break if File.file?(File.join(ROOT, pin))
-    return "no .ruby-version in this repo" if dir == "."
-
-    dir = File.dirname(dir)
-  end
-  text = File.read(File.join(ROOT, pin)).strip.delete_prefix("ruby-")
-  return "picked by #{pin}" if text == "system" || RUBY_VERSION == text || RUBY_VERSION.start_with?("#{text}.")
-
-  "though #{pin} pins #{text}"
-end
-
-class Probe < Ripper
-  attr_reader :error
-
-  def on_parse_error(message)
-    @error ||= [lineno, message]
-  end
-
-  alias compile_error on_parse_error
-end
-
-def token_line(node)
-  return nil unless node.is_a?(Array)
-  return node[2][0] if node[0].is_a?(Symbol) && node[0].to_s.start_with?("@") && node[2].is_a?(Array)
-
-  node.each do |child|
-    line = token_line(child)
-    return line if line
-  end
-  nil
-end
-
-def literal_true?(node)
-  node.is_a?(Array) && node[0] == :var_ref && node[1].is_a?(Array) && node[1][0] == :@kw && node[1][1] == "true"
-end
-
-def warning?(node)
-  return false unless node.is_a?(Array) && %i[var_ref const_ref top_const_ref const_path_ref].include?(node[0])
-
-  const = node[0] == :const_path_ref ? node[2] : node[1]
-  const.is_a?(Array) && const[0] == :@const && const[1] == "Warning"
-end
-
-def target?(node)
-  return false unless node.is_a?(Array)
-  return node[1].is_a?(Array) && node[1][0] == :@gvar && GVARS.include?(node[1][1]) if node[0] == :var_field
-
-  node[0] == :aref_field && warning?(node[1])
-end
-
-def targets(node, found)
-  return found unless node.is_a?(Array)
-
-  if target?(node)
-    found << node
-  else
-    node.each { |child| targets(child, found) }
-  end
-  found
-end
-
-def walk(node, hits)
-  return unless node.is_a?(Array)
-
-  case node[0]
-  when :assign
-    hits << token_line(node) if target?(node[1]) && !literal_true?(node[2])
-  when :opassign
-    hits << token_line(node) if target?(node[1]) && !literal_true?(node[3])
-  when :massign
-    targets(node[1], []).each { |field| hits << token_line(field) }
-  when :call, :command_call
-    name = node[3]
-    hits << token_line(node) if warning?(node[1]) && !(name.is_a?(Array) && READS.include?(name[1]))
-  when :defs
-    hits << token_line(node) if warning?(node[1])
-  when :module
-    hits << token_line(node) if warning?(node[1])
-  when :var_alias
-    hits << token_line(node) if node[1..2].any? { |name| name.is_a?(Array) && GVARS.include?(name[1]) }
-  when :@ident
-    hits << node[2][0] if HELPERS.include?(node[1])
-  end
-  node.each { |child| walk(child, hits) }
-end
-
-ARGV.each do |full|
-  path = full.delete_prefix("#{ROOT}/")
-  source = File.read(full, encoding: "UTF-8")
-  tree = Ripper.sexp(source, path)
-  next if tree.nil? && SHARED.include?(File.extname(path))
-  if tree.nil?
-    probe = Probe.new(source, path)
-    probe.parse
-    line, message = probe.error || [1, "syntax error"]
-    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} (#{pin_note(path)}) cannot parse it (#{message})"
-    next
-  end
-  hits = []
-  walk(tree, hits)
-  hits.compact.uniq.sort.each { |line| puts "hit #{path}:#{line}" }
-end
-RB
-}
+# shellcheck source=lib/ruby.sh
+. "$LIB/ruby.sh"
 if [ "${#ruby_sources[@]}" -gt 0 ] && ! command -v ruby >/dev/null 2>&1; then
   fail "ruby is not installed (brew install ruby)"
 elif [ "${#ruby_sources[@]}" -gt 0 ]; then
   while IFS=' ' read -r kind hit; do
+    [ "$kind" = skip ] || ! is_exempt "${hit%%:*}" || continue
     case "$kind" in
+      skip) skip_found "$hit" ;;
+      comment) comment_found "$hit" ;;
       hit)
         case "$suppressed" in
           *$'\n'"$hit"$'\n'*) ;;
@@ -343,7 +259,7 @@ elif [ "${#ruby_sources[@]}" -gt 0 ]; then
         ;;
       error) fail "$hit" ;;
     esac
-  done < <(each_pin_group .ruby-version ruby_silencers "${ruby_sources[@]}" 2>>"$scan_errors" || scan_ended "Ruby warnings")
+  done < <(each_pin_group .ruby-version ruby_scan "${ruby_sources[@]}" 2>>"$scan_errors" || scan_ended Ruby)
 fi
 
 BIOME_KEYS="[\"\$schema\", \"vcs\", \"files\", \"formatter\", \"assist\", \"linter\"]"
@@ -356,7 +272,7 @@ RUBOCOP_ALLCOPS_KEYS='NewCops SuggestExtensions TargetRubyVersion'
 RUFF_KEYS=' target-version line-length indent-width src '
 RUFF_LINT_KEYS=' extend-select '
 MYPY_KEYS=' python_version plugins '
-LINT_LEVELS=' warn deny forbid '
+LINT_LEVELS='warn deny forbid'
 ESLINT_PACKAGES='@eslint/js @eslint/json @eslint/markdown @eslint/css eslint/config typescript-eslint eslint-plugin-svelte globals'
 SHELLCHECKRC_KEYS='source-path|external-sources|enable'
 
@@ -400,27 +316,7 @@ rubocop_ok() {
   ' "$1" "$RUBOCOP_KEYS" "$RUBOCOP_ALLCOPS_KEYS" 2>/dev/null
 }
 
-cargo_ok() {
-  awk -v levels="$LINT_LEVELS" -v keyline="$TOML_KEY" '
-    /^[[:space:]]*\[/ { section = $0; gsub(/[][[:space:]"\047]/, "", section); next }
-    $0 ~ keyline {
-      key = $0; sub(/[[:space:]]*=.*/, "", key); gsub(/[[:space:]"\047]/, "", key)
-      value = $0; sub(/^[^=]*=/, "", value)
-      full = section == "" ? key : section "." key
-      if (full !~ /^(workspace\.)?lints(\.|$)/) next
-      if (full ~ /^lints\.workspace$/ && value ~ /true/) next
-      if (full ~ /\.priority$/ && value ~ /^[[:space:]]*-?[0-9]+[[:space:]]*$/) next
-      if (full ~ /^(workspace\.)?lints\.[^.]+\.[^.]+\.check-cfg$/) next
-      found = 0
-      while (match(value, /"[a-z]+"/)) {
-        found = 1
-        if (index(levels, " " substr(value, RSTART + 1, RLENGTH - 2) " ") == 0) bad = 1
-        value = substr(value, RSTART + RLENGTH)
-      }
-      if (!found) bad = 1
-    }
-    END { exit bad }' "$1"
-}
+cargo_lints() { perl "$LIB/cargo-lints.pl" "$LINT_LEVELS" "$1"; }
 
 mypy_ok() {
   awk -v allowed="$MYPY_KEYS" -v keyline="$TOML_KEY" '
@@ -510,10 +406,17 @@ exit 0;
 PERL
 }
 
-RUST_QUIET_ATTRS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b|\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
+RUST_QUIET_LINTS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b'
+RUST_HIDDEN_CODE='\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
 
 rust_quiet_attrs() {
-  ATTRS="$RUST_QUIET_ATTRS" perl "$LIB/rust-quiet-attrs.pl" "$@"
+  local path authored=() marked=()
+  for path in "$@"; do
+    if is_exempt "$path"; then marked+=("$path"); else authored+=("$path"); fi
+  done
+  [ "${#authored[@]}" -eq 0 ] ||
+    ATTRS="$RUST_QUIET_LINTS|$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${authored[@]}" || return 1
+  [ "${#marked[@]}" -eq 0 ] || ATTRS="$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${marked[@]}"
 }
 
 mypy_plugins_ok() {
@@ -585,7 +488,9 @@ for path in "${files[@]}" ${links[@]+"${links[@]}"}; do
       fi
       ;;
     Cargo.toml)
-      cargo_ok "$path" || fail "$path: a lint level other than warn, deny or forbid"
+      while IFS= read -r line; do
+        fail "$line"
+      done < <(cargo_lints "$path" 2>>"$scan_errors" || scan_ended "Cargo lint")
       ;;
     pyproject.toml)
       ruff_ok "$path" tool.ruff ||
@@ -639,17 +544,15 @@ if [ "${#rust_files[@]}" -gt 0 ]; then
   done <<<"$hits"
 fi
 
-SKIP_JS="\\b(test|it|describe|suite)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)\\b|\\b(t|c|ctx|context)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)[[:space:]]*\\(|\\b(test|describe)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(fixme|fail)\\b|\\b(xit|xtest|xdescribe|fit|fdescribe)[[:space:]]*\\("
-PYTEST_DESELECT='\bpytest_[a-z_]*collect[a-z_]*\b|\bpytest_(deselected|runtest_protocol|runtest_call|runtestloop|pyfunc_call)\b|\b(config\.option\.[a-z_]+|outcome|exitstatus|testsfailed|__test__)[[:space:]]*=([^=]|$)|\bforce_(result|exception)\b'
-SKIP_RUBY='^[[:space:]]*(skip|skip_until|pending|xit|xdescribe|xcontext|xspecify|xexample|fit|fdescribe|fcontext|fspecify|fexample|focus)([[:space:]]*\(|[[:space:]]+[^-=+*/%&|<>![:space:]]|[[:space:]]*$)|^[[:space:]]*(it|specify|example|scenario|describe|context|feature)\b.*(\b(skip|focus|pending)[[:space:]]*:[[:space:]]*(true\b|["'"'"'])|,[[:space:]]*:(skip|focus|pending)\b)'
+SKIP_JS="\\b(test|it|specify|describe|suite)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)\\b|\\b(t|c|ctx|context)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(skip|only|todo|skipIf|runIf|fails|failing)[[:space:]]*\\(|\\b(test|describe)([[:space:]]*\\.[[:space:]]*[A-Za-z]+)*[[:space:]]*\\.[[:space:]]*(fixme|fail)\\b"
+PYTEST_DESELECT='\bpytest_[a-z_]*collect[a-z_]*\b|\bpytest_(deselected|runtest_protocol|runtest_call|runtestloop|pyfunc_call)\b|\bforce_(result|exception)\b'
 SKIP_RUST='#\[[[:space:]]*ignore[[:space:]]*[]=(]'
-SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|\bXCTExpectFailure\b|\bwithKnownIssue\b|\bConditionTrait\b|\boverride[[:space:]]+(class[[:space:]]+)?(func[[:space:]]+(invokeTest|perform|record)|var[[:space:]]+defaultTestSuite)\b'
+SKIP_SWIFT='\bXCTSkip(If|Unless)?\b|\bXCTExpectFailure\b|\bwithKnownIssue\b|\bConditionTrait\b|\boverride[[:space:]]+(class[[:space:]]+)?var[[:space:]]+defaultTestSuite\b'
 
 skip_pattern_of() {
   skip_pattern=""
   case "/$1" in
     *.rs) skip_pattern="$SKIP_RUST" ;;
-    *_test.rb | *_spec.rb) skip_pattern="$SKIP_RUBY" ;;
     *Tests/*.swift | *Tests.swift) skip_pattern="$SKIP_SWIFT" ;;
     *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx | *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx) skip_pattern="$SKIP_JS" ;;
     */test-*.[cm]js | */test-*.js | */test-*.jsx) skip_pattern="$SKIP_JS" ;;
@@ -659,41 +562,7 @@ skip_pattern_of() {
 
 js_test_calls() { perl "$LIB/js-test-calls.pl" "$@"; }
 
-swift_traits() {
-  perl -e '
-    use strict;
-    use warnings;
-    require shift @ARGV;
-    for my $path (@ARGV) {
-      open my $fh, "<", $path or die "$path: $!\n";
-      my $text = do { local $/; <$fh> };
-      my (undef, $blank) = slash_scan($text, 0, $path);
-      my %seen;
-      while ($blank =~ /@(?:Test|Suite)\s*\(/g) {
-        my ($open, $depth) = (pos($blank), 1);
-        my $i = $open;
-        while ($depth && $i < length $blank) {
-          my $c = substr($blank, $i++, 1);
-          $depth++ if $c eq "(";
-          $depth-- if $c eq ")";
-        }
-        my ($from, $level) = ($open, 0);
-        for my $at ($open .. $i - 1) {
-          my $c = substr($blank, $at, 1);
-          $level++ if $c =~ /[(\[{]/;
-          $level-- if $c =~ /[)\]}]/;
-          next unless $level < 0 || ($level == 0 && $c eq ",");
-          my $arg = substr($blank, $from, $at - $from);
-          last if $arg =~ /\A\s*arguments\s*:/;
-          if ($arg =~ /\A\s*(?:(?:Testing\s*\.\s*)?ConditionTrait\s*)?\.\s*(?:disabled|enabled)\b/) {
-            my $line = (substr($blank, 0, $from + $+[0]) =~ tr/\n//) + 1;
-            print "$path:$line\n" unless $seen{$line}++;
-          }
-          $from = $at + 1;
-        }
-      }
-    }' "$LIB/slash-lex.pl" "$@"
-}
+swift_traits() { perl "$LIB/swift-traits.pl" "$@"; }
 
 test_files=()
 js_files=()
@@ -709,11 +578,24 @@ done
 skip_candidates=$'\n'
 if [ "${#test_files[@]}" -gt 0 ]; then
   skip_candidates+="$(printf '%s\0' "${test_files[@]}" |
-    xargs -0 bash -c "$SCAN_EACH" "skip candidate" -lE "($SKIP_JS)|($SKIP_RUBY)|($SKIP_RUST)|($SKIP_SWIFT)" --)"$'\n'
+    xargs -0 bash -c "$SCAN_EACH" "skip candidate" -lE "($SKIP_JS)|($SKIP_RUST)|($SKIP_SWIFT)" --)"$'\n'
 fi
 
 skip_hits=$'\n'
 limit_hits=$'\n'
+limit_found() {
+  limit_hits+="$1"$'\n'
+  fail "$1: raises the test time limit or sets one for a whole suite; delete the setting, as only a fixed number on one test is allowed"
+}
+mark_findings() {
+  local kind hit
+  while IFS=' ' read -r kind hit; do
+    case "$kind" in
+      skip) [[ "$skip_hits" == *$'\n'"$hit"$'\n'* ]] || skip_found "$hit" ;;
+      limit) limit_found "$hit" ;;
+    esac
+  done <<<"$1"
+}
 for path in "${test_files[@]+"${test_files[@]}"}"; do
   case "$skip_candidates" in
     *$'\n'"$path"$'\n'*) ;;
@@ -722,48 +604,28 @@ for path in "${test_files[@]+"${test_files[@]}"}"; do
   skip_pattern_of "$path"
   while IFS= read -r line; do
     skip_hits+="$path:$line"$'\n'
-    fail "$path:$line: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it"
+    skip_found "$path:$line"
   done < <(grep_scan skip -nE "$skip_pattern" "$path" | cut -d: -f1)
 done
 if [ "${#js_files[@]}" -gt 0 ]; then
   hits="$(js_test_calls "${js_files[@]}")" || fail "the JS test call scan did not finish"
-  while IFS=' ' read -r kind hit; do
-    case "$kind" in
-      skip)
-        case "$skip_hits" in
-          *$'\n'"$hit"$'\n'*) ;;
-          *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
-        esac
-        ;;
-      limit)
-        limit_hits+="$hit"$'\n'
-        fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
-        ;;
-    esac
-  done <<<"$hits"
+  mark_findings "$hits"
 fi
 if [ "${#python_files[@]}" -gt 0 ]; then
   while IFS= read -r line; do
-    fail "$line: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it"
+    skip_found "$line"
   done < <(printf '%s\0' "${python_files[@]}" | xargs -0 bash -c "$SCAN_EACH" "pytest hook" -nHE "$PYTEST_DESELECT" -- |
     cut -d: -f1,2)
 fi
 if [ "${#swift_tests[@]}" -gt 0 ]; then
   hits="$(swift_traits "${swift_tests[@]}")" || fail "the Swift trait scan did not finish"
-  while IFS= read -r hit; do
-    [ -n "$hit" ] || continue
-    case "$skip_hits" in
-      *$'\n'"$hit"$'\n'*) ;;
-      *) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
-    esac
-  done <<<"$hits"
+  mark_findings "$hits"
 fi
 
-TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout|--timeout)\b|(-o|--override-ini)[[:space:]=]*["'"'"']?timeout[[:space:]]*=|\bPYTEST_TIMEOUT\b|-(default|maximum)-test-execution-time-allowance\b|-test-timeouts-enabled\b'
+TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout)\b|(-o|--override-ini)[[:space:]=]*["'"'"']?timeout[[:space:]]*=|\bPYTEST_TIMEOUT\b|-(default|maximum)-test-execution-time-allowance\b|-test-timeouts-enabled\b'
 TIMEOUT_JS_CONFIG='\b(testTimeout|hookTimeout|teardownTimeout)\b'
 TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|test(\.describe)?\.slow)[[:space:]]*\(|(^|[^.[:alnum:]_$])setDefaultTimeout\b'
 TIMEOUT_PW_SET='\b(test|testInfo)\.setTimeout[[:space:]]*\([^)]*'
-TIMEOUT_PW_CONFIG='(^|[^[:alnum:]_])["'"'"']?(timeout|globalTimeout)["'"'"']?[[:space:]]*:'
 TIMEOUT_SWIFT_CODE='\bexecutionTimeAllowance[[:space:]]*='
 TIMEOUT_XCTESTPLAN='"(defaultTestExecutionTimeAllowance|maximumTestExecutionTimeAllowance|testTimeoutsEnabled)"'
 
@@ -814,26 +676,36 @@ non_number_limits() {
   done < <(grep_scan "time limit value" -noE "$1" "$2")
 }
 
+runner_flags() { perl "$LIB/timeout-flags.pl" "$1" 2>>"$scan_errors" || scan_ended "test command"; }
+
 timeout_lines() {
   case "/$1" in
-    */bin/*) matching_lines "$TIMEOUT_FLAGS" "$1" ;;
-    */package.json) matching_lines "$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG" "$1" ;;
+    */bin/*)
+      matching_lines "$TIMEOUT_FLAGS" "$1"
+      runner_flags "$1"
+      ;;
+    */package.json)
+      matching_lines "$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG" "$1"
+      runner_flags "$1"
+      ;;
     */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*)
       matching_lines "$TIMEOUT_JS_CONFIG" "$1"
       ;;
-    */playwright.config.*) matching_lines "$TIMEOUT_PW_CONFIG" "$1" ;;
     */bunfig.toml) section_key_lines "$1" '^test$' timeout ;;
     */pyproject.toml)
       section_key_lines "$1" '^tool\.pytest(\.ini_options)?$' timeout
       matching_lines "$TIMEOUT_FLAGS" "$1"
+      runner_flags "$1"
       ;;
     */pytest.ini | */.pytest.ini | */tox.ini | */setup.cfg)
       section_key_lines "$1" '^(pytest|tool:pytest)$' timeout
       matching_lines "$TIMEOUT_FLAGS" "$1"
+      runner_flags "$1"
       ;;
     */pytest.toml | */.pytest.toml)
       section_key_lines "$1" '^pytest$' timeout
       matching_lines "$TIMEOUT_FLAGS" "$1"
+      runner_flags "$1"
       ;;
     *.xctestplan) matching_lines "$TIMEOUT_XCTESTPLAN" "$1" ;;
   esac
@@ -849,7 +721,7 @@ timeout_lines() {
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
 
 py_sources=()
 for path in "${python_files[@]+"${python_files[@]}"}"; do
@@ -991,6 +863,52 @@ def group_reach(parents, param):
     return isinstance(owner, (ast.Assign, ast.AnnAssign))
 
 
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+RESULTS = {"outcome", "exitstatus", "testsfailed"}
+
+
+def hook_nodes(tree):
+    functions = {}
+    for node in ast.walk(tree):
+        if isinstance(node, FUNCTIONS):
+            functions.setdefault(node.name, []).append(node)
+    todo = [node for name, nodes in functions.items() if name.startswith("pytest_") for node in nodes]
+    seen = set()
+    while todo:
+        function = todo.pop()
+        if function in seen:
+            continue
+        seen.add(function)
+        for node in ast.walk(function):
+            yield node
+            if isinstance(node, ast.Call):
+                called = node.func
+                name = called.attr if isinstance(called, ast.Attribute) and root(called) in ("self", "cls") else None
+                todo += functions.get(called.id if isinstance(called, ast.Name) else name, [])
+
+
+def changed_results(tree, parents):
+    for node in hook_nodes(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+            holder = node.value
+            own = isinstance(holder, ast.Name) and holder.id in ("self", "cls")
+            if (node.attr in RESULTS and not own) or (isinstance(holder, ast.Attribute) and holder.attr == "option"):
+                yield node.lineno
+    for node in ast.walk(tree):
+        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+        if name != "__test__" or not isinstance(node.ctx, ast.Store):
+            continue
+        up = parents.get(node)
+        if isinstance(up, (ast.Assign, ast.AnnAssign)) and (
+            up.value is None or (isinstance(up.value, ast.Constant) and up.value.value is True)
+        ):
+            continue
+        while isinstance(node, ast.Name) and isinstance(up, ast.AST) and not isinstance(up, (*FUNCTIONS, ast.ClassDef, ast.Module)):
+            up = parents.get(up)
+        if not (isinstance(node, ast.Name) and isinstance(up, FUNCTIONS)):
+            yield node.lineno
+
+
 def scan(path):
     with open(path, "rb") as handle:
         source = handle.read()
@@ -1004,7 +922,7 @@ def scan(path):
         return
     names = resolve(tree)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    found = set()
+    found = {("skip", line) for line in changed_results(tree, parents)}
     for node in ast.walk(tree):
         if isinstance(node, (ast.Name, ast.Attribute)):
             full = canon(qual(node, names) or "")
@@ -1046,11 +964,8 @@ if [ "${#py_sources[@]}" -gt 0 ] && ! command -v uv >/dev/null 2>&1 && ! command
 elif [ "${#py_sources[@]}" -gt 0 ]; then
   while IFS=' ' read -r kind hit; do
     case "$kind" in
-      skip) fail "$hit: a test that does not run (skipped, focused, todo or expected to fail); make it run and pass, or delete it" ;;
-      limit)
-        limit_hits+="$hit"$'\n'
-        fail "$hit: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
-        ;;
+      skip) skip_found "$hit" ;;
+      limit) limit_found "$hit" ;;
       error) fail "$hit" ;;
     esac
   done < <(each_pin_group .python-version python_marks "${py_sources[@]}" 2>>"$scan_errors" || scan_ended "Python test marks")
@@ -1062,8 +977,7 @@ while IFS= read -r path; do
     case "$limit_hits" in
       *$'\n'"$path:$line"$'\n'*) continue ;;
     esac
-    limit_hits+="$path:$line"$'\n'
-    fail "$path:$line: raises the test time limit beyond the runner's default; only a fixed number on one test is allowed"
+    limit_found "$path:$line"
   done < <(timeout_lines "$path")
 done < <(printf '%s\0' "${files[@]}" | xargs -0 bash -c "$SCAN_EACH" "time limit" -lE "$TIMEOUT_ANY" --)
 
@@ -1121,7 +1035,14 @@ if [ "${#vitest_configs[@]}" -gt 0 ]; then
   done < <(vitest_collection "${vitest_configs[@]}" 2>>"$scan_errors" || scan_ended "Vitest collection")
 fi
 
-TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b|"(skippedTests|selectedTests|skippedTags|selectedTags)"[[:space:]]*:|"enabled"[[:space:]]*:[[:space:]]*false\b'
+TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b'
+
+plan_selection() {
+  jq -r '.testTargets[]? | (.target.name? // "with no name") as $name
+    | to_entries[] | select((.key == "enabled" and .value == false)
+      or (.key | IN("skippedTests", "selectedTests", "skippedTags", "selectedTags")))
+    | "\($name) sets \(.key)\(if .key == "enabled" then " to false" else "" end)"' "$1" 2>>"$scan_errors" || scan_ended "Xcode test plan"
+}
 
 cargo_test_targets() {
   perl -e '
@@ -1170,7 +1091,13 @@ cargo_test_targets() {
 for path in "${files[@]}"; do
   case "/$path" in
     */Cargo.toml) lines="$(cargo_test_targets "$path")" ;;
-    *.xcscheme | *.xctestplan)
+    *.xctestplan)
+      while IFS= read -r line; do
+        fail "$path: test target $line, which leaves tests out of the run; remove the setting"
+      done < <(plan_selection "$path")
+      continue
+      ;;
+    *.xcscheme)
       lines="$(grep_scan "Xcode test selection" -nE "$TEST_SELECTION_XCODE" "$path" | cut -d: -f1)"
       ;;
     *) continue ;;
@@ -1194,11 +1121,15 @@ done
 if [ ! -f .gitignore ]; then
   fail ".gitignore is missing"
 else
-  ignored=$'\n'"$(<.gitignore)"$'\n'
+  probes="$(tmp_dir guards-ignore)"
+  { git init -q "$probes" && cp .gitignore "$probes/"; } || scan_ended ".gitignore"
+  ignored=$'\n'"$(printf '%s/x\n' "${OUTPUT_DIRS[@]}" "${OUTPUT_DIRS[@]/#/app/}" |
+    { git -C "$probes" check-ignore -v --no-index --stdin 2>>"$scan_errors" || [ $? -eq 1 ] || scan_ended ".gitignore"; } |
+    sed -nE 's/^\.gitignore:[0-9]+:[^!].*'$'\t''//p')"$'\n'
   for dir in "${OUTPUT_DIRS[@]}"; do
     case "$ignored" in
-      *$'\n'"$dir/"$'\n'*) ;;
-      *) fail ".gitignore does not ignore $dir/" ;;
+      *$'\n'"$dir/x"$'\n'*$'\n'"app/$dir/x"$'\n'*) ;;
+      *) fail ".gitignore does not ignore $dir/ in every folder" ;;
     esac
   done
 fi
@@ -1396,42 +1327,22 @@ fi
 
 SHELLCHECK_PASSES="${XDG_CACHE_HOME:-$HOME/.cache}/flow-guards/shellcheck"
 
-sourced_files() {
-  perl -e '
-    my %seen;
-    for my $script (@ARGV) {
-      open my $in, "<", $script or die "$script: $!\n";
-      my $dir = $script =~ m{\A(.*)/} ? $1 : ".";
-      while (my $line = <$in>) {
-        my @paths;
-        push @paths, $1 if $line =~ /^\s*#\s*shellcheck\s+source=(\S+)/;
-        push @paths, $1 if $line =~ /(?:^|[;&|])\s*(?:source|\.)\s+["\x27]?([^\s"\x27\$;&|]+)/;
-        for my $path (@paths) {
-          for my $candidate ($path =~ m{\A/} ? ($path) : ("$dir/$path", $path)) {
-            print "$candidate\n" if -f $candidate && !$seen{$candidate}++;
-          }
-        }
-      }
-    }
-  ' "$@"
-}
-
-shellcheck_key() {
-  local path dir="$ROOT" rcs=("$HOME/.shellcheckrc" "${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc") sourced=()
-  local listing
-  listing="$(sourced_files "$@" 2>>"$scan_errors")" || scan_ended "sourced file"
-  while IFS= read -r path; do
-    [ -z "$path" ] || sourced+=("$path")
-  done <<<"$listing"
+shellcheck_rcs() {
+  local path dir="$ROOT"
+  printf '%s\n' "$HOME/.shellcheckrc" "${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc"
   while [ "$dir" != / ]; do
     dir="$(dirname "$dir")"
-    rcs+=("$dir/.shellcheckrc" "$dir/shellcheckrc")
+    printf '%s\n' "$dir/.shellcheckrc" "$dir/shellcheckrc"
   done
   for path in "${files[@]}" ${ignored_rcs[@]+"${ignored_rcs[@]}"}; do
     case "$path" in
-      .shellcheckrc | */.shellcheckrc | shellcheckrc | */shellcheckrc) rcs+=("$path") ;;
+      .shellcheckrc | */.shellcheckrc | shellcheckrc | */shellcheckrc) printf '%s\n' "$path" ;;
     esac
   done
+}
+
+shellcheck_key() {
+  local path
   {
     shellcheck --version
     for path in "${rcs[@]}"; do
@@ -1440,22 +1351,44 @@ shellcheck_key() {
         cat "$path"
       fi
     done
-    shasum -a 256 "$@" ${sourced[@]+"${sourced[@]}"}
+    shasum -a 256 "$@"
   } | shasum -a 256 | cut -d' ' -f1
+}
+
+save_pass() {
+  local path sourced=()
+  while IFS= read -r path; do
+    [ "$path" != //unknown ] || return 0
+    sourced+=("$path")
+  done <"$1"
+  {
+    mkdir -p "$SHELLCHECK_PASSES" &&
+      shasum -a 256 "${scripts[@]}" ${sourced[@]+"${sourced[@]}"} >"$2.$$" && mv "$2.$$" "$2"
+  } 2>/dev/null || true
 }
 
 if [ "${#scripts[@]}" -gt 0 ]; then
   if ! command -v shellcheck >/dev/null 2>&1; then
     fail "shellcheck is not installed (brew install shellcheck)"
   else
-    key="$(shellcheck_key "${scripts[@]}")"
-    if [ ! -e "$SHELLCHECK_PASSES/$key" ]; then
-      if printf '%s\0' "${scripts[@]}" |
-        xargs -0 -n 16 -P "$(getconf _NPROCESSORS_ONLN)" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR >&2; then
-        { mkdir -p "$SHELLCHECK_PASSES" && : >"$SHELLCHECK_PASSES/$key"; } 2>/dev/null || true
-      else
-        fail "shellcheck reported findings (above)"
+    rcs=()
+    while IFS= read -r path; do
+      rcs+=("$path")
+    done < <(shellcheck_rcs)
+    pass="$SHELLCHECK_PASSES/$(shellcheck_key "${scripts[@]}")"
+    if [ ! -s "$pass" ] || ! shasum -a 256 -c "$pass" >/dev/null 2>&1; then
+      read_list="$(tmp_file guards)"
+      perl "$LIB/sourced-files.pl" "${#rcs[@]}" "${rcs[@]}" "${scripts[@]}" >"$read_list" 2>>"$scan_errors" &
+      lister=$!
+      checked=0
+      printf '%s\0' "${scripts[@]}" |
+        xargs -0 -n 16 -P "$(getconf _NPROCESSORS_ONLN)" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR >&2 || checked=1
+      if ! wait "$lister"; then
+        scan_ended "sourced file"
+      elif [ "$checked" -eq 0 ]; then
+        save_pass "$read_list" "$pass"
       fi
+      [ "$checked" -eq 0 ] || fail "shellcheck reported findings (above)"
     fi
   fi
   if ! command -v shfmt >/dev/null 2>&1; then

@@ -2,6 +2,7 @@ use strict;
 use warnings;
 use FindBin;
 require "$FindBin::Bin/slash-lex.pl";
+require "$FindBin::Bin/line-kinds.pl";
 
 my $attributes = qr/(?:"[^"]*"|'[^']*'|\{[^{}]*\}|[^>"'{])*/;
 
@@ -33,7 +34,7 @@ sub markup_lines {
     } elsif ($state eq 'code') {
       if ($c eq '"' || $c eq "'") {
         $i = skip_quoted($text, $i, $c);
-      } elsif ($c eq '/' && allows_regex($text, $i)) {
+      } elsif ($c eq '/' && allows_regex($text, $i, 1)) {
         $i = skip_regex($text, $i);
       } else {
         push @stack, 'template' if $c eq '`';
@@ -60,7 +61,7 @@ sub svelte_lines {
   my @found;
   my $markup = '';
   my $keep = sub { (my $gap = $_[0]) =~ tr/\n/ /c; return $gap };
-  while ($text =~ /\G(.*?)(?:(<!--.*?(?:-->|\z))|(<(script|style)\b$attributes>)(.*?)(<\/\4\s*>|\z)|\z)/gs) {
+  while ($text =~ /\G(.*?)(?:(<!--.*?(?:-->|\z))|(<(script|style)(?=[\s\/>])$attributes>)(.*?)(<\/\4\s*>|\z)|\z)/gs) {
     my ($before, $comment, $open, $tag, $body, $close) = ($1, $2, $3, $4, $5, $6);
     $markup .= $before;
     my $at = $markup =~ tr/\n//;
@@ -69,7 +70,9 @@ sub svelte_lines {
       $markup .= $keep->($comment);
     } elsif (defined $open) {
       my $offset = $at + ($open =~ tr/\n//);
-      push @found, map { $_ + $offset } slash_lines($body, $tag eq 'style', "$tag.ts");
+      my @lines = $open =~ /\A<style(?=\s)[^>]*\blang\s*=\s*["']?(?:scss|less)\b/ ? sheet_lines($body)
+        : slash_lines($body, $tag eq 'style', "$tag.ts");
+      push @found, map { $_ + $offset } @lines;
       $markup .= $keep->($open . $body . $close);
     } else {
       last;

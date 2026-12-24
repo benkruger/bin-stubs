@@ -13,6 +13,8 @@ refuse_left_out rails "$@"
 . "$here/lib/toolchain.sh"
 # shellcheck source=../lib/deletions.sh
 . "$here/../lib/deletions.sh"
+# shellcheck source=../lib/playwright.sh
+. "$here/../lib/playwright.sh"
 packages_check "$PWD" || exit 1
 
 # shellcheck source=_run_quiet
@@ -154,6 +156,10 @@ if [ "$rc" -ne 0 ] && { [ "$all" -eq 1 ] || [ "$rc" -ne 2 ] ||
   ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$work/rails-test.log"; }; then
   exit "$rc"
 fi
+if awk '$2 == "runs," { line = $0 } END { exit !(line ~ /, [1-9][0-9]* skips/) }' "$work/rails-test.log"; then
+  echo "bin/test: a test was skipped (above); make it run and pass, or delete it" >&2
+  exit 1
+fi
 if [ ! -f "$resultset" ]; then
   echo "bin/test: SimpleCov wrote no results; test/test_helper.rb starts it" >&2
   exit 1
@@ -255,5 +261,8 @@ while IFS= read -r t; do
     orphan=1
   fi
 done < <(tests_to_check "$@")
+if [ "$all" -eq 1 ] && ! playwright_held; then
+  orphan=1
+fi
 [ "$orphan" -eq 0 ] || exit 1
 echo "bin/test: coverage bar held on $measured source(s)"

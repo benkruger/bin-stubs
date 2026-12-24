@@ -34,7 +34,7 @@ case "${GATE_DRIVER##*/}" in
   _ios) ANCESTOR_NAMES=(.swift-format) ;;
   _rust) ANCESTOR_NAMES=(rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml .cargo/config.toml .cargo/config) ;;
   _typescript | _svelte)
-    ANCESTOR_NAMES=(eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts
+    ANCESTOR_NAMES=(.gitattributes eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts eslint.config.mts
       eslint.config.cts .nvmrc package.json package.yaml .editorconfig .prettierrc .prettierrc.json .prettierrc.yaml
       .prettierrc.yml .prettierrc.json5 .prettierrc.js .prettierrc.mjs .prettierrc.cjs .prettierrc.ts .prettierrc.mts
       .prettierrc.cts .prettierrc.toml prettier.config.js prettier.config.mjs prettier.config.cjs prettier.config.ts
@@ -42,7 +42,8 @@ case "${GATE_DRIVER##*/}" in
     ;;
   _javascript)
     ANCESTOR_NAMES=(.nvmrc package.json biome.json biome.jsonc .biome.json .biome.jsonc .editorconfig .c8rc
-      .c8rc.json .nycrc .nycrc.json)
+      .c8rc.json .nycrc .nycrc.json .mocharc.cjs .mocharc.js .mocharc.mjs .mocharc.yaml .mocharc.yml .mocharc.jsonc
+      .mocharc.json)
     ;;
   _python)
     ANCESTOR_NAMES=(.python-version pyproject.toml ruff.toml .ruff.toml uv.toml pytest.ini .pytest.ini pytest.toml .pytest.toml
