@@ -26,8 +26,7 @@ Real defects only, each with a concrete failing case:
 
 - code that does the wrong thing, or a check that passes a violation or
   fails clean code;
-- a rule claim the code does not hold, or a "fails X" claim with no
-  planted violation proving it. Rules name their checks instead of
+- a rule claim the code does not hold. Rules name their checks instead of
   describing them: confirm every check a rule names (a symbol, a variable,
   a path) exists and fails what the rule says;
 - a constraint the code enforces that neither a rule nor the check's
@@ -37,19 +36,34 @@ Real defects only, each with a concrete failing case:
 - dead code, repeated work, temp files that leak, races, quoting bugs;
 - a way around a hook, permission or review that should hold.
 
-Report only what a person or an agent would hit in normal work: a check
-that fails clean code a real repo would write, including on a machine under
-ordinary load or with a cold cache; an escape someone would plausibly write
-while working normally; a rule claim the code does not hold. For each one,
-say who hits it and doing what. If you cannot name them, or are unsure
-anyone would, leave it out.
-Not: another spelling nobody would plausibly write, a missing test for a
-check that works, style preferences, "could be clearer", or speculative
-hardening.
+The repo supports: {what it supports: languages, tools, kinds of repo}. A
+defect that needs anything else is not a finding.
+
+Report only what a person or an agent hits in normal work that does harm:
+good work fails, bad work passes, work is lost, or a message, rule or doc
+sends them the wrong way. For each one, say who hits it and doing what, and
+point to its real case, what sets it off, one of:
+
+- a file and line already in the copy; a false line in a rule or doc is its
+  own case;
+- what a supported tool generates, or an example in that tool's own docs:
+  give the command and its output, or the docs page;
+- an everyday command or edit: quote it exactly, and say why someone does
+  it.
+
+Look for a real case before you give up on a defect that fails good work. A
+case you made up to break the code is not one. With no real case, or when
+unsure, leave it out, and leave out of a finding every form without one.
+Not: another spelling nobody would plausibly write, behavior a rule or the
+README states on purpose, a missing test for a check that works, style
+preferences, "could be clearer", or speculative hardening.
+
+Finding nothing is a good result. Never stretch to fill the file.
 
 Find the cause of each defect: what the code gets wrong, not what someone
-sees when it does. Two symptoms of one cause are one finding, and the
-finding covers every form of it that someone would really write.
+sees when it does. Two symptoms one fix would cure are one finding. Put
+every wording mistake in one finding, but a rule that claims a check the
+code does not make is its own.
 
 ## Prove each finding before you report it
 
@@ -84,6 +98,7 @@ Each finding in the file:
 
     ### {n}. {one-line claim}
     - Who hits it, doing what: the person or agent, and the normal work
+    - Real case: its kind, and where to see it
     - Cause: what the code gets wrong, at path:line(s)
     - Failure: concrete input or state -> wrong result
     - Evidence: for each claim, the command and its output, or BLOCKED with

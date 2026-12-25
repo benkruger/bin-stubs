@@ -19,10 +19,15 @@ break each finding. Assume each one is wrong until your own run proves it.
 3. Look for what would make it false: a caller that already prevents the
    input, a test that already covers it, a rule that allows it, a wrong line
    number, a misread of the tool's behavior.
-4. Ask who would hit it in normal work, and whether the finding names the
-   cause or only a symptom of it.
-5. Break the proposed fix: try the other forms of the same defect against
-   it, and check it does not fail clean code the repo ships.
+4. Look up its real case: a file and line in the copy, what a tool the repo
+   supports generates or shows in its own docs, or an everyday command or
+   edit. The repo supports: {what it supports: languages, tools, kinds of
+   repo}. A case made up to break the code is not one. Then ask whether the
+   finding names the cause or only a symptom of it.
+5. Try the proposed fix on the real case and on every other form of the
+   defect that has a real case, and check it does not fail clean code the
+   repo ships. When a rule and the code disagree, say which one the other
+   rules back.
 6. Give each claim a verdict:
    - TRUE: a command's output shows it holds;
    - FALSE: a command's output shows it does not;
@@ -57,8 +62,8 @@ the auditor's numbering:
     - Read: the files you read in full
     - Claim: {one claim} — TRUE | FALSE | BLOCKED, then the command and its
       output (for BLOCKED, the command and what stopped it); one line each
-    - Who hits it, doing what: confirmed, corrected, or NOBODY when no one
-      would in normal work, and why
+    - Real case: confirmed, with where you saw it, or NONE, and why
+    - Who hits it, doing what: confirmed or corrected
     - Cause: confirmed, or the real cause when the finding names a symptom
     - Fix: confirmed, or the corrected fix, which uses a real parser or the
       tool's own answer rather than a pattern, plus the clean cases it must
