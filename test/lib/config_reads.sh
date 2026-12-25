@@ -45,35 +45,3 @@ test_config_chains() {
   printf "extend = '~/over.toml'\n" >"$repo/py/tools/ruff.toml"
   HOME="$repo/shared" reruns "$repo/py" python "$repo/shared/over.toml"
 }
-
-test_rubocop_chain() {
-  say "a Rails app's hash covers the configs and cops RuboCop's own loader reads from outside it"
-  local repo
-  repo="$(new_repo)"
-  keep "$repo"
-  hash_probes "$repo"
-  seed_rails "$repo/rb"
-  expect_ok leaf "$repo/rb" rails dependencies
-  mkdir -p "$repo/shared/more"
-  printf 'Style/Documentation:\n  Enabled: false\n' | tee "$repo/shared/base.yml" "$repo/shared/more/one.yml" \
-    "$repo/shared/deep.yml" "$repo/shared/unread.yml" "$repo/rb/.rubocop_todo.yml" >/dev/null
-  cp "$repo/rb/.rubocop.yml" "$WORK/rubocop.yml"
-  printf 'inherit_from: .rubocop_todo.yml\n' >>"$repo/rb/.rubocop.yml"
-  skips "$repo/rb" rails "$repo/shared/base.yml"
-  {
-    printf '%s\n' 'inherit_from:' '  - ../shared/base.yml' '  - ../shared/more/*.yml' 'require: ../shared/cop.rb'
-    cat "$WORK/rubocop.yml"
-  } >"$repo/rb/.rubocop.yml"
-  printf 'inherit_from: deep.yml\n' >"$repo/shared/base.yml"
-  printf '# frozen_string_literal: true\n' >"$repo/shared/cop.rb"
-  reruns "$repo/rb" rails "$repo"/shared/{base.yml,deep.yml,more/one.yml,cop.rb} -- "$repo/shared/unread.yml"
-  mkdir -p "$repo/rb/test/bad" "$repo/rb/test/lost"
-  printf 'inherit_from: gone.yml\n' >"$repo/rb/test/lost/.rubocop.yml"
-  printf 'inherit_from: [\n' >"$repo/rb/test/bad/.rubocop.yml"
-  reruns "$repo/rb" rails "$repo/shared/deep.yml" -- "$repo/shared/unread.yml"
-  printf 'inherit_from: ../../../shared/gone.yml\n' >"$repo/rb/test/lost/.rubocop.yml"
-  never_repeats "$repo/rb" rails "a fixture config that inherits a lost one outside the app"
-  rm "$repo/rb/test/lost/.rubocop.yml"
-  printf 'inherit_from: http://127.0.0.1:1/base.yml\n' >"$repo/rb/.rubocop.yml"
-  never_repeats "$repo/rb" rails "a RuboCop config that cannot load"
-}

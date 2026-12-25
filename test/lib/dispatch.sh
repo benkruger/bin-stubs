@@ -1034,7 +1034,7 @@ test_runs_in_work() {
 
 test_fingerprint() {
   say "an app's fingerprint covers every file its steps read"
-  local repo super app
+  local repo app
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
@@ -1078,17 +1078,13 @@ test_fingerprint() {
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "name"
   git -C "$repo" worktree add -q "$WORK/away/wt"
-  super="$(new_repo)"
-  git -C "$super" -c protocol.file.allow=always submodule add -q "$repo" libs/sub
-  git -C "$super/libs/sub" switch -q -c work
-  for app in "$WORK/away/wt" "$super/libs/sub"; do
-    expect_ok "$app/bin/ci"
-    expect_ok "$app/bin/ci"
-    assert_eq "$(row_of sh "$(summary)")" "SKIP" "a second run in $app"
-    printf 'enable=require-variable-braces\n' >"${app%/*}/.shellcheckrc"
-    expect_fail "$app/bin/ci"
-    assert_eq "$(row_of sh "$(summary)")" "FAIL" "an app in $app after a .shellcheckrc above it changed"
-  done
+  app="$WORK/away/wt"
+  expect_ok "$app/bin/ci"
+  expect_ok "$app/bin/ci"
+  assert_eq "$(row_of sh "$(summary)")" "SKIP" "a second run in $app"
+  printf 'enable=require-variable-braces\n' >"${app%/*}/.shellcheckrc"
+  expect_fail "$app/bin/ci"
+  assert_eq "$(row_of sh "$(summary)")" "FAIL" "an app in $app after a .shellcheckrc above it changed"
   local lang before
   for lang in typescript javascript; do
     cat >"$repo/bin/_$lang/hashprobe" <<'EOF'

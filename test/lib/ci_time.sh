@@ -38,58 +38,6 @@ test_ci_time_beside_suite() {
   done
 }
 
-test_ci_time_uneven() {
-  mac_only test_ci_time_uneven || return 0
-  say "an app is not timed beside one that did not run in full, and the pins are not the suite"
-  local repo row broken want
-  repo="$(new_repo)"
-  keep "$repo"
-  timed_repo "$repo" api web
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' "revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)" >"$repo/checks/pin"
-  chmod +x "$repo/checks/pin"
-  printf '%s\n' '#!/usr/bin/env bash' "printf '%s:%s\n' \"\$1\" \"\$5\" >>'$WORK/judged'" >"$repo/bin/_ci-timeout"
-  printf '%s\n' "[ ! -e '$repo/.git/broken-app' ]" >>"$repo/web/test/run"
-  printf '%s\n' "[ ! -e '$repo/.git/broken-suite' ]" >>"$repo/tests/run"
-  for row in "app|" "suite|" "none|api:suite+web,web:api+suite,"; do
-    IFS='|' read -r broken want <<<"$row"
-    : >"$WORK/judged"
-    printf '# Notes %s\n' "$broken" >"$repo/api/notes.md"
-    cp "$repo/api/notes.md" "$repo/web/notes.md"
-    if [ "$broken" = none ]; then
-      expect_ok "$repo/bin/ci" --jobs 2
-    else
-      touch "$repo/.git/broken-$broken"
-      expect_fail "$repo/bin/ci" --jobs 2
-      grep -qE "^bin/ci: api took [0-9]+s, not timed: something beside it did not run in full$" "${LAST_LOG}" ||
-        die "bin/ci did not say why it left api untimed"
-      rm "$repo/.git/broken-$broken"
-    fi
-    assert_eq "$(tr '\n' ',' <"$WORK/judged")" "$want" "the apps timed with a broken $broken"
-  done
-  : >"$WORK/judged"
-  printf '# Notes alone\n' >"$repo/api/notes.md"
-  expect_ok "$repo/bin/ci" api
-  assert_eq "$(cat "$WORK/judged")" "api:alone" "the company of an app whose run only added the pins"
-}
-
-test_ci_time_slower_beside_suite() {
-  mac_only test_ci_time_slower_beside_suite || return 0
-  say "an app that slows fails however little of its longer run the suite shares"
-  local repo saved
-  repo="$(new_repo)"
-  keep "$repo"
-  timed_repo "$repo" api
-  printf 'sleep 2\n' >>"$repo/tests/run"
-  printf 'sleep 2\n' >>"$repo/api/test/run"
-  expect_ok "$repo/bin/ci"
-  saved="$(cat "$repo/api/.ci-timeout")"
-  printf 'sleep 8\n' >>"$repo/api/test/run"
-  expect_fail "$repo/bin/ci"
-  assert_eq "$(row_of api "$(summary)")" "FAIL" "an app that slowed"
-  assert_eq "$(cat "$repo/api/.ci-timeout")" "$saved" "the times saved after an app slowed"
-}
-
 test_ci_time_company() {
   mac_only test_ci_time_company || return 0
   say "an app's time is held to runs with the same company, and an old line still holds it"

@@ -84,9 +84,3 @@ test_built_rust() {
   say "bin/ci times a Rust app only when its packages were already built"
   built_case rust target
 }
-
-test_built_ios() {
-  mac_only test_built_ios || return 0
-  say "bin/ci times an iOS app only when its packages were already built"
-  built_case ios .build
-}

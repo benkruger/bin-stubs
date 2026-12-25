@@ -199,6 +199,60 @@ EOF
   PATH="$WORK/npm/bin:$PATH"
 }
 
+shipped_shellcheck() {
+  local real
+  real="$(command -v shellcheck)" || return 0
+  mkdir -p "$WORK/shellcheck"
+  cat >"$WORK/shellcheck/shellcheck" <<STUB
+#!/usr/bin/env bash
+real="$real" shipped="$SHIPPED"
+STUB
+  cat >>"$WORK/shellcheck/shellcheck" <<'STUB'
+dir="$PWD"
+rcs=("$HOME/.shellcheckrc" "${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc")
+while [ -n "$dir" ]; do
+  rcs+=("$dir/.shellcheckrc" "$dir/shellcheckrc")
+  dir="${dir%/*}"
+done
+for path in "$@"; do
+  rcs+=("${path%/*}/.shellcheckrc" "${path%/*}/shellcheckrc")
+done
+for path in "${rcs[@]}"; do
+  [ ! -f "$path" ] || exec "$real" "$@"
+done
+args=() dropped=0 left=0
+for path in "$@"; do
+  if [ ! -f "$path" ]; then
+    args+=("$path")
+  elif cmp -s "$path" "$shipped/$path"; then
+    dropped=1
+  else
+    args+=("$path")
+    left=1
+  fi
+done
+[ "$dropped" -eq 0 ] || [ "$left" -eq 1 ] || exit 0
+exec "$real" "${args[@]}"
+STUB
+  chmod +x "$WORK/shellcheck/shellcheck"
+  PATH="$WORK/shellcheck:$PATH"
+}
+
+test_shipped_shellcheck() {
+  say "a test repo's shellcheck leaves the unchanged shipped scripts to this repo's own lint, and no other script"
+  mkdir -p bin/lib
+  cp "$SHIPPED/bin/lib/tmp.sh" bin/lib/
+  expect_ok shellcheck bin/lib/tmp.sh
+  [ ! -s "${LAST_LOG}" ] || die "shellcheck ran on a shipped script"
+  printf '%s\n' "echo \$1" >>bin/lib/tmp.sh
+  expect_fail shellcheck -x bin/lib/tmp.sh
+  grep -q "SC2086" "${LAST_LOG}" || die "a shipped script a test changed went unchecked"
+  cp "$SHIPPED/bin/lib/tmp.sh" bin/lib/
+  printf 'enable=require-variable-braces\n' >.shellcheckrc
+  expect_fail shellcheck bin/lib/tmp.sh
+  grep -q "SC2250" "${LAST_LOG}" || die "a .shellcheckrc a test planted reached no shipped script"
+}
+
 test_fake_npm_version() {
   say "the fake npm holds the real one's package.json, so its version is read, not asked for"
   local npm

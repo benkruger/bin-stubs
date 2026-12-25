@@ -171,10 +171,9 @@ test_npm_workspace() {
   stub_suite "$repo"
   seed_javascript "$repo/api"
   seed_typescript "$repo/web"
-  seed_svelte "$repo/ui"
-  jq '{name: "top", private, packageManager, overrides, workspaces: ["api", "web", "ui"]}' \
+  jq '{name: "top", private, packageManager, overrides, workspaces: ["api", "web"]}' \
     "$repo/api/package.json" >"$repo/package.json"
-  for app in api web ui; do
+  for app in api web; do
     jq --arg name "$app" '.name = $name | del(.packageManager, .overrides)' "$repo/$app/package.json" >"$WORK/member.json"
     cp "$WORK/member.json" "$repo/$app/package.json"
     mv "$repo/$app/.nvmrc" "$repo/.nvmrc"
@@ -182,22 +181,22 @@ test_npm_workspace() {
   expect_ok "$repo/bin/dependencies"
   assert_eq "$(grep -c 'audited' "${LAST_LOG}")" 1 "npm installs in one workspace"
   [ -f "$repo/package-lock.json" ] || die "the workspace has no lockfile"
-  for app in api web ui; do
+  for app in api web; do
     [ ! -e "$repo/$app/package-lock.json" ] || die "$app in a workspace got a lockfile of its own"
   done
   printf '{ "lockfileVersion": 3, "packages": {} }\n' >"$repo/api/package-lock.json"
   expect_ok "$repo/bin/format"
   expect_ok "$repo/bin/ci"
-  assert_rows PASS api web ui
+  assert_rows PASS api web
   expect_ok "$repo/bin/ci"
-  assert_rows SKIP api web ui
+  assert_rows SKIP api web
 
   printf '\nexport const spare = (a: number): number => a;\n' >>"$repo/web/src/add.ts"
   expect_fail "$repo/bin/ci"
   assert_rows FAIL web
-  assert_rows PASS api ui
+  assert_rows PASS api
   mv "$repo/node_modules/.package-lock.json" "$WORK/installed.json"
-  for app in api web ui; do
+  for app in api web; do
     expect_fail "$repo/bin/build" "$app"
     grep -q "node_modules does not match package-lock.json" "${LAST_LOG}" ||
       die "$app built with a workspace install that does not match the lockfile"

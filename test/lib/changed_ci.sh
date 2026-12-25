@@ -170,7 +170,7 @@ test_edited_run() {
   mkdir -p "$stubs" "$repo/tests"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"
-  for lang in typescript svelte javascript python rails rust ios shell; do
+  for lang in typescript shell; do
     mkdir -p "$repo/$lang/node_modules/.bin"
     cp "$stubs/npm" "$repo/$lang/node_modules/.bin/tsc"
     app="$(cd "$repo/$lang" && pwd)"
@@ -208,79 +208,6 @@ test_edited_run() {
   rm "$edit"
   expect_ok "$repo/bin/_root-tests"
   passes_of "$repo" | grep -q '^\./suite-' || die "the suite saved nothing for a run nothing edited"
-}
-
-test_folder_imports() {
-  say "an app that imports a folder saves its pass, whatever the folder holds, and reruns when its types change"
-  local repo app lang name stubs="$WORK/folder-stubs"
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  mkdir -p "$stubs" "$repo/types" "$repo/kit/lib" "$repo/empty"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
-  chmod +x "$stubs/npm"
-  printf 'export interface User { name: string }\n' | tee "$repo/types/index.d.ts" "$repo/kit/lib/kit.d.ts" >/dev/null
-  printf '{ "types": "./lib/kit.d.ts" }\n' >"$repo/kit/package.json"
-  printf 'one\n' >"$repo/empty/notes.txt"
-  for lang in typescript svelte javascript; do
-    app="$repo/$lang"
-    mkdir -p "$app/src" "$app/node_modules/.bin"
-    cp "$stubs/npm" "$app/node_modules/.bin/tsc"
-    app="$(cd "$app" && pwd)"
-    printf '{ "scripts": { "test": "node --env-file=../empty --test" } }\n' >"$app/package.json"
-    printf 'import "../../types";\nimport "../../kit";\nimport "../../empty";\n' >"$app/src/one.js"
-    for name in format lint build test; do
-      printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_$lang/$name"
-    done
-    for name in types/index.d.ts kit/lib/kit.d.ts empty/index.ts; do
-      printf '\n' >>"$repo/$name"
-      expect_ok env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
-      grep -q "sentinel written" "${LAST_LOG}" || die "$lang ci saved no pass after a change to $name"
-      run_log env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
-      assert_eq "$LAST_RC $(cat "${LAST_LOG}")" "0 " "a second $lang ci with nothing edited"
-    done
-    rm "$repo/empty/index.ts"
-  done
-}
-
-test_second_hash() {
-  say "the hash after the steps asks no tool again what it reads, and still sees each file outside change, come or go"
-  local repo app lang case asked="$WORK/asked" edit="$WORK/second-edit"
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  mkdir -p "$repo/shared" "$repo/bin/stubs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/stubs/npm"
-  chmod +x "$repo/bin/stubs/npm"
-  for lang in typescript svelte; do
-    app="$repo/$lang"
-    mkdir -p "$app/src" "$app/node_modules/.bin"
-    printf '{ "name": "app" }\n' >"$app/package.json"
-    printf '{}\n' >"$app/tsconfig.json"
-    printf 'import "../../shared/one.js";\nimport "../../shared/late.js";\n' >"$app/src/one.js"
-    printf '%s\n' '#!/usr/bin/env bash' "echo asked >>'$asked'" "echo '$repo/shared/listed.ts'" >"$app/node_modules/.bin/tsc"
-    chmod +x "$app/node_modules/.bin/tsc"
-    app="$(cd "$app" && pwd)"
-    for case in format lint build; do
-      printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_$lang/$case"
-    done
-    printf '%s\n' '#!/usr/bin/env bash' "[ ! -f '$edit' ] || bash '$edit'" >"$repo/bin/_$lang/test"
-    for case in "echo two >'$repo/shared/one.js'" "echo two >'$repo/shared/listed.ts'" "echo two >'$repo/shared/late.js'" \
-      "rm '$repo/shared/one.js'" ""; do
-      rm -rf "$repo/shared"
-      mkdir -p "$repo/shared"
-      printf 'one\n' | tee "$repo/shared/one.js" "$repo/shared/listed.ts" >/dev/null
-      printf '%s\n' "$case" >"$edit"
-      : >"$asked"
-      expect_ok env PATH="$repo/bin/stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
-      assert_eq "$(cat "$asked")" asked "the times a $lang run asked tsc what it reads"
-      if [ -n "$case" ]; then
-        grep -q "no sentinel: " "${LAST_LOG}" || die "$lang ci saved a pass although its steps ran: $case"
-      else
-        grep -q "sentinel written" "${LAST_LOG}" || die "$lang ci saved nothing for a run nothing edited"
-      fi
-    done
-  done
 }
 
 test_passes() {

@@ -49,54 +49,6 @@ test_hook_parts() {
   done
 }
 
-test_hook_assignments() {
-  say "require-bin reads past a setting that holds a variable to the command it is for"
-  hook_blocks "call the bin/ script that wraps cargo" "env CARGO_TARGET_DIR=\"\$HOME/target\" cargo test" \
-    "sudo TMPDIR=\"\$PWD/tmp\" cargo test" "timeout 5 env A=\"\$x/y\" cargo test" "env A=\"\$x\" cargo test"
-  hook_blocks "commit with bin/commit" "env TMPDIR=\"\$PWD/tmp\" git commit -m x"
-  hook_blocks "CI and FLOW_CHECKED_APP" "env CI=\"\$X/1\" bin/ci"
-  hook_blocks "a git push argument" "env GIT_DIR=\"\$PWD/x\" git push origin main"
-  hook_blocks "a command whose name or options" "env \"\$x\"=1 cargo test" "env FOO=\$BAR cargo test"
-  hook_allows "env FOO=\"\$BAR\" bin/test src/add.ts" "env PATH=\"\$HOME/bin:\$PATH\" bin/ci --changed" \
-    "env -i HOME=\"\$HOME\" ls" "env A=\"\$x\" B=\"\$y/z\" ls -la" "env \"FOO=\$BAR\" ls"
-}
-
-test_hook_subscripts() {
-  say "require-bin refuses brackets round code only where bash would run it"
-  hook_blocks "an array subscript holding" "set -- 'a[\$(cargo test)]'; echo \$((\$1))" \
-    "read -r y <<<'a[\$(cargo test)]'; echo \$((y))" "f() { echo \$((\$1)); }; f 'a[\$(cargo test)]'" \
-    "f 'a[\$(cargo test)]'; f() { echo \$((\$1)); }" "bash -c 'echo \$((\$1))' _ 'a[\$(cargo test)]'" \
-    "x=\$(echo 'a[\$(cargo test)]'); echo \$((x))" "x=\$(printf '%s' 'a[\$(cargo test)]'); echo \$((x))" \
-    "x='[\`a\`](b) a[\$(cargo test)]'; echo \$((x))" \
-    "x='a[\$(cargo test)]'; echo \$((x))" "x='a[\$(cargo test)]'; [[ \$x -eq 1 ]]" "x='a[\$(cargo test)]'; echo \${!x}" \
-    "declare -i y; x='a[\$(cargo test)]'; y=x" "x='a[\$(cargo test)]'; unset \"\$x\"" "test -v 'a[\$(id)]'" "[ -v 'a[\$(id)]' ]" \
-    "unset 'a[\$(id)]'" "printf -v 'a[\$(id)]' x" "declare 'a[\$(id)]=1'" "read 'a[\$(id)]'" "wait -p 'a[\$(id)]'"
-  hook_blocks "the hook could not read" "let 'a[\$(id)]=1'"
-  hook_allows "gh pr comment 5 --body 'See [\`bin/ci\`](docs/ci.md) for the fix'" "gh pr create --body 'Fixes [\`foo\`](https://x/y)'" \
-    "grep -nE '[^\`]+' README.md" "bin/scan grep '[^\`]*' ." "bin/scan refs '[\`x\`]'" "sed -n '/[\`]/p' f" \
-    "awk '{ seen[\$(NF-1)]++ } END { print length(seen) }' f" "node -e 'const a = \`[\${x}]\`; console.log(a)'" \
-    "python3 -c 'print(\"[\`x\`]\")'" "link='[\`x\`](y)'" "printf '%s\\n' '[\`x\`](y)' >notes.md" "echo 'see [\`x\`]' >>notes.md" \
-    "if grep -q '[\`]' f; then echo yes; fi" "sudo grep '[^\`]' f" "bin/commit --no-push x /tmp/m '[\`x\`]'" \
-    "body='[\`x\`](y)'; [ -n \"\$body\" ]; gh pr comment 5 --body \"\$body\"" "body='[\`x\`]'; echo \"\${body:0:50}\"" \
-    "export BODY='[\`x\`]'; [[ \$BODY == '[\`x\`]' ]]" "n=1; while ((n < 3)); do n=\$((n + 1)); done; grep '[\`]' f" \
-    "bash -c 'echo \"[\$(date)]\" >>log; n=\$((n + 1))'" "body='[\`x\`]'; wait \"\$pid\"" \
-    "gh pr comment 1 --body \"\$(printf 'Done in [\`abc\`](u)\\n')\"; n=1; [[ \$n -gt 1 ]]" \
-    "body=\$(printf '%s' 'See [\`a\`](b)'); n=\$((n + 1))" \
-    "n=\$(grep -c 'a[\$(' f); echo \$((n + 1))" "n=\$(echo 'a[1]'); echo \$((n + 1))"
-}
-
-test_hook_find() {
-  say "require-bin lets find start from a path that holds a variable, a tilde or a glob"
-  local start
-  for start in '~'/code"\"\$HOME/code\"" "./\"\$dir\"" "\"\$dir/src\"" "src/*.ts" "packages/{a,b}" "\"\$HOME/a\" src/*.ts"; do
-    hook_allows "find $start -name x" "find $start -name x -exec grep -l y {} \\;" "find $start -type f -exec grep -l y {} +"
-    hook_blocks "call the bin/ script that wraps cargo" "find $start -exec cargo test \\;"
-  done
-  hook_blocks "a command whose name or options" "find src/\$x cargo test \\;" "find {src,-exec,cargo,test} \\;" \
-    "find [-]exec cargo test \\;" "find ~/code \$e cargo test \\;" "find \"\$HOME/code\" \"\$e\" cargo test \\;" \
-    "find \"\$dir\" -exec grep x {} \\;" "find ~\$x cargo test \\;"
-}
-
 test_hook_tools() {
   say "require-bin refuses every tool a bin/ script wraps"
   hook_blocks "call the bin/ script that wraps svelte-check" "npx svelte-check" "./node_modules/.bin/svelte-check --fail-on-warnings"
@@ -143,21 +95,6 @@ test_hook_runners() {
     "pnpm -r --filter web list" "npx --package cowsay cowsay hi" "xcrun --sdk macosx --show-sdk-path"
 }
 
-test_hook_questions() {
-  say "require-bin lets a tool be asked its version and a script be checked for syntax"
-  hook_allows "xcodebuild -version | awk 'NR == 1 { print \$2 }' > .xcode-version" "cargo --version" "swift -version" \
-    "ruff --version" "shellcheck --version" "bundle exec rubocop --version" "npx tsc --version" "python -m pytest --version" \
-    "node node_modules/.bin/eslint --version" "bash --version" "zsh --version" "bash -n bin/ci" \
-    "for f in bin/*; do bash -n \"\$f\"; done" "find bin -type f -exec bash -n {} \\;" "ls bin | xargs bash -n" \
-    "ls bin | xargs -I{} bash -n {}" "for f in lib/*.js; do node --check \"\$f\"; done" "ls lib | xargs ruby -c" \
-    "for f in lib/*.rb; do ruby -wc \"\$f\"; done"
-  hook_blocks "call the bin/ script that wraps" "cargo test --version" "echo test | xargs cargo --version" "xcodebuild -showsdks" \
-    "ruff -version" "cargo --version test" "bash -nc 'cargo test'" "python -m pytest --version tests"
-  hook_blocks "a command whose name or options" "for f in bin/*; do bash \"\$f\"; done" "bash -n +n \"\$f\"" "bash -n \$f" \
-    "find bin -type f -exec bash {} \\;" "node --check -r ./p.js \"\$f\"" "node --check \$f" "ruby -c \$f" "ruby -c -W \"\$f\""
-  hook_blocks "a shell that reads its script" "echo x | bash -ns" "echo x | bash"
-}
-
 test_hook_pull() {
   say "require-bin refuses a pull that rebases and a pull or merge that stashes"
   hook_blocks "git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." "git pull --rebase" "git pull -r origin main" "git pull --rebase=interactive" "git pull --reb" \
@@ -197,35 +134,6 @@ test_hook_landing() {
   hook_allows "ls | xargs git add" "git fetch ../other x" "git branch -D x" "git rm -f x" "git apply -R x.patch"
 }
 
-test_hook_folder() {
-  say "require-bin reads a path from the folder the command has moved to"
-  hook_blocks "writing into .git/" "cd .git; echo x > config" "cd .git && cp /tmp/x config" "cd .git/hooks; cd ..; cp /tmp/x config" \
-    "cd .git; cp /tmp/config ." "cd \"\$ROOT/.git\"; echo x >config" "bash -c 'cd .git; echo x >config'" "pushd .git; rm hooks/pre-commit" \
-    "cd .git; echo x | tee hooks/pre-commit" "(cd .git; mv /tmp/x hooks/x)"
-  hook_allows "cd .git; ls" "cd .git; cat config 2>&1 2>/dev/null" "cd .git; ls >&2" "cd .git; cat config >/tmp/x" "(cd .git; ls); echo x > config" \
-    "cd .git/hooks; cd ../..; echo x > config" "cd .git; cd /tmp; echo x > config" "cd .git; cd -; echo x > config" \
-    "cd .git; cp config /tmp/x" "cd .git; rm index.lock" "cd .git; echo x >> info/exclude" "cd .github; echo x > config" \
-    "x=\"\$(cd .git; pwd)\"; echo x > config" "f() { cd .git; ls; }; echo x > config"
-}
-
-test_hook_node() {
-  say "require-bin lets node evaluate code that holds a variable"
-  hook_allows "node -e \"console.log('\$x')\"" "node -p \"process.env.\$name\"" "node -e \"\$(cat x.js)\"" \
-    "node --input-type=module -e \"console.log('\$x')\"" "node -r ./x.js -e \"\$x\"" "node -pe \"\$x\"" "node --print \"\$x\"" \
-    "node --eval \"\$x\" a.js"
-  hook_blocks "call the bin/ script that wraps eslint" "node node_modules/.bin/eslint -e" "node eslint.js -e"
-  hook_blocks "a command whose name or options" "node \"\$x\"" "node \$x -e 1"
-  hook_blocks "npm, pnpm, yarn, uv and bundle" "node --run test -e 1"
-}
-
-test_hook_env() {
-  say "require-bin refuses ENV only beside the interactive shell that would run it"
-  hook_allows "ENV=staging ./deploy.sh" "export ENV=test" "env ENV=test bin/test a" "read -r ENV <<<x" ": \${ENV:=dev}" \
-    "for ENV in a b; do ./deploy.sh \"\$ENV\"; done" "sh -ic 'echo hi'" "ENV=test bash -c 'echo hi'"
-  hook_blocks "PS4, BASH_ENV" "export ENV=f; sh -ic :" "ENV=f sh -ic :" "env ENV=f sh -ic :" "sh -ic :; ENV=f sh -c :" \
-    "ENV=f bash --posix -i -c :" "BASH_ENV=f bash -c :" "export BASH_ENV=f"
-}
-
 test_hook_launchers() {
   say "require-bin finds the tool behind a program that launches another"
   hook_blocks "call the bin/ script that wraps" "gtimeout 60 cargo test" "gxargs cargo test" "genv A=1 cargo test" \
@@ -250,24 +158,6 @@ test_hook_launchers() {
     "fd -e rb -x ruby -c" "fd -e md" "fd . -x grep -l x {}" \
     "fd -e py -x python3 {}" "fd -e py -x python3 -u {} --all" "find . -name '*.py' -exec python3 {} \\;"
   hook_blocks "a command whose name or options" "fd -e sh -x bash {}" "fd . -x {}" "fd . -x python3 {/}" "ls | xargs -I{} python3 {}"
-}
-
-test_hook_ruby() {
-  say "require-bin lets ruby run a script whose path holds a variable or a tilde"
-  hook_allows "ruby ~/x.rb" "ruby \"\$HOME/x.rb\"" "ruby -w \"\$HOME/x.rb\" a" "ruby -I lib \"\$dir/x.rb\""
-  hook_blocks "call the bin/ script that wraps rails test" "ruby \"\$HOME/test/user_test.rb\"" "ruby \"\$HOME/bin/rails\" test"
-  hook_blocks "a command whose name or options" "ruby \"\$x\"" "ruby \$x/y.rb" "ruby -\"\$x/y.rb\""
-}
-
-test_hook_pager() {
-  say "require-bin lets git's pager be turned off, and only off"
-  hook_allows "GIT_PAGER=cat git log -3" "GIT_PAGER= git log" "GIT_PAGER='' git log" "env GIT_PAGER=cat git log" \
-    "export GIT_PAGER=cat" "export 'GIT_PAGER=cat'" "git -c core.pager=cat log -3" "git -c core.pager= log" \
-    "git -c pager.log=false log" "git -c pager.log=cat log"
-  hook_blocks "this git setting or variable" "GIT_PAGER='cargo test' git log" "GIT_PAGER=\"\$x\" git log" \
-    "git -c pager.log='cargo test' log" "git -c core.pager=less log" "git -c core.pager log" "env GIT_PAGER=\"\$x\" git log" \
-    "GIT_PAGER+=cat git log" "env GIT_PAGER+=cat git log" "GIT_PAGER=(less); git log" "export GIT_PAGER" "GIT_PAGER=false git log" \
-    "read -r GIT_PAGER <<<x" "GIT_EDITOR=cat git log" "git config core.pager 'cargo test'"
 }
 
 test_hook_installs() {

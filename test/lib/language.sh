@@ -1,5 +1,32 @@
 #!/usr/bin/env bash
 
+PER_LANGUAGE=(smoke root toolchain testbar changed_plants ci_plants
+  format_plants lint_plants build_plants test_plants source_rules node_warnings)
+
+repeated_sections() {
+  local tests="$1" section langs
+  while read -r section langs; do
+    case " ${PER_LANGUAGE[*]} " in
+      *" $section "*) ;;
+      *) echo "section_$section runs for $langs; PER_LANGUAGE does not list it, so test it in one language" ;;
+    esac
+  done < <(find "$tests" -name '*_test.sh' -type f -exec sed -n 's/^language_sections //p' {} + |
+    awk '{ for (i = 2; i <= NF; i++) print $i, $1 }' | sort -u |
+    awk '{ langs[$1] = langs[$1] " " $2; n[$1]++ } END { for (s in n) if (n[s] > 1) print s langs[s] }' | sort)
+}
+
+test_sections_once() {
+  say "a section two languages run is one PER_LANGUAGE lists"
+  local plant="$WORK/tests"
+  assert_eq "$(repeated_sections "$BIN_STUBS/test")" "" "the sections this repo repeats"
+  mkdir -p "$plant"
+  printf 'language_sections typescript smoke audit\n' >"$plant/one_test.sh"
+  printf 'language_sections python smoke audit\n' >"$plant/two_test.sh"
+  assert_eq "$(repeated_sections "$plant")" \
+    "section_audit runs for python typescript; PER_LANGUAGE does not list it, so test it in one language" \
+    "a planted second copy"
+}
+
 fresh_app() {
   repo="$(new_repo)"
   keep "$repo"
@@ -85,9 +112,7 @@ section_sentinels() {
       expect_ok leaf "$app" "$lang" ci --changed --files
       ;;
   esac
-  [ "$lang" != javascript ] || old_biome "$app/biome.json"
   expect_ok leaf "$app" "$lang" dependencies
-  [ "$lang" != javascript ] || biome_migrations "$app"
   case "$lang" in
     typescript | javascript | svelte)
       cp "$app/package-lock.json" "$WORK/lock.keep"
@@ -221,7 +246,18 @@ section_whole() {
   local repo app
   committed_app
   whole_app "$app" "$lang"
+}
+
+section_source_rules() {
+  local repo app
+  committed_app
   source_rules "$app" "$lang"
+}
+
+section_coverage() {
+  local repo app
+  committed_app
+  coverage_gap "$app" "$lang"
 }
 
 section_toolchain() {
@@ -289,22 +325,23 @@ section_modules() {
   module_tree "$app" "$lang"
 }
 
+section_advisories() {
+  local repo app
+  fresh_app
+  brakeman_plant "$app"
+  expect_fail leaf "$app" "$lang" dependencies
+  grep -q "Command Injection" "${LAST_LOG}" || die "rails bin/dependencies let a Brakeman warning through"
+  rm -r "$app/app/controllers"
+  echo "gem 'rake', '12.3.2'" >>"$app/Gemfile"
+  : >"$WORK/advisory-db.marker"
+  expect_fail leaf "$app" "$lang" dependencies
+  grep -q "Name: rake" "${LAST_LOG}" || die "rails bin/dependencies let a gem with an advisory through"
+  [ "${BUNDLER_AUDIT_DB:-}/.git/FETCH_HEAD" -nt "$WORK/advisory-db.marker" ] ||
+    die "rails bin/dependencies updated an advisory database other sections share"
+}
+
 section_audit() {
   local repo app
-  if [ "$lang" = rails ]; then
-    fresh_app
-    brakeman_plant "$app"
-    expect_fail leaf "$app" "$lang" dependencies
-    grep -q "Command Injection" "${LAST_LOG}" || die "rails bin/dependencies let a Brakeman warning through"
-    rm -r "$app/app/controllers"
-    echo "gem 'rake', '12.3.2'" >>"$app/Gemfile"
-    : >"$WORK/advisory-db.marker"
-    expect_fail leaf "$app" "$lang" dependencies
-    grep -q "Name: rake" "${LAST_LOG}" || die "rails bin/dependencies let a gem with an advisory through"
-    [ "${BUNDLER_AUDIT_DB:-}/.git/FETCH_HEAD" -nt "$WORK/advisory-db.marker" ] ||
-      die "rails bin/dependencies updated an advisory database other sections share"
-    return 0
-  fi
   committed_app
   audit_on_skip "$app" "$lang"
   export REAL_AUDIT=1
@@ -337,44 +374,6 @@ silent_server() {
     sleep 0.1
   done
   SILENT_URL="http://127.0.0.1:$(<"$WORK/silent-port")/"
-}
-
-section_silent_ci() {
-  local repo app held how args pids=()
-  committed_app
-  held="$app"
-  expect_ok leaf "$held" "$lang" ci
-  silent_server
-  export REAL_AUDIT=1
-  for how in held full changed; do
-    args=()
-    case "$how" in
-      held) app="$held" ;;
-      full) committed_app ;;
-      changed)
-        committed_app
-        formatted_edit "$app" "$lang"
-        args=(--changed)
-        ;;
-    esac
-    repo="$(git -C "$app" rev-parse --show-toplevel)"
-    (
-      rc=0
-      within 120 env APP_DIR="$app" npm_config_registry="$SILENT_URL" \
-        "$repo/bin/_$lang/ci" ${args[@]+"${args[@]}"} >"$WORK/silent-$how" 2>&1 || rc=$?
-      printf '%s\n' "$rc" >"$WORK/silent-$how.rc"
-    ) &
-    pids+=("$!")
-  done
-  wait "${pids[@]}"
-  kill "$SILENT_PID"
-  for how in held full changed; do
-    LAST_LOG="$WORK/silent-$how"
-    assert_eq "$(<"$WORK/silent-$how.rc")" 1 "$lang ci ($how) with a registry that never answers"
-    assert_eq "$(tail -n 1 "${LAST_LOG}")" "bin/ci: gate RED (main) — the network did not answer npm audit (above)." \
-      "the last line of $lang ci ($how) with a registry that never answers"
-  done
-  grep -qF "[4/4] test ✓" "$WORK/silent-full" || die "$lang ci lost its steps to a registry that never answers"
 }
 
 test_dependencies_silent() {

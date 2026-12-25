@@ -28,8 +28,6 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/config_reads.sh"
 # shellcheck source=hash_places.sh
 . "$HERE/lib/hash_places.sh"
-# shellcheck source=shell_plants.sh
-. "$HERE/lib/shell_plants.sh"
 # shellcheck source=root.sh
 . "$HERE/lib/root.sh"
 # shellcheck source=guards.sh
@@ -72,6 +70,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/format_plants.sh"
 # shellcheck source=ci_plants.sh
 . "$HERE/lib/ci_plants.sh"
+# shellcheck source=smoke.sh
+. "$HERE/lib/smoke.sh"
 # shellcheck source=changed_plants.sh
 . "$HERE/lib/changed_plants.sh"
 # shellcheck source=changed_ci.sh
@@ -109,6 +109,7 @@ start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
 export XDG_CACHE_HOME="$WORK/cache"
 clean_audits
+shipped_shellcheck
 
 run_test() {
   WORK="$WORK/$1"

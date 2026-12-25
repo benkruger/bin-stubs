@@ -414,5 +414,6 @@ test_shell_longest_first() {
 
 test_shell_format() { lang_format shell; }
 test_python_dependencies() { lang_dependencies python; }
+test_svelte_dependencies() { lang_dependencies svelte; }
 test_rust_dependencies() { lang_dependencies rust; }
 test_shell_dependencies() { lang_dependencies shell; }

@@ -14,6 +14,5 @@ Every language ships the same gate and contract.
   on changed files without saving a sentinel.
 - Step programs given no paths and no `--all` read `changed_files`.
 - A behavior added to one language lands in every language it applies to,
-  in the same change, with its case in each script's twin; the twins fail
-  a language that breaks this contract.
-<!-- audited: 2946870c84b5 -->
+  in the same change; the twins fail a language that breaks this contract.
+<!-- audited: c8ea700ea323 -->

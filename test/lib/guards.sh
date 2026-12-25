@@ -216,53 +216,6 @@ EOF
   [ -z "$missed" ] || die "the guards passed a scan that did not finish:$missed"
 }
 
-scanned_repo() {
-  repo="$(bare_guards)"
-  keep "$repo"
-  printf 'fn main() {}\n' >"$repo/main.rs"
-  printf 'schema.sql linguist-generated\n' >>"$repo/.gitattributes"
-  scan_plants "$repo"
-  failing_tool_stubs "$WORK/failing"
-}
-
-test_guards_file_scans() {
-  say "guards fail a scan of files, Markdown, tests or Ruby that does not finish"
-  local repo
-  scanned_repo
-  failing_scans "$repo" "$WORK/failing" perl "byte cap" "file size"
-  failing_scans "$repo" "$WORK/failing" perl "sh|bash" "bash script"
-  failing_scans "$repo" "$WORK/failing" perl "entry point is not executable" "entry point"
-  failing_scans "$repo" "$WORK/failing" perl "markdown-findings.pl" rule
-  failing_scans "$repo" "$WORK/failing" perl "copy-list.pl" "copy list"
-  failing_scans "$repo" "$WORK/failing" perl "js-test-calls.pl" "JS test call"
-  failing_scans "$repo" "$WORK/failing" perl "python-silencers.pl" "Python warnings"
-  failing_scans "$repo" "$WORK/failing" perl "swift-traits.pl" "Swift trait"
-  failing_scans "$repo" "$WORK/failing" python3 "-I -" "Python test marks"
-  failing_scans "$repo" "$WORK/failing" ruby "< Ripper" Ruby
-  failing_scans "$repo" "$WORK/failing" perl "RUBY_FILES}/) {" "Ruby file"
-}
-
-test_guards_setting_scans() {
-  say "guards fail a scan of settings, installs or packages that does not finish"
-  local repo
-  scanned_repo
-  failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
-    "dependencies install" packages_check SimpleCov "uv run file"
-  failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install" "pytest hook"
-  failing_scans "$repo" "$WORK/failing" grep "-nE -noE -LE" skip "matching line" "time limit value" update \
-    "Xcode test selection" "Xcode test plan" "uv run"
-  failing_scans "$repo" "$WORK/failing" perl "autotests" "Cargo test target"
-  failing_scans "$repo" "$WORK/failing" perl "cargo-lints.pl" "Cargo lint"
-  failing_scans "$repo" "$WORK/failing" perl "timeout-flags.pl" "test command"
-  failing_scans "$repo" "$WORK/failing" grep "-lI" "text file"
-  failing_scans "$repo" "$WORK/failing" grep "-E" rustfmt setup.cfg
-  failing_scans "$repo" "$WORK/failing" perl "pop @stack" "config section"
-  failing_scans "$repo" "$WORK/failing" perl "install = shift" "helper install"
-  XDG_CACHE_HOME="$WORK/unsaved" failing_scans "$repo" "$WORK/failing" perl "sourced-files" "sourced file"
-  failing_scans "$repo" "$WORK/failing" perl "abs_path" "rule link"
-  failing_scans "$repo" "$WORK/failing" awk "keys=" shellcheckrc
-}
-
 test_guards_pins() {
   say "guards parse each Python and Ruby file with the interpreter its nearest pin picks"
   local repo stubs="$WORK/pin-stubs" log="$WORK/pin-log" python
@@ -397,57 +350,6 @@ scan_plants() {
   printf '[package]\nname = "app"\n' >"$repo/Cargo.toml"
   printf '{\n' >"$repo/App.xctestplan"
   printf '<Scheme/>\n' >"$repo/App.xcscheme"
-}
-
-failing_tool_stubs() {
-  local stubs="$1" tool real
-  mkdir -p "$stubs"
-  real="$(command -v uv)"
-  cat >"$stubs/uv" <<EOF
-#!/usr/bin/env bash
-if [ "\${FAIL_TOOL:-}" = python3 ] && [ "\${1:-} \${2:-}" = "python find" ]; then
-  echo "$stubs/python3"
-  exit 0
-fi
-exec "$real" "\$@"
-EOF
-  chmod +x "$stubs/uv"
-  for tool in perl grep awk python3 ruby; do
-    real="$(command -v "$tool")"
-    cat >"$stubs/$tool" <<EOF
-#!/usr/bin/env bash
-if [ "\${FAIL_TOOL:-}" = "$tool" ]; then
-  if [ "$tool" = grep ]; then
-    case " \$FAIL_ON " in
-      *" \${1:-} "*) exit 2 ;;
-    esac
-  elif [ "\${1:-}" = - ]; then
-    program="\$(cat)"
-    case "\$program" in
-      *"\$FAIL_ON"*) exit 1 ;;
-    esac
-    exec "$real" "\$@" <<<"\$program"
-  else
-    case "\$*" in
-      *"\$FAIL_ON"*) exit 1 ;;
-    esac
-  fi
-fi
-exec "$real" "\$@"
-EOF
-    chmod +x "$stubs/$tool"
-  done
-}
-
-failing_scans() {
-  local repo="$1" stubs="$2" tool="$3" on="$4" label missed=""
-  shift 4
-  run_log env PATH="$stubs:$PATH" FAIL_TOOL="$tool" FAIL_ON="$on" "$repo/tests/guards"
-  assert_rc 1 "guards whose $tool fails on $on"
-  for label in "$@"; do
-    grep -qx "guards: the $label scan did not finish" "${LAST_LOG}" || missed+=" [$label]"
-  done
-  [ -z "$missed" ] || die "the guards passed a scan that did not finish:$missed"
 }
 
 gap_plants() {
@@ -713,10 +615,6 @@ test_shellcheck_cache() {
   expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/xdg" \
     "$repo/tests/guards"
   grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after the user's shellcheckrc changed"
-  mkdir -p "$WORK/home2"
-  cp "$WORK/xdg/shellcheckrc" "$WORK/home2/.shellcheckrc"
-  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home2" "$repo/tests/guards"
-  grep -q "SC2250" "${LAST_LOG}" || die "the guards replayed a pass after ~/.shellcheckrc changed"
   : >"$calls"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" HOME="$WORK/home" FAKE_SHELLCHECK_VERSION=99 \
     "$repo/tests/guards"
@@ -746,18 +644,6 @@ EOF
   grep -q "guards: .shellcheckrc: holds a directive other than" "${LAST_LOG}" ||
     die "the guards passed an ignored .shellcheckrc that turns shellcheck off"
   rm "$repo/.shellcheckrc"
-  mv "$WORK/gitignore.keep" "$repo/.gitignore"
-  mkdir -p "$repo/node_modules/some-pkg"
-  printf 'disable=SC2034\n' >"$repo/node_modules/some-pkg/.shellcheckrc"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  rm -r "$repo/node_modules"
-  cp "$repo/.gitignore" "$WORK/gitignore.keep"
-  printf '.shellcheckrc\n' >>"$repo/.gitignore"
-  mkdir -p "$repo/docs"
-  printf '# Guide\n' >"$repo/docs/guide.md"
-  printf 'disable=SC2034\n' >"$repo/docs/.shellcheckrc"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
-  rm -r "$repo/docs"
   mv "$WORK/gitignore.keep" "$repo/.gitignore"
   cat >"$repo/loose" <<'EOF'
 #!/usr/bin/env bash

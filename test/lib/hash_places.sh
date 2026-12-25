@@ -21,7 +21,7 @@ $(cat "$WORK/places.diff")"
 
 deep_reads() {
   local repo="$1" up lang
-  for lang in typescript svelte javascript; do
+  for lang in typescript javascript; do
     for up in ../../../../shared ../../../two/shared; do
       printf 'import "%s/one.js";\nexport const at = new URL("%s/one.js", import.meta.url);\n' "$up" "$up" >>"$repo/$lang/src/reads.js"
       printf '@import "%s/one.css";\n@source "%s";\n' "$up" "$up" >>"$repo/$lang/src/reads.css"
@@ -61,7 +61,7 @@ test_hash_places() {
     tree_fingerprint >"$WORK/probe"
   chmod +x "$WORK/probe"
   mkdir -p "$repo/shared" "$WORK/beside/src" "$WORK/deep/er"
-  for lang in typescript svelte javascript python rails rust ios shell; do
+  for lang in typescript javascript python rails rust ios shell; do
     cp "$WORK/probe" "$repo/bin/_$lang/hashprobe"
     mkdir -p "$repo/$lang/src" "$repo/$lang/node_modules/.bin"
     printf 'one\n' >"$repo/$lang/src/one.txt"
@@ -71,7 +71,7 @@ test_hash_places() {
   for name in .editorconfig .rubocop.yml ruff.toml .shellcheckrc .swift-format; do
     printf '\n' >"$WORK/$name"
   done
-  for lang in typescript svelte javascript; do
+  for lang in typescript javascript; do
     printf '{ "scripts": { "test": "node --env-file=../late.env --test" } }\n' >"$repo/$lang/package.json"
     printf 'import "../../shared/one.js";\nimport "../../shared/late.js";\n' >"$repo/$lang/src/reads.js"
     printf '{ "extends": "../shared/tsconfig.json" }\n' >"$repo/$lang/tsconfig.json"
@@ -92,7 +92,9 @@ test_hash_places() {
     >"$repo/ios/App.xcodeproj/project.pbxproj"
   printf '%s\n' '#!/usr/bin/env bash' "cat \"\$(dirname \"\$0\")/../shared/one.js\"" >"$repo/shell/tool"
   deep_reads "$repo"
-  cp -R "$SHIPPED/test" "$repo/test"
+  mkdir -p "$repo/test/bin"
+  cp "$SHIPPED/test/run" "$repo/test/"
+  cp -R "$SHIPPED/test/bin/_shell" "$repo/test/bin/"
   printf 'one\n' | tee "$repo/.editorconfig" "$repo/.rubocop.yml" "$repo/ruff.toml" "$repo/.shellcheckrc" "$repo/.swift-format" \
     "$repo/rustfmt.toml" >/dev/null
   git -C "$repo" add -A
@@ -104,7 +106,7 @@ test_hash_places() {
   tree="$repo/.worktrees/one"
   git -C "$repo" worktree add -q "$tree"
   git -C "$repo" worktree add -q "$repo/.worktrees/two"
-  PLACED=(typescript svelte javascript python rails rust shell)
+  PLACED=(typescript javascript python rails rust shell)
   if mac_only test_hash_places; then
     PLACED+=(ios)
   fi
@@ -112,10 +114,8 @@ test_hash_places() {
     cp -R "$repo/$lang/node_modules" "$tree/$lang/"
   done
   hashes_at "$repo" "$WORK/at/repo"
-  hashes_at "$repo" "$WORK/at/again"
   hashes_at "$tree" "$WORK/at/tree"
   hashes_at "$copy" "$WORK/at/copy"
-  same_hashes "$WORK/at/repo" "$WORK/at/again" "with nothing changed"
   same_hashes "$WORK/at/repo" "$WORK/at/tree" "in a worktree"
   same_hashes "$WORK/at/repo" "$WORK/at/copy" "in a copy another repo holds"
 

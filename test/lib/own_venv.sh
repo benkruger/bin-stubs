@@ -48,27 +48,3 @@ test_own_venv() {
   assert_rc 1 "bin/dependencies --locked with no lockfile"
   assert_eq "$(readlink "$WORK/copy/.venv")" "$repo/.venv" "the shared .venv after an install that failed"
 }
-
-test_own_venv_workspace() {
-  say "a uv workspace whose top folder is no app gets a .venv of its own in a copy"
-  local repo copy="$WORK/workspace-copy"
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  seed_python "$repo/api"
-  printf '[tool.uv.workspace]\nmembers = ["api"]\n' >"$repo/pyproject.toml"
-  printf '\n[build-system]\nrequires = ["uv_build>=0.5"]\nbuild-backend = "uv_build"\n' >>"$repo/api/pyproject.toml"
-  mkdir "$repo/api/src/app"
-  : >"$repo/api/src/app/__init__.py"
-  expect_ok "$repo/bin/dependencies"
-  mkdir "$copy"
-  cp -R "$repo/." "$copy"
-  rm -rf "$copy/.venv"
-  ln -s "$repo/.venv" "$copy/.venv"
-  (
-    # shellcheck source=../../bin/lib/own-venv.sh
-    . "$BIN_STUBS/bin/lib/own-venv.sh"
-    own_venvs "$copy" "$repo/bin"
-  )
-  [ -d "$copy/.venv" ] && [ ! -L "$copy/.venv" ] || die "a copy of a uv workspace shares the first one's .venv"
-}

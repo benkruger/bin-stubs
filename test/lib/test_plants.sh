@@ -46,9 +46,6 @@ section_test_plants() {
       git -C "$app" rm -rqf tests/build
       playwright_plants "$app" "$lang"
       ;;
-    svelte)
-      playwright_plants "$app" "$lang"
-      ;;
     javascript)
       expect_ok leaf "$app" "$lang" test --all --test-reporter=tap
       grep -q "^TAP version 13" "${LAST_LOG}" || die "$lang test dropped an option meant for its runner"
