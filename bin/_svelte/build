@@ -17,6 +17,8 @@ packages_check "$PWD" || exit 1
 . "$here/../lib/apps.sh"
 # shellcheck source=../lib/tsconfig.sh
 . "$here/../lib/tsconfig.sh"
+# shellcheck source=../lib/warnings.sh
+. "$here/../lib/warnings.sh"
 scratch="$(tmp_dir bin-svelte-build)"
 check="$(node_bin svelte-check)"
 
@@ -35,9 +37,7 @@ if [ "$root_app" -eq 1 ]; then
 fi
 
 status=0
-if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
-  npm run build || status=1
-fi
+app_build || status=1
 
 if [ ! -f tsconfig.json ]; then
   ignored="dist,build,coverage"
@@ -48,30 +48,83 @@ if [ ! -f tsconfig.json ]; then
   exit "$status"
 fi
 
-git ls-files -z --cached --others --exclude-standard -- '*.svelte' '*.ts' '*.tsx' '*.mts' '*.cts' >"$scratch/sources"
-sources=()
-while IFS= read -r -d '' path; do
-  [ -f "$path" ] || continue
-  top="${path%%/*}"
-  if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
-    continue
+own_files() {
+  local path top
+  while IFS= read -r -d '' path; do
+    [ -f "$path" ] || continue
+    top="${path%%/*}"
+    if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
+      continue
+    fi
+    printf '%s\n' "$path"
+  done < <(git ls-files -z --cached --others --exclude-standard -- "$@")
+}
+
+shown_at() {
+  printf '%s/%s.shown\n' "$scratch" "$(tr / _ <<<"$1")"
+}
+
+config="$(shown_at tsconfig.json)"
+tsc="$(node_bin tsc)"
+show_config() {
+  if "$tsc" --showConfig -p "$1" >"$config" 2>&1; then
+    return 0
   fi
-  sources+=("$path")
-done <"$scratch/sources"
-own="$(type_lookup_dir "$scratch")" || exit 1
-jq -n --arg root "$(pwd -P)" '{extends: ($root + "/tsconfig.json"), include: [], exclude: [],
-  files: [$ARGS.positional[] | $root + "/" + .]}' --args ${sources[@]+"${sources[@]}"} >"$own/tsconfig.json"
-config="$scratch/shown.json"
-if ! "$(node_bin tsc)" --showConfig -p "$own/tsconfig.json" >"$config" 2>&1; then
+  if grep -qE "error TS1800[23]:" "$config"; then
+    echo '{}' >"$config"
+    return 0
+  fi
   cat "$config" >&2
-  exit 1
-fi
-loose="$(tsconfig_loose "$config")"
-if [ -n "$loose" ]; then
-  printf '%s\n' "$loose" >&2
-  status=1
+  return 1
+}
+
+own_files '*.svelte' '*.ts' '*.tsx' '*.mts' '*.cts' >"$scratch/sources"
+own_files '*.js' '*.jsx' '*.mjs' '*.cjs' >"$scratch/scripts"
+: >"$scratch/taken"
+show_config tsconfig.json || exit 1
+projects=(tsconfig.json)
+if jq -e '(.files // []) == [] and (.references // []) != []' "$config" >/dev/null; then
+  projects=()
+  while IFS= read -r path; do
+    [ ! -d "$path" ] || path="$path/tsconfig.json"
+    config="$(shown_at "${path#./}")"
+    show_config "$path" || exit 1
+    if jq -e 'any(.include[]?; endswith(".svelte"))' "$config" >/dev/null; then
+      projects=("${path#./}" ${projects[@]+"${projects[@]}"})
+    else
+      projects+=("${path#./}")
+    fi
+  done < <(jq -r '.references[].path' "$config")
 fi
 
-skipped_declarations "$config" ${sources[@]+"${sources[@]}"} || status=1
-"$check" --tsconfig "$own/tsconfig.json" --fail-on-warnings || status=1
+for ((i = ${#projects[@]} - 1; i >= 0; i--)); do
+  project="${projects[$i]}"
+  config="$(shown_at "$project")"
+  jq -r --arg dir "$(dirname "$project")/" '.compilerOptions.checkJs as $js | .files[]?
+    | select($js or (test("[.][cm]?jsx?$") | not)) | $dir + ltrimstr("./") | ltrimstr("./") | sub("^[^/]+/[.][.]/"; "")' "$config" >"$scratch/listed"
+  files=()
+  while IFS= read -r path; do
+    files+=("$path")
+  done < <(awk -v rest="$i" 'FILENAME == ARGV[1] { listed[$0]; next }
+    FILENAME == ARGV[2] { taken[$0]; next }
+    (($0 in listed) && (!($0 in taken) || /[.]d[.][cm]?ts$/)) || (rest == 0 && FILENAME == ARGV[3] && !($0 in taken))' \
+    "$scratch/listed" "$scratch/taken" "$scratch/sources" "$scratch/scripts")
+  [ "${#files[@]}" -gt 0 ] || continue
+  printf '%s\n' "${files[@]}" >>"$scratch/taken"
+
+  mkdir "$scratch/$i"
+  own="$(type_lookup_dir "$scratch/$i")" || exit 1
+  jq -n --arg root "$(pwd -P)" --arg project "$project" '{extends: "\($root)/\($project)", include: [], exclude: [],
+    files: [$ARGS.positional[] | "\($root)/\(.)"]}' --args "${files[@]}" >"$own/tsconfig.json"
+  if ! jq -e .compilerOptions "$config" >/dev/null; then
+    show_config "$own/tsconfig.json" || exit 1
+  fi
+  loose="$(tsconfig_loose "$config" "$tsc")"
+  if [ -n "$loose" ]; then
+    printf '%s\n' "$loose" >&2
+    status=1
+  fi
+  skipped_declarations "$config" "${files[@]}" || status=1
+  "$check" --tsconfig "$own/tsconfig.json" --fail-on-warnings || status=1
+done
 exit "$status"

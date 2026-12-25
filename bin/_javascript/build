@@ -7,6 +7,8 @@ cd "$root"
 . "$here/../lib/tmp.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
+# shellcheck source=../lib/warnings.sh
+. "$here/../lib/warnings.sh"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
@@ -40,9 +42,7 @@ for arg in "$@"; do
 done
 
 status=0
-if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
-  npm run build || status=1
-fi
+app_build || status=1
 
 if [ "$all" -eq 1 ]; then
   listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"

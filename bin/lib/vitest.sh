@@ -103,7 +103,7 @@ vitest_files() {
   run=("$(node_bin vitest)" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
     --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
     --coverage --coverage.provider=v8
-    --coverage.reporter=json-summary "--coverage.reportsDirectory=$covdir"
+    --coverage.reporter=json-summary --coverage.reporter=json "--coverage.reportsDirectory=$covdir"
     --reporter=default --reporter=json "--outputFile.json=$covdir/results.json")
   root_app=0
   if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
@@ -267,7 +267,7 @@ vitest_files() {
     fi
     read -r funcs lines branches stmts <<<"$cov"
     if [ "$cov" != "100.00 100.00 100.00 100.00" ]; then
-      echo "bin/test: $src at $funcs functions, $lines lines, $branches branches, $stmts statements (need 100% each)" >&2
+      echo "bin/test: $src at $funcs functions, $lines lines, $branches branches, $stmts statements (need 100% each)$(uncovered_lines "$covdir" "$src")" >&2
       ratchet=1
     fi
   done

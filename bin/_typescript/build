@@ -24,6 +24,8 @@ listed="$scratch/listed"
 . "$here/../lib/apps.sh"
 # shellcheck source=../lib/tsconfig.sh
 . "$here/../lib/tsconfig.sh"
+# shellcheck source=../lib/warnings.sh
+. "$here/../lib/warnings.sh"
 root_app=0
 if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
   root_app=1
@@ -48,9 +50,7 @@ else
   shown=$!
 fi
 status=0
-if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
-  npm run build || status=1
-fi
+app_build || status=1
 writes_nothing=(--noEmit --incremental --tsBuildInfoFile "$scratch/build.tsbuildinfo")
 [ "${#siblings[@]}" -gt 0 ] || "$tsc" "${writes_nothing[@]}" || status=1
 if [ -n "$shown" ]; then
@@ -69,7 +69,7 @@ if [ "${#siblings[@]}" -gt 0 ]; then
   "$tsc" "${writes_nothing[@]}" -p "$own/tsconfig.json" || status=1
 fi
 
-loose="$(tsconfig_loose "$config")"
+loose="$(tsconfig_loose "$config" "$tsc")"
 if [ -n "$loose" ]; then
   printf '%s\n' "$loose" >&2
   status=1

@@ -154,6 +154,17 @@ no_coverage() {
   fi
 }
 
+uncovered_lines() {
+  [ -f "$1/coverage-final.json" ] || return 0
+  jq -r --arg real "$(pwd -P)/$2" --arg logical "$PWD/$2" '(.[$real] // .[$logical] // empty) as $file
+    | [($file.s | to_entries[] | select(.value == 0) | $file.statementMap[.key].start.line),
+      ($file.f | to_entries[] | select(.value == 0) | $file.fnMap[.key].loc.start.line),
+      ($file.b | to_entries[] | .key as $branch | .value | to_entries[] | select(.value == 0)
+        | $file.branchMap[$branch].locations[.key].start.line)]
+    | unique | map(select(. != null)) | select(length > 0)
+    | "; not covered: line " + (.[:10] | join(", "))' "$1/coverage-final.json"
+}
+
 settings_only() {
   local d="$1" name path sources=('*.py') siblings=()
   [ -e "$d/.git" ] || return 1

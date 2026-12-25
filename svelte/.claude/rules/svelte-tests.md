@@ -10,9 +10,9 @@ Component tests run under Vitest and jsdom.
 ## The Rule
 
 - Each `.svelte`, `.js` or `.ts` source, bar what `is_node_setting` names, as
-  `vite.config.js`, has one twin: `tests/<path>.test.<ext>`, or beside it
-  as `<name>.test.<ext>`; `Card.svelte` beside a `Card.js` takes
-  `Card.svelte.test.<ext>`. `bin/test` fails the rest.
+  `vite.config.js`, needs a twin: `tests/<path>.test.<ext>` (or `.spec.`),
+  or `<name>.test.<ext>` beside it; `Card.svelte` beside a `Card.js` takes
+  `Card.svelte.test.<ext>`. `bin/test` fails a source without one.
 - A link to a source of the same app gets no twin; `bin/test` fails a link
   to any other script.
 - A limit goes in the test's own call or callback.
@@ -23,4 +23,4 @@ Component tests run under Vitest and jsdom.
   and a dynamic `import()`.
 - Assert that a wrapper, as a modal, renders its content inside itself.
 - End-to-end specs live in `e2e/` and run only under `bin/qa`.
-<!-- audited: 3464357342c5 -->
+<!-- audited: 4e3f185dea6a -->

@@ -86,6 +86,10 @@ for arg in "$@"; do
 done
 jq -n --arg file "$PWD/src/a.ts" --argjson pct "$PCT" '{($file): ({pct: $pct} as $p | {functions: $p, lines: $p, branches: $p, statements: $p})}' \
   >"$dir/coverage-summary.json"
+jq -n --arg file "$PWD/src/a.ts" '{($file): {s: ([range(12)] | map({key: "\(.)", value: (. % 12)}) | from_entries | .["1"] = 0),
+  statementMap: ([range(12)] | map({key: "\(.)", value: {start: {line: (. + 1)}}}) | from_entries),
+  f: {"0": 0}, fnMap: {"0": {loc: {start: {line: 40}}}}, b: {"0": [1, 0]},
+  branchMap: {"0": {locations: [{start: {line: 50}}, {start: {line: 51}}]}}}}' >"$dir/coverage-final.json"
 printf '%s\n' "${RESULTS:-{\}}" | jq --arg name "$PWD/tests/a.test.ts" \
   '{numPassedTests: 3, testResults: [{name: $name}]} + .' >"$dir/results.json"
 EOF
@@ -95,7 +99,8 @@ EOF
   grep -qx "bin/test: 3 passed" "${LAST_LOG}" || die "the Vitest run did not count its tests"
   PCT=99.5 run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run below 100%"
-  grep -qF "src/a.ts at 99.50 functions" "${LAST_LOG}" || die "the Vitest run did not name the source below the bar"
+  grep -qxE "bin/test: src/a.ts at 99.50 functions, .* \(need 100% each\); not covered: line 1, 2, 40, 51" "${LAST_LOG}" ||
+    die "the Vitest run did not name the source below the bar and its uncovered lines"
   PCT=100 RESULTS='{ "testResults": [] }' run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run that leaves a test file out"
   grep -qF "Vitest never ran tests/a.test.ts" "${LAST_LOG}" || die "the Vitest run did not name the test file left out"

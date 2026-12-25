@@ -34,7 +34,7 @@ svelte_build_plants() {
     grep -q "$msg.*not assignable to type 'number'" "${LAST_LOG}" || die "svelte build let a type error in $msg through"
   done
   cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
-  jq '.exclude = ["src"]' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
+  jq '.include = ["src/**/*.svelte"] | .exclude = ["src"]' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
   expect_fail leaf "$app" svelte build
   grep -q "src/Typed.svelte.*not assignable to type 'number'" "${LAST_LOG}" || die "svelte let tsconfig leave a component unchecked"
   rm "$app/src/Typed.svelte" "$app/src/typed.ts"
@@ -46,6 +46,7 @@ svelte_build_plants() {
   jq '.extends = "./gone.json"' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
   expect_fail leaf "$app" svelte build
   grep -q "gone.json" "${LAST_LOG}" || die "svelte build did not name the config tsconfig.json is missing"
+  svelte_split_config "$app"
   mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
   incremental_configs "$app" svelte
   printf 'export type Version = string;\n' >"$app/src/version.d.ts"
@@ -53,6 +54,24 @@ svelte_build_plants() {
   grep -q "skipLibCheck skips the app's own src/version.d.ts" "${LAST_LOG}" ||
     die "svelte let skipLibCheck skip the app's own declarations"
   rm "$app/src/version.d.ts"
+}
+
+svelte_split_config() {
+  local app="$1"
+  mkdir "$app/node"
+  jq '.compilerOptions += { checkJs: true, skipLibCheck: false } | .include = ["src/**/*.js", "src/**/*.ts", "src/**/*.svelte"]' \
+    "$WORK/tsconfig.keep" >"$app/tsconfig.app.json"
+  jq '.compilerOptions.skipLibCheck = false | .include = ["*.ts", "../src/*.d.ts"]' "$WORK/tsconfig.keep" >"$app/node/tsconfig.json"
+  printf 'export const tool = 1;\n' >"$app/node/tool.ts"
+  printf 'declare const __BUILD__: string;\n' >"$app/src/env.d.ts"
+  component 'const built: string = __BUILD__;' '<p>{built}</p>' ' lang="ts"' >"$app/src/Built.svelte"
+  printf '{ "files": [], "references": [{ "path": "./node" }, { "path": "./tsconfig.app.json" }] }\n' >"$app/tsconfig.json"
+  expect_ok leaf "$app" svelte build
+  printf 'const n = 1;\nexport const shout = () => n.toUpperCase();\n' >"$app/src/shout.js"
+  expect_fail leaf "$app" svelte build
+  grep -q "src/shout.js.*'toUpperCase' does not exist" "${LAST_LOG}" ||
+    die "svelte build let a type error through in a script checkJs covers and nothing imports"
+  rm -r "$app/node" "$app/tsconfig.app.json" "$app/src/shout.js" "$app/src/env.d.ts" "$app/src/Built.svelte"
 }
 
 svelte_lint_plants() {
@@ -211,8 +230,13 @@ test_tsconfig() {
   run_log tsconfig_probe skipped_declarations "$config" src/a.ts
   assert_rc 0 "an app with no declarations of its own"
   printf '{ "compilerOptions": { "strictNullChecks": false, "noCheck": true } }\n' >"$config"
-  assert_eq "$(tsconfig_probe tsconfig_loose "$config")" "$(printf 'bin/build: tsconfig turns type checking down: %s\n' \
-    "strict is not true" "strictNullChecks is false" "noCheck is true")" "a loose tsconfig"
+  mkdir -p "$WORK/tsc"
+  saying "$WORK/tsc/5" 'echo "Version 5.9.3"'
+  saying "$WORK/tsc/6" 'echo "Version 6.0.3"'
+  assert_eq "$(tsconfig_probe tsconfig_loose "$config" "$WORK/tsc/5")" "$(printf 'bin/build: tsconfig turns type checking down: %s\n' \
+    "strict is not true" "strictNullChecks is false" "noCheck is true")" "a loose tsconfig that leaves strict out under TypeScript 5"
+  assert_eq "$(tsconfig_probe tsconfig_loose "$config" "$WORK/tsc/6")" "$(printf 'bin/build: tsconfig turns type checking down: %s\n' \
+    "strictNullChecks is false" "noCheck is true")" "the same tsconfig under TypeScript 6, where strict is on when left out"
   run_log tsconfig_probe skipped_declarations "$config" src/b.d.ts
   assert_rc 0 "an app's own declarations tsc checks"
   mkdir -p "$WORK/lookup" "$WORK/typed/node_modules/@types/plant"

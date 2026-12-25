@@ -1227,17 +1227,17 @@ coverage_gap() {
     svelte)
       file=src/Add.svelte
       body=$'<script>\n  let { a, b } = $props();\n  const sum = $derived(a + b);\n</script>\n\n{#if a > 0}\n  <p>{sum}</p>\n{:else}\n  <p>None</p>\n{/if}'
-      report='src/Add\.svelte at .* [0-9]{1,2}\.[0-9]{2} branches'
+      report='src/Add\.svelte at .* [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line [0-9]+'
       ;;
     typescript)
       file=src/add.ts
       body=$'export function add(a: number, b: number): number {\n  return a > 0 ? a + b : b;\n}'
-      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches'
+      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line 2'
       ;;
     javascript)
       file=src/index.js
       body=$'export function add(a, b) {\n  return a > 0 ? a + b : b;\n}'
-      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches'
+      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line 2'
       ;;
     python)
       file=src/add.py

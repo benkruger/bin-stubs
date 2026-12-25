@@ -18,8 +18,10 @@ type_lookup_dir() {
 }
 
 tsconfig_loose() {
-  jq -r --argjson flags "$STRICT_FLAGS" '.compilerOptions as $o
-    | (if $o.strict == true then empty else "strict is not true" end),
+  local version=""
+  jq -e '.compilerOptions | has("strict")' "$1" >/dev/null || version="$("$2" --version)"
+  jq -r --argjson flags "$STRICT_FLAGS" --arg version "$version" '.compilerOptions as $o
+    | (if $o.strict == true or ($version | test("Version ([6-9]|[1-9][0-9])[.]")) then empty else "strict is not true" end),
       ($flags[] | select($o[.] == false) | "\(.) is false"),
       (if $o.noCheck == true then "noCheck is true" else empty end)
     | "bin/build: tsconfig turns type checking down: \(.)"' "$1"
