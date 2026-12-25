@@ -43,7 +43,8 @@ for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
   if [ -e "${arg#./}" ]; then
     paths+=("$arg")
   else
-    options+=("$arg")
+    echo "bin/test: $arg is not a file or folder in this app" >&2
+    exit 1
   fi
 done
 
@@ -140,11 +141,6 @@ else
   fi
   while IFS= read -r path; do
     [ -z "$path" ] && continue
-    case "$path" in
-      node_modules/* | dist/* | */node_modules/*)
-        continue
-        ;;
-    esac
     owned_change "$path" || continue
     if is_source "$path"; then
       already "$path" || required+=("$path")
@@ -259,11 +255,6 @@ i=0
 for src in "${required[@]+"${required[@]}"}"; do
   cov="${covs[$i]:-}"
   i=$((i + 1))
-  if [ ! -f "$src" ]; then
-    echo "bin/test: $src is required at 100% but is missing" >&2
-    ratchet=1
-    continue
-  fi
   if [ "$cov" = "missing" ]; then
     echo "bin/test: $(no_coverage "$src")" >&2
     ratchet=1

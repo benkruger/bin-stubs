@@ -12,16 +12,6 @@ lang_changed_files() {
   changed_files node_modules .venv
 }
 
-APP_AT_ROOT=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null)" ]; then
-  APP_AT_ROOT=1
-fi
-
-in_nested_app() {
-  local top="${1%%/*}"
-  [ "$APP_AT_ROOT" -eq 1 ] && [ "$top" != "$1" ] && is_app_dir "$PWD/$top"
-}
-
 is_test() {
   case "$1" in
     tests/*.test.[jt]s | tests/*.test.[cm][jt]s | tests/*.test.[jt]sx) return 0 ;;

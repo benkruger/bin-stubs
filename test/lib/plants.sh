@@ -227,12 +227,16 @@ biome_above() {
 }
 
 audit_on_skip() {
-  local app="$1" lang="$2" stubs="$WORK/audit-stub" real
+  local app="$1" lang="$2" stubs="$WORK/audit-stub" real words
   real="$(command -v npm)"
   expect_ok leaf "$app" "$lang" ci
   mkdir -p "$stubs"
   cat >"$stubs/npm" <<EOF
 #!/usr/bin/env bash
+if [ "\$1" = audit ] && [ -e "$stubs/slow" ]; then
+  cat "$stubs/slow"
+  exit 1
+fi
 if [ "\$1" = audit ] && [ -e "$stubs/offline" ]; then
   echo "npm error audit endpoint returned an error"
   exit 1
@@ -251,7 +255,16 @@ EOF
   : >"$stubs/offline"
   PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" ci
   grep -q "npm audit could not run" "${LAST_LOG}" || die "$lang ci called a failed npm audit an advisory"
-  rm "$stubs/offline"
+  printf 'npm error network timeout at: https://example.com\n' >"$stubs/slow"
+  cp "$app/README.md" "$WORK/readme.keep"
+  printf '\nMore.\n' >>"$app/README.md"
+  for words in "ci --changed" ci; do
+    read -r -a words <<<"$words"
+    PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" "${words[@]}"
+    grep -q "the network did not answer npm audit" "${LAST_LOG}" || die "$lang ${words[*]} did not say the network did not answer"
+  done
+  mv "$WORK/readme.keep" "$app/README.md"
+  rm "$stubs/offline" "$stubs/slow"
 }
 
 env_overrides() {

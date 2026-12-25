@@ -49,10 +49,7 @@ _tmp_live() {
   case "$BIN_TMP_OWNER" in
     *[!0-9]*) return 1 ;;
   esac
-  case "$BIN_TMP_RUN:$BIN_TMP_HOME" in
-    "$TMP_ROOT"/*:"$TMP_ROOT"/*) ;;
-    *) return 1 ;;
-  esac
+  [[ "$BIN_TMP_RUN:$BIN_TMP_HOME" == "$TMP_ROOT"/*:"$TMP_ROOT"/* ]] || return 1
   [ -d "$BIN_TMP_RUN" ] && [ ! -L "$BIN_TMP_RUN" ] && [ -O "$BIN_TMP_RUN" ] || return 1
   kill -0 "$BIN_TMP_OWNER" 2>/dev/null
 }
@@ -76,9 +73,6 @@ _tmp_sweep() {
   local home="$1" dir
   for dir in "$home"/[0-9]*; do
     [ -d "$dir" ] || continue
-    case "${dir##*/}" in
-      *[!0-9]*) continue ;;
-    esac
     kill -0 "${dir##*/}" 2>/dev/null || rm -rf "$dir"
   done
   [ ! -d "$home/kept" ] || find "$home/kept" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +

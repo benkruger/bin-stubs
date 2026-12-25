@@ -57,9 +57,6 @@ while IFS= read -r path; do
   [ -z "$path" ] && continue
   [ -f "$path" ] && [ ! -L "$path" ] || continue
   case "$path" in
-    node_modules/* | .venv/* | */node_modules/* | */.venv/*)
-      continue
-      ;;
     *.md) continue ;;
   esac
   top="${path%%/*}"

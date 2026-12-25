@@ -106,6 +106,12 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/node_sources.sh"
 # shellcheck source=open.sh
 . "$HERE/lib/open.sh"
+# shellcheck source=inputs.sh
+. "$HERE/lib/inputs.sh"
+# shellcheck source=language_cases.sh
+. "$HERE/lib/language_cases.sh"
+# shellcheck source=repo_cases.sh
+. "$HERE/lib/repo_cases.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 marked_scripts
 SHIPPED="$BIN_STUBS"

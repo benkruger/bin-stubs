@@ -645,9 +645,11 @@ it("g", function () {
   if (this.off) { this.@(); }
 });
 EOF
+  printf 'test.%s("a", () => {});\n' skip >"$repo/web/src/test-c.js"
   printf '%s\n' 'const specify = (name) => name.length;' 'const xcontext = (name) => name.length;' 'specify("a");' \
     'xcontext("b");' >"$repo/web/tests/names.test.js"
   run_log "$repo/tests/guards"
+  assert_found web/src/test-c.js "$SKIP_FOUND" 1
   assert_found web/tests/b.test.js "$SKIP_FOUND" "3 4 5 7 10"
   assert_found web/tests/names.test.js "$SKIP_FOUND" ""
   assert_found web/tests/a.test.js "$SKIP_FOUND" "4 10"

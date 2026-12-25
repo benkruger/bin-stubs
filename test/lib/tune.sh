@@ -28,6 +28,10 @@ if [ -n "${TUNE_RED:-}" ]; then
   echo "a test is red"
   exit 1
 fi
+if [ -n "${TUNE_LATE:-}" ] && [ "$(wc -l <"$TUNE_LOG")" -gt 1 ]; then
+  echo "a test is red now"
+  exit 1
+fi
 if [ "$f $s" = "2 4" ]; then
   echo "this setting breaks a test"
   exit 1
@@ -162,6 +166,12 @@ test_tune_refuses() {
   assert_eq "${#KEPT[@]}" 1 "the failing first run whose output bin/tune kept"
   assert_eq "$(wc -l <"$WORK/tune.log" | tr -d ' ')" 1 "the runs of a failing bin/ci"
   [ ! -e "$repo/.ci-knobs" ] || die "bin/tune saved settings for a repo whose bin/ci fails"
+  tune_run "$repo" 2 TUNE_LATE=1
+  assert_rc 1 "bin/tune on a repo whose bin/ci passes once"
+  grep -qxF "bin/tune: no setting passed every run, so nothing was saved" "${LAST_LOG}" ||
+    die "bin/tune did not say no setting passed: $(cat "${LAST_LOG}")"
+  tune_kept
+  [ ! -e "$repo/.ci-knobs" ] || die "bin/tune saved a setting that did not pass every run"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$none/ioreg"
   chmod +x "$none/ioreg"
   tune_run "$repo" 2 PATH="$none:$PATH"

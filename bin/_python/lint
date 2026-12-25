@@ -51,9 +51,6 @@ while IFS= read -r path; do
   [ -z "$path" ] && continue
   [ -f "$path" ] || continue
   case "$path" in
-    node_modules/* | .venv/* | */node_modules/* | */.venv/*)
-      continue
-      ;;
     *.py | *.pyi | *.ipynb) ;;
     *) python_script "$path" || continue ;;
   esac

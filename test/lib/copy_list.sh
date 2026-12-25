@@ -132,6 +132,10 @@ test_copy_list() {
   expect_ok "$repo/bin/copy-list"
   grep -qxE 'bin-stubs [0-9a-f]{12} changed' <(sed -n 1p "${LAST_LOG}") || die "a change to a file repos get did not mark the list changed"
 
+  rm "$repo/README.md"
+  expect_ok "$repo/bin/copy-list"
+  git -C "$repo" checkout -q -- README.md
+
   mkdir "$repo/docs"
   printf 'notes\n' >"$repo/docs/notes.md"
   run_log "$repo/bin/copy-list"

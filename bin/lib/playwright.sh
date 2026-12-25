@@ -80,9 +80,6 @@ playwright_findings() {
       *) is_playwright_config "$path" || continue ;;
     esac
     [ -f "$path" ] || continue
-    case "/$path" in
-      */node_modules/*) continue ;;
-    esac
     ! in_sibling_app "$path" || continue
     if is_playwright_config "$path"; then
       configs+=("$path")

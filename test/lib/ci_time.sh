@@ -17,7 +17,7 @@ test_ci_time_beside_suite() {
   mac_only test_ci_time_beside_suite || return 0
   say "an app first timed alone passes when the suite beside it slows it"
   local repo host jobs alone
-  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   repo="$(new_repo)"
   keep "$repo"
   timed_repo "$repo" api
@@ -42,7 +42,7 @@ test_ci_time_company() {
   mac_only test_ci_time_company || return 0
   say "an app's time is held to runs with the same company, and an old line still holds it"
   local repo host limits="$WORK/limits" row lines load company took want after ran
-  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   for row in "suite=12|1|suite|26|1|suite=12" "suite=12|2|suite|26|1|suite=12" "suite=30|1|alone|26|0|suite=30,alone=26" \
     "mini=12|1|suite|26|0|mini=12,suite=26" "1=12|1|suite|26|1|1=12" "1=12|1|suite|14|0|1=12,suite=14" \
     "1=12|2|suite|26|0|1=12,suite=26" "1=12,suite=30|1|suite|33|0|1=12,suite=33" "1=40,suite=12|1|suite|26|1|1=40,suite=12" \
@@ -51,7 +51,7 @@ test_ci_time_company() {
     "a+suite@2=12|1|suite|26|0|a+suite@2=12,suite=26" "a+suite=12|1|suite@1|26|0|a+suite=12,suite@1=26"; do
     IFS='|' read -r lines load company took want after <<<"$row"
     printf '%s\n' "$lines" | tr ',=' '\n ' | sed "s/^/$host /" >"$limits"
-    run_log "$HERE/../bin/_ci-timeout" app "$limits" "$took" "$load" "$company"
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" "$load" "$company"
     assert_rc "$want" "a ${took}s run beside $company against $lines"
     assert_eq "$(sed "s/^$host //" "$limits" | tr ' \n' '=,')" "$after," "the lines after a ${took}s run beside $company against $lines"
   done

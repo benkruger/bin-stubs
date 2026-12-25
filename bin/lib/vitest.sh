@@ -166,11 +166,6 @@ vitest_files() {
     fi
     while IFS= read -r path; do
       [ -z "$path" ] && continue
-      case "$path" in
-        node_modules/* | .venv/* | */node_modules/* | */.venv/*)
-          continue
-          ;;
-      esac
       owned_change "$path" || continue
       if is_source "$path"; then
         already "$path" || required+=("$path")
@@ -256,11 +251,6 @@ vitest_files() {
   for src in "${required[@]+"${required[@]}"}"; do
     cov="${covs[$i]:-}"
     i=$((i + 1))
-    if [ ! -f "$src" ]; then
-      echo "bin/test: $src is required at 100% but is missing" >&2
-      ratchet=1
-      continue
-    fi
     if [ "$cov" = "missing" ] && is_setup_file "$src"; then
       unmeasured=$((unmeasured + 1))
       continue

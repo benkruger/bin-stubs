@@ -643,7 +643,16 @@ EOF
   expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   grep -q "guards: .shellcheckrc: holds a directive other than" "${LAST_LOG}" ||
     die "the guards passed an ignored .shellcheckrc that turns shellcheck off"
-  rm "$repo/.shellcheckrc"
+  mkdir -p "$repo/scripts" "$repo/plain"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/scripts/run"
+  chmod +x "$repo/scripts/run"
+  mv "$repo/.shellcheckrc" "$repo/scripts/.shellcheckrc"
+  cp "$repo/scripts/.shellcheckrc" "$repo/plain/.shellcheckrc"
+  expect_fail env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  grep -q "guards: scripts/.shellcheckrc: holds a directive other than" "${LAST_LOG}" ||
+    die "the guards passed an ignored .shellcheckrc in a folder of scripts"
+  ! grep -q "plain/.shellcheckrc" "${LAST_LOG}" || die "the guards failed an ignored .shellcheckrc no script is under"
+  rm -r "$repo/scripts" "$repo/plain"
   mv "$WORK/gitignore.keep" "$repo/.gitignore"
   cat >"$repo/loose" <<'EOF'
 #!/usr/bin/env bash

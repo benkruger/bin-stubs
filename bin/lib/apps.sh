@@ -141,7 +141,7 @@ linked_source() {
   real="$(realpath "$1" 2>/dev/null)" || return 1
   [ "${real#"$top"}" != "$real" ] || return 1
   real="${real#"$top"}"
-  ! in_nested_app "$real" || return 1
+  ! { [ "$top" = "$(git rev-parse --show-toplevel)/" ] && is_app_dir "$PWD/${real%%/*}"; } || return 1
   is_source "$real" || return 1
   [ -n "$(git ls-files --cached --others --exclude-standard -- ":(literal)$real")" ]
 }
@@ -248,20 +248,21 @@ selected_path() {
   printf '%s\n' "$path"
 }
 
+option_in() {
+  [[ " ${2//$'\n'/ } " == *" $1 "* ]]
+}
+
+VALUES_python="-p -o -W -c -k -m -r --override-ini --pythonwarnings --config-file --report-chars --capture --pdbcls
+--doctest-report --doctest-glob --lfnf --last-failed-no-failures --log-disable --maxfail --max-warnings
+--junitxml --junit-xml --junitprefix --junit-prefix --ignore --ignore-glob --deselect --confcutdir
+--import-mode --rootdir --basetemp --pastebin --durations --durations-min --verbosity --tb --show-capture
+--color --code-highlight --assert --cache-show --debug --runpytest --log-level --log-format
+--log-date-format --log-cli-level --log-cli-format --log-cli-date-format --log-file --log-file-mode
+--log-file-level --log-file-format --log-file-date-format --log-auto-indent --cov --cov-report --cov-config
+--cov-fail-under --cov-precision --cov-context"
+
 takes_value_python() {
-  case "$1" in
-    -p | -o | -W | -c | -k | -m | -r | --override-ini | --pythonwarnings | --config-file | --report-chars) return 0 ;;
-    --capture | --pdbcls | --doctest-report | --doctest-glob | --lfnf | --last-failed-no-failures) return 0 ;;
-    --log-disable | --maxfail | --max-warnings | --junitxml | --junit-xml | --junitprefix | --junit-prefix) return 0 ;;
-    --ignore | --ignore-glob | --deselect | --confcutdir | --import-mode | --rootdir | --basetemp) return 0 ;;
-    --pastebin | --durations | --durations-min | --verbosity | --tb | --show-capture | --color) return 0 ;;
-    --code-highlight | --assert | --cache-show | --debug | --runpytest) return 0 ;;
-    --log-level | --log-format | --log-date-format | --log-cli-level | --log-cli-format) return 0 ;;
-    --log-cli-date-format | --log-file | --log-file-mode | --log-file-level | --log-file-format) return 0 ;;
-    --log-file-date-format | --log-auto-indent) return 0 ;;
-    --cov | --cov-report | --cov-config | --cov-fail-under | --cov-precision | --cov-context) return 0 ;;
-    *) return 1 ;;
-  esac
+  option_in "$1" "$VALUES_python"
 }
 
 RAILS_LONG="name= seed= include= exclude= skip= server= profile= rake= rerun= environment= backtrace defer-output
@@ -300,86 +301,73 @@ takes_value_rails() {
   esac
 }
 
+VALUES_typescript="-c -r -t -u -p --config --root --testNamePattern --update --project --dir --api --api.host --api.port
+--attachmentsDir --bail --browser --browser.connectTimeout --browser.detailsPanelPosition --browser.locators
+--browser.name --browser.trace --browser.traceView.mode --changed --configLoader --coverage.changed
+--coverage.customProviderModule --coverage.exclude --coverage.htmlDir --coverage.ignoreClassMethods
+--coverage.include --coverage.processingConcurrency --coverage.provider --coverage.reporter
+--coverage.reportsDirectory --coverage.thresholds.autoUpdate --coverage.thresholds.branches
+--coverage.thresholds.functions --coverage.thresholds.lines --coverage.thresholds.perFile
+--coverage.thresholds.statements --coverage.watermarks.branches --coverage.watermarks.functions
+--coverage.watermarks.lines --coverage.watermarks.statements --diff --diff.aAnnotation --diff.aIndicator
+--diff.bAnnotation --diff.bIndicator --diff.commonIndicator --diff.contextLines
+--diff.emptyFirstOrLastLinePlaceholder --diff.maxDepth --diff.truncateAnnotation --diff.truncateThreshold
+--environment --exclude --execArgv --expect.poll.interval --expect.poll.timeout --experimental
+--experimental.importDurations.limit --experimental.importDurations.print
+--experimental.importDurations.thresholds.danger --experimental.importDurations.thresholds.warn
+--experimental.vcsProvider --fsModuleCachePath --inspect --inspectBrk --listTags --maxConcurrency
+--maxWorkers --mergeReports --mode --outputFile --pool --repeats --reporter --reporters --retry
+--retry.condition --retry.count --retry.delay --sequence --sequence.hooks --sequence.seed
+--sequence.setupFiles --shard --silent --slowTestThreshold --tagsFilter --tags-filter --typecheck.checker
+--typecheck.spawnTimeout --typecheck.tsconfig --vmMemoryLimit"
+
 takes_value_typescript() {
-  case "$1" in
-    -c | -r | -t | -u | -p | --config | --root | --testNamePattern | --update | --project | --dir) return 0 ;;
-    --api | --api.host | --api.port | --attachmentsDir | --bail | --browser | --browser.connectTimeout) return 0 ;;
-    --browser.detailsPanelPosition | --browser.locators | --browser.name | --browser.trace) return 0 ;;
-    --browser.traceView.mode | --changed | --configLoader | --coverage.changed) return 0 ;;
-    --coverage.customProviderModule | --coverage.exclude | --coverage.htmlDir) return 0 ;;
-    --coverage.ignoreClassMethods | --coverage.include | --coverage.processingConcurrency) return 0 ;;
-    --coverage.provider | --coverage.reporter | --coverage.reportsDirectory) return 0 ;;
-    --coverage.thresholds.autoUpdate | --coverage.thresholds.branches) return 0 ;;
-    --coverage.thresholds.functions | --coverage.thresholds.lines | --coverage.thresholds.perFile) return 0 ;;
-    --coverage.thresholds.statements | --coverage.watermarks.branches) return 0 ;;
-    --coverage.watermarks.functions | --coverage.watermarks.lines | --coverage.watermarks.statements) return 0 ;;
-    --diff | --diff.aAnnotation | --diff.aIndicator | --diff.bAnnotation | --diff.bIndicator) return 0 ;;
-    --diff.commonIndicator | --diff.contextLines | --diff.emptyFirstOrLastLinePlaceholder) return 0 ;;
-    --diff.maxDepth | --diff.truncateAnnotation | --diff.truncateThreshold | --environment) return 0 ;;
-    --exclude | --execArgv | --expect.poll.interval | --expect.poll.timeout | --experimental) return 0 ;;
-    --experimental.importDurations.limit | --experimental.importDurations.print) return 0 ;;
-    --experimental.importDurations.thresholds.danger) return 0 ;;
-    --experimental.importDurations.thresholds.warn | --experimental.vcsProvider) return 0 ;;
-    --fsModuleCachePath | --inspect | --inspectBrk | --listTags | --maxConcurrency) return 0 ;;
-    --maxWorkers | --mergeReports | --mode | --outputFile | --pool | --repeats | --reporter) return 0 ;;
-    --reporters | --retry | --retry.condition | --retry.count | --retry.delay | --sequence) return 0 ;;
-    --sequence.hooks | --sequence.seed | --sequence.setupFiles | --shard | --silent) return 0 ;;
-    --slowTestThreshold | --tagsFilter | --tags-filter | --typecheck.checker) return 0 ;;
-    --typecheck.spawnTimeout | --typecheck.tsconfig | --vmMemoryLimit) return 0 ;;
-    *) return 1 ;;
-  esac
+  option_in "$1" "$VALUES_typescript"
 }
 
 takes_value_svelte() {
   takes_value_typescript "$1"
 }
 
+VALUES_javascript="-r -C --require --import --loader --experimental-loader --env-file --env-file-if-exists --conditions
+--input-type --watch-path --experimental-config-file --disable-warning --unhandled-rejections --title
+--localstorage-file --redirect-warnings --diagnostic-dir --test-reporter --test-reporter-destination
+--test-name-pattern --test-skip-pattern --test-concurrency --test-shard --test-isolation --test-global-setup
+--test-rerun-failures --test-random-seed --experimental-test-tag-filter --test-coverage-include
+--test-coverage-exclude --test-coverage-branches --test-coverage-functions --test-coverage-lines"
+
 takes_value_javascript() {
-  case "$1" in
-    -r | -C | --require | --import | --loader | --experimental-loader | --env-file | --env-file-if-exists) return 0 ;;
-    --conditions | --input-type | --watch-path | --experimental-config-file | --disable-warning) return 0 ;;
-    --unhandled-rejections | --title | --localstorage-file | --redirect-warnings | --diagnostic-dir) return 0 ;;
-    --test-reporter | --test-reporter-destination | --test-name-pattern | --test-skip-pattern) return 0 ;;
-    --test-concurrency | --test-shard | --test-isolation | --test-global-setup | --test-rerun-failures) return 0 ;;
-    --test-random-seed | --experimental-test-tag-filter | --test-coverage-include) return 0 ;;
-    --test-coverage-exclude | --test-coverage-branches | --test-coverage-functions | --test-coverage-lines) return 0 ;;
-    *) return 1 ;;
-  esac
+  option_in "$1" "$VALUES_javascript"
 }
+
+VALUES_rust="-p -j -F -Z --package --exclude --exclude-from-test --exclude-from-report --jobs --profile --features
+--target --color --manifest-path --bin --example --test --bench -C --target-dir --config --lockfile-path
+--message-format --output-path --output-dir --failure-mode --ignore-filename-regex --coverage-watermark
+--fail-under-functions --fail-under-lines --fail-under-file-lines --fail-under-regions
+--fail-uncovered-lines --fail-uncovered-regions --fail-uncovered-functions --dep-coverage"
 
 takes_value_rust() {
-  case "$1" in
-    -p | -j | -F | -Z | --package | --exclude | --exclude-from-test | --exclude-from-report | --jobs) return 0 ;;
-    --profile | --features | --target | --color | --manifest-path | --bin | --example | --test | --bench) return 0 ;;
-    -C | --target-dir | --config | --lockfile-path | --message-format) return 0 ;;
-    --output-path | --output-dir | --failure-mode | --ignore-filename-regex | --coverage-watermark) return 0 ;;
-    --fail-under-functions | --fail-under-lines | --fail-under-file-lines | --fail-under-regions) return 0 ;;
-    --fail-uncovered-lines | --fail-uncovered-regions | --fail-uncovered-functions | --dep-coverage) return 0 ;;
-    *) return 1 ;;
-  esac
+  option_in "$1" "$VALUES_rust"
 }
 
+VALUES_ios="-c -j -Xcc -Xswiftc -Xlinker -Xcxx -Xcov -debug-info-format --debug-info-format --package-path --cache-path
+--config-path --security-path --scratch-path --swift-sdks-path --toolset --pkg-config-path --manifest-cache
+--netrc-file --resolver-fingerprint-checking --resolver-signing-entity-checking --default-registry-url
+--configuration --triple --sdk --toolchain --swift-sdk --sanitize --explicit-target-dependency-import-check
+--build-system --attachments-path --jobs --num-workers --specifier --filter --skip --xunit-output
+--coverage-format --traits --build-path --test-product -packageCachePath -resultStreamPath
+-clonedSourcePackagesDirPath -project -target -workspace -scheme -destination -destination-timeout
+-configuration -arch -sdk -enableAddressSanitizer -enableThreadSanitizer -enableUndefinedBehaviorSanitizer
+-enableCodeCoverage -testLanguage -testRegion -derivedDataPath -resultBundlePath -authenticationKeyPath
+-authenticationKeyID -authenticationKeyIssuerID -xcconfig -testProductsPath -xctestrun -testPlan
+-skip-testing -only-testing -skip-test-configuration -only-test-configuration
+-maximum-concurrent-test-device-destinations -maximum-concurrent-test-simulator-destinations
+-parallel-testing-enabled -parallel-testing-worker-count -maximum-parallel-testing-workers -test-iterations
+-test-repetition-relaunch-enabled -collect-test-diagnostics -test-enumeration-style -test-enumeration-format
+-test-enumeration-output-path -toolchain"
+
 takes_value_ios() {
-  case "$1" in
-    -c | -j | -Xcc | -Xswiftc | -Xlinker | -Xcxx | -Xcov | -debug-info-format | --debug-info-format) return 0 ;;
-    --package-path | --cache-path | --config-path | --security-path | --scratch-path | --swift-sdks-path) return 0 ;;
-    --toolset | --pkg-config-path | --manifest-cache | --netrc-file | --resolver-fingerprint-checking) return 0 ;;
-    --resolver-signing-entity-checking | --default-registry-url | --configuration | --triple | --sdk) return 0 ;;
-    --toolchain | --swift-sdk | --sanitize | --explicit-target-dependency-import-check | --build-system) return 0 ;;
-    --attachments-path | --jobs | --num-workers | --specifier | --filter | --skip | --xunit-output) return 0 ;;
-    --coverage-format | --traits | --build-path | --test-product | -packageCachePath | -resultStreamPath) return 0 ;;
-    -clonedSourcePackagesDirPath | -project | -target | -workspace | -scheme | -destination) return 0 ;;
-    -destination-timeout | -configuration | -arch | -sdk | -enableAddressSanitizer | -enableThreadSanitizer) return 0 ;;
-    -enableUndefinedBehaviorSanitizer | -enableCodeCoverage | -testLanguage | -testRegion | -derivedDataPath) return 0 ;;
-    -resultBundlePath | -authenticationKeyPath | -authenticationKeyID | -authenticationKeyIssuerID) return 0 ;;
-    -xcconfig | -testProductsPath | -xctestrun | -testPlan | -skip-testing | -only-testing) return 0 ;;
-    -skip-test-configuration | -only-test-configuration | -maximum-concurrent-test-device-destinations) return 0 ;;
-    -maximum-concurrent-test-simulator-destinations | -parallel-testing-enabled) return 0 ;;
-    -parallel-testing-worker-count | -maximum-parallel-testing-workers | -test-iterations) return 0 ;;
-    -test-repetition-relaunch-enabled | -collect-test-diagnostics | -test-enumeration-style) return 0 ;;
-    -test-enumeration-format | -test-enumeration-output-path | -toolchain) return 0 ;;
-    *) return 1 ;;
-  esac
+  option_in "$1" "$VALUES_ios"
 }
 
 value_follows() {
@@ -402,7 +390,6 @@ value_follows() {
       "takes_value_$lang" "$word"
       return
       ;;
-    javascript) return 1 ;;
   esac
   while [ -n "$rest" ]; do
     letter="${rest:0:1}"

@@ -2,5 +2,5 @@
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-language_sections shell testbar test_plants
+language_sections shell testbar test_plants strays docs
 run_tests test_shell_shared_folder test_shell_free_slot test_shell_longest_first test_knob_files

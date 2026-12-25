@@ -2,18 +2,11 @@
 set -euo pipefail
 
 machine_id() {
-  local raw="" PATH="$PATH:/usr/sbin"
-  if command -v ioreg >/dev/null 2>&1; then
-    raw="$(ioreg -rd1 -c IOPlatformExpertDevice -a 2>/dev/null | plutil -extract 0.IOPlatformUUID raw - 2>/dev/null || true)"
-  elif [ -r /etc/machine-id ]; then
-    raw="$(cat /etc/machine-id)"
-  fi
+  local raw PATH="$PATH:/usr/sbin"
+  raw="$(ioreg -rd1 -c IOPlatformExpertDevice -a 2>/dev/null | plutil -extract 0.IOPlatformUUID raw - 2>/dev/null ||
+    cat /etc/machine-id 2>/dev/null || true)"
   [ -n "$raw" ] || return 0
-  if command -v shasum >/dev/null 2>&1; then
-    printf 'bin/_ci-timeout:%s' "$raw" | shasum -a 256 | cut -c1-12
-  else
-    printf 'bin/_ci-timeout:%s' "$raw" | sha256sum | cut -c1-12
-  fi
+  printf 'bin/_ci-timeout:%s' "$raw" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12
 }
 
 host="$(machine_id)"

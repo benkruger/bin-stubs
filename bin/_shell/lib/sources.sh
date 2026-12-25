@@ -32,10 +32,7 @@ is_source() {
   if [ -e "$1" ]; then
     [ -n "$(printf '%s\n' "$1" | shell_sources)" ]
   else
-    case "$1" in
-      test/* | node_modules/* | */node_modules/*) return 1 ;;
-      *) return 0 ;;
-    esac
+    [[ "$1" != test/* ]]
   fi
 }
 
@@ -47,11 +44,8 @@ is_test() {
 }
 
 test_for_source() {
-  local base="$1"
-  case "$base" in
-    *.sh) base="${base%.sh}" ;;
-    *.bash) base="${base%.bash}" ;;
-  esac
+  local base="${1%.sh}"
+  base="${base%.bash}"
   printf 'test/%s_test.sh\n' "$base"
 }
 

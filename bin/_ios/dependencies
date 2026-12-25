@@ -23,15 +23,14 @@ if xcode_container; then
   done < <(find "${XCODE_ARGS[1]}" -path '*/xcshareddata/swiftpm/Package.resolved' -print0)
   state="$root/.build/xcode-packages/workspace-state.json"
   [ ! -f "$state" ] || moved+=("$state")
-  i=0
-  for file in ${moved[@]+"${moved[@]}"}; do
-    if ! mv "$file" "$aside/$i"; then
-      put_back
-      exit 1
-    fi
-    i=$((i + 1))
-  done
-  if xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"; then
+  set_aside() {
+    local at=0 file
+    for file in ${moved[@]+"${moved[@]}"}; do
+      mv "$file" "$aside/$at" || return 1
+      at=$((at + 1))
+    done
+  }
+  if set_aside && xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"; then
     exit 0
   fi
   put_back

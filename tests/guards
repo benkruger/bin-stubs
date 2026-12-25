@@ -558,8 +558,7 @@ skip_pattern_of() {
     *.rs) skip_pattern="$SKIP_RUST" ;;
     *Tests/*.swift | *Tests.swift) skip_pattern="$SKIP_SWIFT" ;;
     *.test.[cm][jt]s | *.test.[jt]s | *.test.[jt]sx | *.spec.[cm][jt]s | *.spec.[jt]s | *.spec.[jt]sx) skip_pattern="$SKIP_JS" ;;
-    */test-*.[cm]js | */test-*.js | */test-*.jsx) skip_pattern="$SKIP_JS" ;;
-    */tests/*.[cm][jt]s | */tests/*.[jt]s | */tests/*.[jt]sx | */__tests__/*.[jt]s | */__tests__/*.[jt]sx) skip_pattern="$SKIP_JS" ;;
+    */test-*.[cm]js | */test-*.js | */test-*.jsx | */tests/*.[cm][jt]s | */tests/*.[jt]s | */tests/*.[jt]sx | */__tests__/*.[jt]s | */__tests__/*.[jt]sx) skip_pattern="$SKIP_JS" ;;
   esac
 }
 
@@ -683,10 +682,9 @@ runner_flags() { perl "$LIB/timeout-flags.pl" "$1" 2>>"$scan_errors" || scan_end
 
 timeout_lines() {
   case "/$1" in
-    */bin/*.py) matching_lines "$TIMEOUT_FLAGS" "$1" ;;
     */bin/*)
       matching_lines "$TIMEOUT_FLAGS" "$1"
-      runner_flags "$1"
+      [[ "$1" == *.py ]] || runner_flags "$1"
       ;;
     */package.json)
       matching_lines "$TIMEOUT_FLAGS|$TIMEOUT_JS_CONFIG" "$1"
@@ -1065,23 +1063,13 @@ done < <(printf '%s\n' "${files[@]}" |
     2>>"$scan_errors" || scan_ended "bash script")
 
 ignored_rcs=()
+script_list=$'\n'"$(printf '%s\n' "${scripts[@]+"${scripts[@]}"}")"
 if listing="$(git ls-files -z --others --ignored --exclude-standard -- ':(glob)**/.shellcheckrc' \
   ':(glob)**/shellcheckrc' 2>>"$scan_errors" | tr '\0' '\n')"; then
   while IFS= read -r path; do
     [ -n "$path" ] || continue
     dir="${path%/*}"
-    if [ "$dir" != "$path" ]; then
-      governs=0
-      for file in "${scripts[@]+"${scripts[@]}"}"; do
-        case "$file" in
-          "$dir"/*)
-            governs=1
-            break
-            ;;
-        esac
-      done
-      [ "$governs" -eq 1 ] || continue
-    fi
+    [ "$dir" = "$path" ] || [[ "$script_list" == *$'\n'"$dir/"* ]] || continue
     ignored_rcs+=("$path")
     shellcheckrc_ok "$path" ||
       fail "$path: holds a directive other than source-path, external-sources or enable"
@@ -1148,9 +1136,7 @@ if [ "${#scripts[@]}" -gt 0 ]; then
       checked=0
       printf '%s\0' "${scripts[@]}" |
         xargs -0 -n 16 -P "$(getconf _NPROCESSORS_ONLN)" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR >&2 || checked=1
-      if ! job_passed "$read_list.rc" "$lister"; then
-        scan_ended "sourced file"
-      elif [ "$checked" -eq 0 ]; then
+      if job_passed "$read_list.rc" "$lister" && [ "$checked" -eq 0 ]; then
         save_pass "$read_list" "$pass"
       fi
       [ "$checked" -eq 0 ] || fail "shellcheck reported findings (above)"

@@ -363,6 +363,8 @@ EOF
   run_log env PATH="$stubs:$PATH" "$repo/bin/ci" --changed
   assert_rc 1 "bin/ci --changed whose git listing fails"
   grep -qx "bin/ci: git could not list the changed files" "${LAST_LOG}" || die "the dispatcher passed a git listing that failed"
+  run_log env PATH="$stubs:$PATH" "$repo/bin/ci" --changed --files
+  assert_rc 1 "bin/ci --changed --files whose git listing fails"
   run_log env PATH="$stubs:$PATH" "$repo/bin/_root-format" --check
   assert_rc 128 "the repo-level format whose git listing fails"
   run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint" --all
@@ -638,54 +640,54 @@ test_ci_time() {
   mac_only test_ci_time || return 0
   say "bin/ci records each app's time and fails a slower run"
   local repo host limits file sum row limit took want name id
-  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
   limits="$WORK/limits"
-  run_log env PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" "$HERE/../bin/_ci-timeout" --machine
+  run_log env PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" "$BIN_STUBS/bin/_ci-timeout" --machine
   assert_eq "$(cat "${LAST_LOG}")" "$host" "this machine's id with /usr/sbin off PATH"
   for row in "100 125 1" "100 120 0" "10 15 1" "1 5 0"; do
     read -r limit took want <<<"$row"
     printf '000000000000 1 1\n%s 1 %s\n' "$host" "$limit" >"$limits"
-    run_log "$HERE/../bin/_ci-timeout" app "$limits" "$took" 1
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" 1
     assert_rc "$want" "a ${took}s run against a ${limit}s line"
     [ "$want" = 0 ] || grep -qx "$host 1 $limit" "$limits" || die "a ${took}s run that failed rewrote its ${limit}s line"
   done
   grep -qx "$host 1 5" "$limits" || die "a passing run did not record its time"
   grep -qx "000000000000 1 1" "$limits" || die "a passing run changed another machine's line"
   printf 'Old-Hostname 1 40\n%s 1 10\n' "$host" >"$limits"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 12 1
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 12 1
   assert_eq "$(cat "$limits")" "$host 1 12" "a line keyed on a hostname after a pass"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 3 1
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 3 1
   assert_eq "$(cat "$limits")" "$host 1 12" "a time line after a faster pass"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 14 1
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 14 1
   assert_eq "$(cat "$limits")" "$host 1 14" "a time line after a faster pass and then an ordinary one"
   printf '%s 1 10\n' "$host" >"$limits"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 30 3
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 3
   grep -qx "$host 3 30" "$limits" || die "a run beside two other apps did not record its own time"
   grep -qx "$host 1 10" "$limits" || die "a run beside two other apps changed the time recorded alone"
-  run_log "$HERE/../bin/_ci-timeout" app "$limits" 30 1
+  run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 1
   assert_rc 1 "a slower run alone, beside a time recorded under more load"
-  run_log "$HERE/../bin/_ci-timeout" --limit "$limits"
+  run_log "$BIN_STUBS/bin/_ci-timeout" --limit "$limits"
   assert_eq "$(cat "${LAST_LOG}")" "30" "the bound bin/commit takes from a machine's lines"
   printf '%s 3 100\n%s 1 30\n' "$host" "$host" >"$WORK/limits-first"
-  run_log "$HERE/../bin/_ci-timeout" --limit "$WORK/limits-first"
+  run_log "$BIN_STUBS/bin/_ci-timeout" --limit "$WORK/limits-first"
   assert_eq "$(cat "${LAST_LOG}")" "100" "the bound bin/commit takes when the largest line comes first"
   printf '%s 40\n' "$host" >"$limits"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$limits" 50 1
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 50 1
   assert_eq "$(cat "$limits")" "$host 1 50" "a line with no apps-at-once count after a pass"
   for row in "$host 1 ten" "$host 1 1.5"; do
     printf '%s\n' "$row" >"$limits"
-    run_log "$HERE/../bin/_ci-timeout" app "$limits" 5 1
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" 5 1
     assert_rc 2 "a line with no whole number of seconds: $row"
     grep -q "is not a whole number of seconds" "${LAST_LOG}" || die "a line with no seconds was not named: $row"
   done
   for took in 1.5 5s; do
-    run_log "$HERE/../bin/_ci-timeout" app "$limits" "$took" 1
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" 1
     assert_rc 2 "a run time that is not a whole number: $took"
     grep -qxF "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '$took'" "${LAST_LOG}" ||
       die "a run time that is not a whole number was not named: $took"
   done
-  run_log "$HERE/../bin/_ci-timeout" app "$limits" 5 1.5
+  run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" 5 1.5
   assert_rc 2 "a load that is not a whole number"
   grep -qxF "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '1.5'" "${LAST_LOG}" ||
     die "a load that is not a whole number was not named"
@@ -703,23 +705,23 @@ test_ci_time() {
     chmod +x "$WORK/machine-$name-$id/hostname" "$WORK/machine-$name-$id/ioreg"
   done
   : >"$limits"
-  expect_ok env PATH="$WORK/machine-box-AAAA:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 5 1
-  expect_ok env PATH="$WORK/machine-box-2-AAAA:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 7 1
+  expect_ok env PATH="$WORK/machine-box-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 5 1
+  expect_ok env PATH="$WORK/machine-box-2-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 7 1
   assert_eq "$(wc -l <"$limits" | tr -d ' ')" "1" "one machine whose hostname gained a -2 suffix"
-  expect_ok env PATH="$WORK/machine-box-2-BBBB:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 30 1
+  expect_ok env PATH="$WORK/machine-box-2-BBBB:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 1
   assert_eq "$(wc -l <"$limits" | tr -d ' ')" "2" "two machines whose hostnames differ only by -2"
   grep -q " 1 30$" "$limits" || die "a second machine's run was not recorded on its own line"
   grep -qF "$host" "$limits" && die "a stubbed machine id matched this machine's"
   cp "$limits" "$WORK/limits-before"
-  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$HERE/../bin/_ci-timeout" app "$limits" 500 1
+  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 500 1
   assert_rc 0 "a machine with no id"
   grep -q "neither judged nor recorded" "${LAST_LOG}" || die "a machine with no id did not say its time was left alone"
   cmp -s "$limits" "$WORK/limits-before" || die "a machine with no id changed the time file"
-  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$HERE/../bin/_ci-timeout" --limit "$limits"
+  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$BIN_STUBS/bin/_ci-timeout" --limit "$limits"
   assert_eq "$(cat "${LAST_LOG}")" "" "the bound bin/commit takes on a machine with no id"
   repo="$(new_repo)"
   printf '%s 1 10\n' "$host" >"$repo/.ci-timeout"
-  expect_ok "$HERE/../bin/_ci-timeout" app "$repo/.ci-timeout" 3 1
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$repo/.ci-timeout" 3 1
   grep -qx "$host 1 10" "$repo/.ci-timeout" || die "a pass on main rewrote its time line"
 
   repo="$(new_repo)"
@@ -921,7 +923,7 @@ test_app_language() {
   say "the dispatcher tells each app's language by its manifest"
   local spec dir file parts files
   # shellcheck source=../../bin/lib/apps.sh
-  . "$HERE/../bin/lib/apps.sh"
+  . "$BIN_STUBS/bin/lib/apps.sh"
   for spec in "rails Gemfile" "rust Cargo.toml" "ios Package.swift" "ios App.xcodeproj" "python pyproject.toml" \
     "typescript package.json tsconfig.json" "javascript package.json" "shell test/run" \
     "ios App.xcodeproj Gemfile" "ios Package.swift Gemfile" "ios App.xcworkspace Gemfile" \
@@ -1197,9 +1199,9 @@ EOF
     printf 'pins\n' >"$resolved"
     printf 'state\n' >"$state"
     if [ "$how" = stopped ]; then
-      run_log env STOP_PARENT=1 PATH="$stubs:$PATH" APP_DIR="$app" "$HERE/../bin/_ios/dependencies"
+      run_log env STOP_PARENT=1 PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_ios/dependencies"
     else
-      run_log env PATH="$stubs:$PATH" APP_DIR="$app" "$HERE/../bin/_ios/dependencies"
+      run_log env PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_ios/dependencies"
     fi
     [ "${LAST_RC}" -ne 0 ] || die "iOS bin/dependencies passed a resolve that $how"
     [ "$(cat "$resolved" 2>/dev/null)" = pins ] && [ "$(cat "$state" 2>/dev/null)" = state ] ||
@@ -1219,7 +1221,7 @@ test_ios_nested_packages() {
   printf 'repositoryURL = "https://example.com/widgetdep.git";\n' >"$repo/widget/Widget.xcodeproj/project.pbxproj"
   (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
-    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
     packages_check "$repo"
   ) || die "a root iOS app's package check read a nested app's project"
   mkdir -p "$repo/App/Sub/Sub.xcodeproj"
@@ -1227,7 +1229,7 @@ test_ios_nested_packages() {
   mv "$repo/App.xcodeproj" "$repo/App/App.xcodeproj"
   if (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
-    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
     packages_check "$repo/App"
   ) 2>/dev/null; then
     die "a nested iOS app's package check skipped a project in its own subfolder"
@@ -1245,7 +1247,7 @@ test_ios_nested_packages() {
       >"$repo/App.xcworkspace/contents.xcworkspacedata"
     if (
       # shellcheck source=../../bin/_ios/lib/toolchain.sh
-      . "$HERE/../bin/_ios/lib/toolchain.sh"
+      . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
       packages_check "$repo"
     ) 2>/dev/null; then
       die "a root iOS workspace's package check skipped the project its $space names"
@@ -1258,7 +1260,7 @@ test_ios_nested_packages() {
     >"$repo/.build/xcode-packages/workspace-state.json"
   (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
-    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
     packages_check "$repo"
   ) || die "a root iOS workspace's package check failed projects whose packages are pinned and fetched"
   mkdir -p "$repo/Demo.xcworkspace" "$repo/Examples/Demo/Demo.xcodeproj"
@@ -1268,7 +1270,7 @@ test_ios_nested_packages() {
     '<FileRef location = "group:Examples/Demo/Demo.xcodeproj"></FileRef>' >"$repo/Demo.xcworkspace/contents.xcworkspacedata"
   (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
-    . "$HERE/../bin/_ios/lib/toolchain.sh"
+    . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
     packages_check "$repo"
   ) || die "a root iOS app's package check held a second workspace's projects to the first one's pins"
 }

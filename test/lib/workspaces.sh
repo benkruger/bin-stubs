@@ -8,7 +8,7 @@ test_settings_root() {
   say "a root manifest that only holds settings is not an app"
   local repo
   # shellcheck source=../../bin/lib/apps.sh
-  . "$HERE/../bin/lib/apps.sh"
+  . "$BIN_STUBS/bin/lib/apps.sh"
   repo="$(new_repo)"
   keep "$repo"
   survey_put "$repo" package.json pyproject.toml eslint.config.js vitest.setup.ts gulpfile.js conftest.py .github/scripts/x.js
@@ -64,7 +64,7 @@ test_cargo_workspace() {
   say "a Cargo workspace is read past its comments and dotted keys"
   local dir crate
   # shellcheck source=../../bin/lib/apps.sh
-  . "$HERE/../bin/lib/apps.sh"
+  . "$BIN_STUBS/bin/lib/apps.sh"
   dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
   for crate in one two dotted named multi was; do
     mkdir "$dir/$crate"
@@ -91,7 +91,7 @@ test_cargo_workspace() {
 home_of() {
   (
     # shellcheck source=../../bin/lib/workspace.sh
-    . "$HERE/../bin/lib/workspace.sh"
+    . "$BIN_STUBS/bin/lib/workspace.sh"
     workspace_home "$1" "$2"
   )
 }
@@ -133,7 +133,7 @@ test_install_once() {
     pid=""
     rc=0
     # shellcheck source=../../bin/lib/workspace.sh
-    . "$HERE/../bin/lib/workspace.sh"
+    . "$BIN_STUBS/bin/lib/workspace.sh"
     unset FLOW_INSTALLS
     install_once same count_install 0
     install_once same count_install 0

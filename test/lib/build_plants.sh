@@ -74,6 +74,11 @@ EOF
       grep -q "tests/add.test.ts is outside tsconfig's files" "${LAST_LOG}" || die "$lang let tsconfig leave a file unchecked"
       mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
       mv "$WORK/package.keep" "$app/package.json"
+      cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
+      jq '.extends = "./gone.json"' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
+      expect_fail leaf "$app" "$lang" build
+      grep -q "gone.json" "${LAST_LOG}" || die "$lang build did not name the config tsconfig.json is missing"
+      mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
       printf 'export const typed: number = "text";\n' >"$app/src/typed.ts"
       expect_fail leaf "$app" "$lang" build
       grep -q "src/typed.ts([0-9,]*): error TS2322" "${LAST_LOG}" || die "$lang build let a type error through"

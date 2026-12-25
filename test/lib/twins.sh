@@ -169,7 +169,8 @@ test_sources_svelte() {
 
 test_sources_javascript() {
   say "JavaScript pairs each source with its twin test"
-  sources_case "$BIN_STUBS/bin/_javascript/lib/sources.sh" "src/a/b.js tests/a/b.test.js" "src/c.mjs tests/c.test.mjs"
+  sources_case "$BIN_STUBS/bin/_javascript/lib/sources.sh" "src/a/b.js tests/a/b.test.js" "src/c.mjs tests/c.test.mjs" \
+    "lib/d.js lib/test-d.js"
 }
 
 test_sources_python() {

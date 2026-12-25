@@ -14,7 +14,6 @@ leaves_tests_out() {
     ios)
       [[ "${name%%:*}" =~ ^(--skip|--disable-xctest|--disable-swift-testing|-skip-testing|-skip-test-configuration)$ ]]
       ;;
-    *) return 1 ;;
   esac
 }
 

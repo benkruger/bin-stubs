@@ -144,13 +144,12 @@ REPO_REAL="$(pwd -P)"
 
 repo_path() {
   local a="$1"
-  while [[ "$a" == *//* ]]; do
-    a="${a//\/\//\/}"
-  done
   case "$a" in
     "$REPO_ROOT" | "$REPO_REAL") a=. ;;
-    "$REPO_ROOT"/*) a="${a#"$REPO_ROOT"/}" ;;
-    "$REPO_REAL"/*) a="${a#"$REPO_REAL"/}" ;;
+    "$REPO_ROOT"/* | "$REPO_REAL"/*)
+      a="${a#"$REPO_ROOT"/}"
+      a="${a#"$REPO_REAL"/}"
+      ;;
   esac
   while [[ "$a" == ./* ]]; do
     a="${a#./}"
@@ -183,13 +182,8 @@ owner_refuses_value() {
   path="$(repo_path "$2")"
   [[ "$path" == */* ]] || return 1
   [ -e "$REPO_ROOT/$(selected_path "$path")" ] || return 1
-  if t="$(owner_of "$path")"; then
-    lang="$(app_language "$REPO_ROOT/$t")"
-  elif [ "$has_root_app" -eq 1 ]; then
-    lang="$(app_language "$REPO_ROOT")"
-  else
-    return 1
-  fi
+  t="$(owner_of "$path")" || [ "$has_root_app" -eq 1 ] || return 1
+  lang="$(app_language "$REPO_ROOT${t:+/$t}")"
   ! value_follows "$option" "$lang"
 }
 
@@ -406,11 +400,9 @@ elif [ "$changed_mode" -eq 0 ] && named_paths; then
     elif [ "$has_root_app" -eq 1 ]; then
       run_root_app=1
       ! suite_formats "$a" . || run_suite=1
-    elif [ -e "$REPO_ROOT/$(selected_path "$a")" ]; then
+    else
       echo "bin/$PHASE: no app owns $a" >&2
       exit 1
-    else
-      select_all=1
     fi
   done
   [ "$select_all" -eq 0 ] || suite_paths=()
@@ -779,10 +771,7 @@ done
 
 load_of() {
   local i="$1" j lo hi shared=0 secs="${BG_SECS[$1]}" load
-  if [ "$secs" -le 0 ]; then
-    echo 1
-    return
-  fi
+  [ "$secs" -gt 0 ] || secs=1
   for j in "${!BG_PID[@]}"; do
     [ "${BG_RESULT[$j]}" != SKIP ] && [ -n "${BG_FROM[$j]}" ] || continue
     lo="${BG_FROM[$i]}"

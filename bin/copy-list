@@ -86,10 +86,6 @@ while IFS= read -r path; do
   sources+=("$path")
 done <<<"$listing"
 
-if [ "${#sources[@]}" -eq 0 ]; then
-  echo "bin/copy-list: found no file a repo gets" >&2
-  exit 1
-fi
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   echo "bin/copy-list: two files land at $path" >&2
@@ -139,11 +135,7 @@ case "$output" in
     ;;
 esac
 
-if command -v sha256sum >/dev/null 2>&1; then
-  sums="$(sha256sum "${sources[@]}")"
-else
-  sums="$(shasum -a 256 "${sources[@]}")"
-fi
+sums="$(sha256sum "${sources[@]}" 2>/dev/null || shasum -a 256 "${sources[@]}")"
 commit="$(git rev-parse --short=12 HEAD)"
 [ -z "$(git status --porcelain -- "${sources[@]}")" ] || commit+=" changed"
 

@@ -98,8 +98,6 @@ tool_inputs() {
     esac
     if [ -n "$package" ] && [ -f "$package" ]; then
       printf 'tool %s %s\n' "$tool" "$(git hash-object --no-filters -- "$package")"
-    elif [ "$tool" = markdownlint-cli2 ]; then
-      printf 'tool %s %s\n' "$tool" "$("$path" --help 2>&1 | sed -n 1p)"
     else
       printf 'tool %s %s\n' "$tool" "$("$path" --version 2>&1 | tr '\n' ' ')"
     fi
@@ -174,9 +172,6 @@ untracked_kept() {
   local path name skip
   while IFS= read -r -d '' path; do
     [ -f "$path" ] || [ -L "$path" ] || continue
-    case "$path" in
-      .venv/* | node_modules/* | target/* | .build/*) continue ;;
-    esac
     skip=0
     for name in "$@"; do
       case "$path" in
@@ -315,12 +310,10 @@ python_seeds() {
   local lock python
   lock="$(uv_lock_of)"
   [ -n "$lock" ] || return 0
-  if ! python="$(uv python find '>=3.11' 2>/dev/null)"; then
-    python="$(command -v python3)" || {
-      printf 'unresolved\tpython3\n'
-      return 0
-    }
-  fi
+  python="$(uv python find '>=3.11' 2>/dev/null || command -v python3)" || {
+    printf 'unresolved\tpython3\n'
+    return 0
+  }
   "$python" -I - "$lock" "$(pwd -P)" <<'PY' 2>/dev/null || printf 'unresolved\tuv.lock\n'
 import os
 import sys
@@ -917,10 +910,6 @@ tree_fingerprint() {
 
 tree_hash() {
   local sum
-  if command -v sha256sum >/dev/null 2>&1; then
-    sum="$(tree_fingerprint "${1:-}" | sha256sum)" || return
-  else
-    sum="$(tree_fingerprint "${1:-}" | shasum -a 256)" || return
-  fi
+  sum="$(tree_fingerprint "${1:-}" | { sha256sum 2>/dev/null || shasum -a 256; })" || return
   printf '%s\n' "${sum%% *}"
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 PER_LANGUAGE=(smoke root toolchain testbar changed_plants ci_plants
-  format_plants lint_plants build_plants test_plants source_rules node_warnings)
+  format_plants lint_plants build_plants test_plants source_rules node_warnings named refusals strays docs)
 
 repeated_sections() {
   local tests="$1" section langs

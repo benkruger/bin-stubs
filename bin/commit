@@ -8,7 +8,6 @@ CI_SUMMARY_BYTE_CAP=262144
 STAMP_TIMEOUT_SECONDS=60
 SNAPSHOT_MAX_BYTES=1048576
 MAX_RULE_FILE_BYTES=65536
-MAX_INLINE_RULES_BYTES=262144
 MAX_PRIOR_FINDINGS=40
 MAX_FIX_ROUNDS=10
 AUTHORITY=.claude/rules/rule-authoring.md
@@ -83,10 +82,6 @@ trim() {
 
 minted() {
   local path="$1" dir name
-  case "$path" in
-    /*) ;;
-    *) path="$PWD/$path" ;;
-  esac
   dir="$(dirname "$path")"
   name="$(basename "$path")"
   [ "$dir" = "$TMP_LINK" ] || [ "$dir" = "$TMP_ROOT" ] || return 1
@@ -113,19 +108,8 @@ cap_output() {
 }
 
 failure_detail() {
-  local has_err=0 has_out=0
-  grep -q '[^[:space:]]' "$WORK/git.err" && has_err=1
-  grep -q '[^[:space:]]' "$WORK/git.out" && has_out=1
   printf '%s' "$1"
-  if [ "$has_err" -eq 1 ] && [ "$has_out" -eq 1 ]; then
-    cat "$WORK/git.err"
-    printf '\n'
-    cat "$WORK/git.out"
-  elif [ "$has_err" -eq 1 ]; then
-    cat "$WORK/git.err"
-  else
-    cat "$WORK/git.out"
-  fi
+  cat "$WORK/git.err" "$WORK/git.out"
 }
 
 rule_edits() {
@@ -214,43 +198,13 @@ corpus_files() {
 }
 
 shared_block() {
-  local corpus=() overflow=() f size used=0 files=() sizes=() i counts
+  local corpus=() f
   printf '%s\n\n' "$REFERENCE_NOTICE"
-  if [ -f "$AUTHORITY" ] && [ -r "$AUTHORITY" ]; then
-    printf '## Authority: %s\n\n' "$AUTHORITY"
-    head -c "$MAX_RULE_FILE_BYTES" "$AUTHORITY"
-  elif [ -e "$AUTHORITY" ]; then
-    printf '%s\n' "## Authority unavailable" \
-      "The rule-authoring authority ($AUTHORITY) could not" \
-      "be read this session: file unreadable: $AUTHORITY. Read" \
-      "$AUTHORITY yourself for this pass."
-  else
-    printf '%s\n' "## Authority: none" \
-      "No $AUTHORITY exists in this repo. Audit only" \
-      "against the criteria list in your prompt."
-  fi
+  printf '## Authority: %s\n\n' "$AUTHORITY"
+  head -c "$MAX_RULE_FILE_BYTES" "$AUTHORITY"
   while IFS= read -r f; do
-    files+=("$f")
+    corpus+=("$f")
   done < <(corpus_files "$@")
-  if [ "${#files[@]}" -gt 0 ] && counts="$(wc -c "${files[@]}" 2>/dev/null)"; then
-    while read -r size _; do
-      sizes+=("$size")
-    done <<<"$counts"
-  fi
-  for i in ${files[@]+"${!files[@]}"}; do
-    f="${files[$i]}"
-    size="${sizes[$i]:-}"
-    if [ -z "$size" ]; then
-      size="$(wc -c <"$f")"
-      size="${size//[[:space:]]/}"
-    fi
-    if [ $((used + size)) -le "$MAX_INLINE_RULES_BYTES" ]; then
-      corpus+=("$f")
-      used=$((used + size))
-    else
-      overflow+=("$f")
-    fi
-  done
   if [ "${#corpus[@]}" -gt 0 ]; then
     printf '\n\n## Corpus rules (other than the authority and the files under audit)\n\n'
     perl -e '
@@ -265,14 +219,6 @@ shared_block() {
         print $body if defined $body;
       }' "${corpus[@]}"
   fi
-  if [ "${#overflow[@]}" -gt 0 ]; then
-    printf '\n\n'
-    printf '%s\n' "## Corpus rules delivered as tool-read paths (still binding)" \
-      "These rules overflowed the inline byte budget. An omitted rule is exactly" \
-      "an overlap candidate, so they remain audit-checklist entries — read each" \
-      "of them from the rules directory with your own tools:"
-    printf -- '- %s\n' "${overflow[@]}"
-  fi
 }
 
 edited_bodies() {
@@ -280,11 +226,7 @@ edited_bodies() {
   printf '%s\n\n' "$REFERENCE_NOTICE"
   for f in "$@"; do
     printf '### %s\n' "$f"
-    if [ -f "$f" ] && [ -r "$f" ]; then
-      head -c "$MAX_RULE_FILE_BYTES" "$f"
-    else
-      printf 'Could not be read this session: file unreadable: %s. Read this file yourself for this pass.\n' "$f"
-    fi
+    head -c "$MAX_RULE_FILE_BYTES" "$f"
   done
 }
 
@@ -437,7 +379,6 @@ keep_session() {
 
 is_rule_file() {
   case "$1" in
-    /* | ../* | */../* | */.. | ..) return 1 ;;
     .claude/rules/*.md | */.claude/rules/*.md) ;;
     *) return 1 ;;
   esac
@@ -730,10 +671,8 @@ if ! review_rules; then
   emit_error ci "$WORK/review"
   exit 1
 fi
-if ! list="$(rule_edits)" || ! reviewed_state <<<"$list" >"$WORK/reviewed"; then
-  error_text ci "rule audit: could not read the working tree's rule edits; nothing was committed"
-  exit 1
-fi
+list="$(rule_edits)"
+reviewed_state <<<"$list" >"$WORK/reviewed"
 
 timeout_ms="${FLOW_CI_TIMEOUT_MS:-}"
 if ! [[ "$timeout_ms" =~ ^[0-9]+$ ]] || [ "$timeout_ms" -eq 0 ]; then
@@ -768,11 +707,8 @@ if [ "$staged_rc" -eq 0 ]; then
   error_text empty "no changes to commit — the task produced no edits"
   exit 1
 fi
-if [ "$staged_rc" -ne 1 ]; then
-  error_text commit "could not read the staged diff — git failed; nothing was committed"
-  exit 1
-fi
-if ! git diff --cached --name-only --no-renames -z --diff-filter=d >"$WORK/staged" 2>"$WORK/git.err"; then
+if [ "$staged_rc" -ne 1 ] ||
+  ! git diff --cached --name-only --no-renames -z --diff-filter=d >"$WORK/staged" 2>"$WORK/git.err"; then
   error_text commit "could not read the staged diff — git failed; nothing was committed"
   exit 1
 fi

@@ -276,15 +276,19 @@ test_changed_files_helper() {
   local repo out
   repo="$(new_repo)"
   keep "$repo"
-  mkdir -p "$repo/sub" "$repo/node_modules/pkg" "$repo/web/src"
+  mkdir -p "$repo/sub" "$repo/node_modules/pkg" "$repo/web/src" "$repo/vendor"
   printf 'a\n' >"$repo/keep.txt"
   printf 'b\n' >"$repo/drop.txt"
   printf '{}\n' >"$repo/web/package.json"
   printf '{}\n' >"$repo/web/tsconfig.json"
+  printf 'gone\n' >"$repo/web/src/gone.ts"
+  printf 'v\n' >"$repo/vendor/tool.js"
   git -C "$repo" add -A
+  git -C "$repo" add -f vendor
   git -C "$repo" commit -q -m "init"
   printf 'edited\n' >"$repo/keep.txt"
-  rm "$repo/drop.txt"
+  printf 'edited\n' >"$repo/vendor/tool.js"
+  rm "$repo/drop.txt" "$repo/web/src/gone.ts"
   printf 'new\n' >"$repo/added.txt"
   printf 'pkg\n' >"$repo/node_modules/pkg/index.js"
   printf 'nested\n' >"$repo/web/src/a.ts"
@@ -292,9 +296,11 @@ test_changed_files_helper() {
     cd "$repo" || exit 1
     # shellcheck source=../../bin/lib/deletions.sh
     . "$BIN_STUBS/bin/lib/deletions.sh"
-    changed_files node_modules
+    changed_files vendor
+    echo deleted:
+    deleted_paths
   )"
-  assert_eq "$out" "$(printf '%s\n' added.txt keep.txt)" "changed_files filtering"
+  assert_eq "$out" "$(printf '%s\n' added.txt keep.txt deleted: drop.txt)" "changed_files and deleted_paths filtering"
   mkdir -p "$repo/src" "$repo/tests"
   printf 'x\n' >"$repo/src/a.ts"
   printf 't\n' >"$repo/tests/a.test.ts"

@@ -115,13 +115,8 @@ if [ "$changed" -eq 1 ]; then
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
   steps_init 1 "" "$log" "$branch" '' --no-record
-  if [ "${#files[@]}" -gt 0 ]; then
-    start_step format "$here/format" --check "${files[@]}"
-    start_step lint "$here/lint" "${files[@]}"
-  else
-    start_step format true
-    start_step lint true
-  fi
+  start_step format "$here/format" --check "${files[@]}"
+  start_step lint "$here/lint" "${files[@]}"
   start_step build "$here/build"
   if [ "${#tests[@]}" -gt 0 ]; then
     start_step test "$here/test" "${tests[@]}"

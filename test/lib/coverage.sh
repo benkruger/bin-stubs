@@ -106,39 +106,18 @@ marked_scripts() {
   BIN_STUBS="$dir/bin-stubs"
 }
 
-untested() {
+coverage_findings() {
   local dir="$1"
   LC_ALL=C sort -u "$dir/hits" >"$dir/reached"
-  cat "$dir/points"/*.tsv | awk -F '\t' 'NR == FNR { hit[$1] = 1; next } !($1 in hit)' "$dir/reached" -
-}
-
-coverage_findings() {
-  local dir="$1" listed="$2"
-  untested "$dir" >"$dir/untested"
-  awk -F '\t' '
-    FILENAME == ARGV[1] { allowed[$0]++; next }
-    allowed[$2 "\t" $5] > 0 { allowed[$2 "\t" $5]--; next }
-    { print $2 ":" $3 ": no test runs this " $4 ": " $5 }
-    END {
-      for (key in allowed) for (i = 0; i < allowed[key]; i++) {
-        split(key, part, "\t")
-        print part[1] ": a test runs this now, or it is gone; take it off test/untested: " part[2]
-      }
-    }
-  ' "$listed" "$dir/untested" | LC_ALL=C sort
-}
-
-added_gaps() {
-  local repo="$1" old
-  old="$(git -C "$repo" show main:test/untested 2>/dev/null)" || return 0
-  LC_ALL=C comm -13 <(printf '%s\n' "$old" | LC_ALL=C sort) <(LC_ALL=C sort "$repo/test/untested")
+  cat "$dir/points"/*.tsv | awk -F '\t' 'FILENAME == ARGV[1] { hit[$1] = 1; next }
+    !($1 in hit) { print $2 ":" $3 ": no test runs this " $4 ": " $5 }' "$dir/reached" - | LC_ALL=C sort
 }
 
 scripts_covered() {
   local dir="${BIN_TEST_SHARED:-}/marked" findings
   [ -f "$dir/done" ] || return 0
-  say "the tests run every function, branch, case and loop of the scripts but the gaps test/untested lists"
-  findings="$(coverage_findings "$dir" "$HERE/untested")"
+  say "the tests run every function, branch, case and loop of the scripts"
+  findings="$(coverage_findings "$dir")"
   if [ -n "$findings" ]; then
     printf '%s\n' "$findings" >&2
     die "test each with a normal case, or delete it if no normal repo runs it"
@@ -146,24 +125,9 @@ scripts_covered() {
   stop_spin "✓"
 }
 
-test_untested_shrinks() {
-  say "test/untested only loses lines"
-  local repo
-  assert_eq "$(added_gaps "$HERE/..")" "" "the lines this branch adds to test/untested"
-  repo="$(new_repo)"
-  mkdir "$repo/test"
-  printf 'bin/a\tone\nbin/a\ttwo\n' >"$repo/test/untested"
-  git -C "$repo" add test
-  git -C "$repo" commit -q -m gaps
-  printf 'bin/a\ttwo\n' >"$repo/test/untested"
-  assert_eq "$(added_gaps "$repo")" "" "a list that lost a line"
-  printf 'bin/a\ttwo\nbin/a\ttwo\n' >"$repo/test/untested"
-  assert_eq "$(added_gaps "$repo")" $'bin/a\ttwo' "a list that gained a line"
-}
-
 test_coverage() {
   say "the coverage check names each function, branch, case and loop no test ran, and changes nothing a script does"
-  local repo dir="$WORK/marked" listed="$WORK/listed-gaps"
+  local repo dir="$WORK/marked"
   repo="$(new_repo)"
   mkdir -p "$repo/bin" "$dir"
   cat >"$repo/bin/tool" <<'SCRIPT'
@@ -189,17 +153,13 @@ SCRIPT
   git -C "$repo" add bin
   mark_repo "$repo" "$dir/points"
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
-  : >"$listed"
   export BIN_HITS="$dir/hits"
   assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a' "what a marked script prints"
-  assert_eq "$(coverage_findings "$dir" "$listed")" "bin/tool:14: no test runs this case: b) echo \"case b\" ;;
+  assert_eq "$(coverage_findings "$dir")" "bin/tool:14: no test runs this case: b) echo \"case b\" ;;
 bin/tool:16: no test runs this loop: for name in \"\${@:2}\"; do echo \"\$name\"; done
 bin/tool:3: no test runs this function: unused() { echo unused; }
 bin/tool:5: no test runs this branch: echo never
 bin/tool:7: no test runs this branch: echo never either" "the planted gaps"
-  untested "$dir" | cut -f 2,5 >"$listed"
-  assert_eq "$(coverage_findings "$dir" "$listed")" "" "gaps the list holds"
-  "$repo/bin/twin" b >/dev/null
-  assert_eq "$(coverage_findings "$dir" "$listed")" \
-    "bin/tool: a test runs this now, or it is gone; take it off test/untested: b) echo \"case b\" ;;" "a listed gap a test now runs"
+  "$repo/bin/twin" b one >/dev/null
+  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "3 5 7 " "the gaps left once a test runs the case and the loop"
 }

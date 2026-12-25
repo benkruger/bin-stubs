@@ -307,10 +307,6 @@ test_qa_typescript() {
   local repo stubs home log
   qa_repo
   qa_playwright typescript
-  rm "$repo/typescript/node_modules/.bin/playwright"
-  run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" typescript
-  assert_rc 1 "an app with no Playwright"
-  grep -q "this app has no Playwright" "${LAST_LOG}" || die "bin/qa ran with no Playwright"
 }
 
 test_qa_svelte() {
@@ -365,6 +361,14 @@ qa_playwright() {
   rm -r "$out"
   [ ! -e "$repo/$lang/test-results" ] && [ ! -e "$repo/$lang/playwright-report" ] ||
     die "$lang bin/qa left Playwright's output in the app"
+  run_log env CI="" NVM_DIR="$WORK/no-nvm" PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
+  assert_rc 1 "$lang bin/qa on an app that pins no Node"
+  grep -q "toolchain: .nvmrc is missing" "${LAST_LOG}" || die "$lang bin/qa did not check the toolchain"
+  rm "$repo/$lang/node_modules/.bin/playwright"
+  run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
+  assert_rc 1 "$lang bin/qa on an app with no Playwright"
+  grep -qxF "bin/qa: this app has no Playwright; add @playwright/test as a dev dependency" "${LAST_LOG}" ||
+    die "$lang bin/qa did not say the app has no Playwright"
 }
 
 test_qa_rails() {

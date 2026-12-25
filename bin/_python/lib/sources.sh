@@ -10,16 +10,6 @@ lang_changed_files() {
   changed_files node_modules .venv
 }
 
-APP_AT_ROOT=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null)" ]; then
-  APP_AT_ROOT=1
-fi
-
-in_nested_app() {
-  local top="${1%%/*}"
-  [ "$APP_AT_ROOT" -eq 1 ] && [ "$top" != "$1" ] && is_app_dir "$PWD/$top"
-}
-
 is_source() {
   case "$1" in
     tests/* | .venv/* | conftest.py) return 1 ;;
@@ -31,9 +21,6 @@ is_source() {
 
 python_script() {
   local first=""
-  case "$1" in
-    *.py | *.pyi | *.ipynb) return 1 ;;
-  esac
   IFS= read -r first <"$1" || true
   [[ "$first" == '#!'*python* ]] && LC_ALL=C grep -Iq . "$1"
 }

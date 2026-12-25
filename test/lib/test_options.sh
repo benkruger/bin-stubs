@@ -20,7 +20,7 @@ test_left_out() {
   local lang
   mkdir -p "$WORK/app"
   # shellcheck source=../../bin/lib/test-options.sh
-  . "$HERE/../bin/lib/test-options.sh"
+  . "$BIN_STUBS/bin/lib/test-options.sh"
   refused_option python --ignore tests/test_a.py
   refused_option python --deselect=tests/test_a.py::test_a
   refused_option python --ignore-glob '*slow*'
@@ -29,6 +29,7 @@ test_left_out() {
   refused_option python '-mnot slow'
   refused_option rails --exclude slow
   refused_option rails --excl=slow
+  refused_option rails -r --exclude slow
   refused_option rust -- --skip slow
   refused_option rust --exclude core
   refused_option rust --exclude-from-test core

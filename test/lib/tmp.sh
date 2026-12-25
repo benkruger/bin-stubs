@@ -156,9 +156,9 @@ EOF
   assert_eq "$(field run "$out")" "$nest/run" "the run folder a script uses under a live run"
   [ -d "$nest/run" ] && [ -z "$(ls -A "$nest/run")" ] || die "a script under a live run left $(ls -A "$nest/run")"
   [ ! -e "$base" ] || die "a script under a live run made its own home"
-  for case in "$nest/run $dead" "$nest/gone $$" "$nest-link $$" "$BIN_STUBS/test/lib $$" "$nest/run x"; do
-    case "$BIN_STUBS:$case" in
-      "$root"/*:"$BIN_STUBS"/*) continue ;;
+  for case in "$nest/run $dead" "$nest/gone $$" "$nest-link $$" "$HERE/lib $$" "$nest/run x"; do
+    case "$HERE:$case" in
+      "$root"/*:"$HERE"/*) continue ;;
     esac
     run_log env OUT="$out" BIN_TMP_HOME="$home" BIN_TMP_RUN="${case% *}" BIN_TMP_OWNER="${case##* }" "$repo/bin/show"
     assert_rc 0 "a script handed ${case% *} with owner ${case##* }"
@@ -167,7 +167,7 @@ EOF
   done
   [ -z "$(ls -A "$nest/run")" ] || die "a refused run folder was written to: $(ls -A "$nest/run")"
   [ ! -e "$nest/gone" ] || die "a missing run folder was made"
-  ! compgen -G "$BIN_STUBS/test/lib/[0-9]*" >/dev/null || die "a script wrote temp files outside the temp root"
+  ! compgen -G "$HERE/lib/[0-9]*" >/dev/null || die "a script wrote temp files outside the temp root"
   tmp_probe "$repo" nester <<'EOF'
 inner="$(tmp_dir inner)"
 tmp_nest "$inner/run" "$inner/home"

@@ -76,7 +76,7 @@ done
 EOF
 }
 
-real_ci() { cp "$HERE/../bin/ci" "$repo/bin/ci"; }
+real_ci() { cp "$BIN_STUBS/bin/ci" "$repo/bin/ci"; }
 
 commit_base() {
   local base="$WORK/commit-base" repo
@@ -155,6 +155,9 @@ test_commit() {
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
   assert_eq "$(commit_json .detail)" "unsafe branch: a/b; it cannot hold a slash" "the unsafe branch refusal's detail"
+  commit -- . "$msg"
+  assert_rc 1 "a folder given as the branch"
+  assert_eq "$(commit_json .detail)" "unsafe branch: ." "a folder given as the branch"
   printf 'x\n' >"$WORK/invented-msg"
   commit -- main "$WORK/invented-msg"
   assert_rc 1 "an invented message file"
@@ -407,7 +410,11 @@ test_commit_unchanged() {
   commit -- main "$msg"
   assert_rc 0 "a rule moved to another folder"
   assert_eq "$(sessions)" "" "the review of a rule moved to another folder"
-  cp "$rules/planted-tests.md" "$rules/again.md"
+  git -C "$repo" mv .claude/rules/planted-tests.md .claude/rules/moved-tests.md
+  commit -- main "$msg"
+  assert_rc 0 "a rule renamed with git mv"
+  assert_eq "$(sessions)" "" "the review of a rule renamed with git mv"
+  cp "$rules/moved-tests.md" "$rules/again.md"
   commit -- main "$msg"
   assert_rc 0 "a second copy of a rule"
   assert_eq "$(sessions)" "audit " "the review of a second copy of a rule"
@@ -754,7 +761,7 @@ EOF
   printf 'elsewhere 1 600\n' >"$repo/.ci-timeout"
   commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with another machine's .ci-timeout line"
-  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
   printf '%s 1 600\n' "$host" >>"$repo/.ci-timeout"
   perl -pi -e 's/!= 300 \]/!= 1025 ]/' "$hurry/sleep"

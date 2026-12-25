@@ -25,6 +25,9 @@ test_start() {
   run_log "$repo/bin/start" a/b
   assert_rc 1 "a branch with a slash"
   grep -qx "bin/start: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "a slashed branch was not refused by reason"
+  run_log "$repo/bin/start" main
+  assert_rc 1 "a branch named main"
+  grep -qx "bin/start: unsafe branch name: 'main'" "${LAST_LOG}" || die "bin/start took main as a branch"
   run_log "$repo/bin/start" 'bad..name'
   assert_rc 1 "a branch name git refuses"
   grep -q "unsafe branch name: 'bad..name'" "${LAST_LOG}" || die "a branch name git refuses was not refused"
@@ -155,6 +158,9 @@ test_merge() {
   run_log "$repo/bin/merge" a/b "$(minted 'Land nothing')"
   assert_rc 1 "a branch with a slash"
   grep -qx "bin/merge: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "bin/merge took an unsafe branch name"
+  run_log "$repo/bin/merge" main "$(minted 'Land nothing')"
+  assert_rc 1 "merging main"
+  grep -qx "bin/merge: unsafe branch name: 'main'" "${LAST_LOG}" || die "bin/merge took main as a branch"
   run_log "$repo/bin/merge" nosuch "$(minted 'Land nothing')"
   assert_rc 1 "a missing branch"
   grep -q "no branch nosuch" "${LAST_LOG}" || die "a missing branch was not refused"

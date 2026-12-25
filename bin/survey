@@ -74,10 +74,6 @@ guard_value() {
   value="$(sed -n "s/^$1=\\(.*\\)\$/\\1/p" "$ROOT/tests/guards")"
   value="${value#\'}"
   value="${value%\'}"
-  if [ -z "$value" ]; then
-    echo "bin/survey: tests/guards names no $1" >&2
-    exit 1
-  fi
   printf '%s\n' "$value"
 }
 

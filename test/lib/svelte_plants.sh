@@ -43,6 +43,9 @@ svelte_build_plants() {
   for msg in "strict is not true" "noImplicitAny is false" "noCheck is true"; do
     grep -q "tsconfig turns type checking down: $msg" "${LAST_LOG}" || die "svelte let tsconfig turn type checking down: $msg"
   done
+  jq '.extends = "./gone.json"' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
+  expect_fail leaf "$app" svelte build
+  grep -q "gone.json" "${LAST_LOG}" || die "svelte build did not name the config tsconfig.json is missing"
   mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
   incremental_configs "$app" svelte
   printf 'export type Version = string;\n' >"$app/src/version.d.ts"
