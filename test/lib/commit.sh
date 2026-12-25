@@ -241,8 +241,9 @@ test_commit_review() {
 
   commit_case
   real_ci
+  git -C "$repo" switch -q -c work
   printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- main "$msg"
+  commit -- work "$msg"
   assert_rc 0 "a clean rule review"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' || die "a clean review did not stamp the rule"
   assert_eq "$(sessions)" "audit " "a clean review's sessions"

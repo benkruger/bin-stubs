@@ -50,6 +50,21 @@ if [ -z "$jobs" ]; then
   jobs="$KNOB"
 fi
 
+edits_on_main() {
+  local squash
+  [ "$(git branch --show-current 2>/dev/null)" = main ] || return 1
+  git cat-file -e HEAD:bin/start 2>/dev/null || return 1
+  squash="$(git rev-parse --git-path SQUASH_MSG)"
+  [ ! -f "$squash" ] || return 1
+  [ -n "$(git status --porcelain)" ]
+}
+
+if edits_on_main; then
+  echo "bin/$PHASE: main has uncommitted changes, and every change is made on a branch; run bin/start <branch>, move them into its folder and leave main clean:" >&2
+  git status --short >&2
+  exit 1
+fi
+
 # shellcheck source=lib/apps.sh
 . "$REPO_ROOT/bin/lib/apps.sh"
 # shellcheck source=lib/tmp.sh

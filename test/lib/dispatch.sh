@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 dispatch_repo() {
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
@@ -168,7 +168,7 @@ test_dispatch_select() {
 test_dispatch_paths() {
   say "the dispatcher sends each changed path to the app that owns it"
   local repo log
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   mkdir -p "$repo/test" "$repo/a/test" "$repo/tests"
@@ -235,7 +235,7 @@ EOF
 test_dispatch_path_args() {
   say "a path argument selects the app that owns it"
   local repo app sum form want args step
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo" shell
   stub_suite "$repo"
@@ -411,7 +411,7 @@ EOF
 test_suite_seal() {
   say "the suite saves the tree it checked, not one its run changed"
   local repo
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   mkdir -p "$repo/tests"
@@ -815,7 +815,7 @@ test_root_app() {
 test_root_paths() {
   say "a root app's named paths reach the repo suite for what the app cannot handle"
   local repo phase path
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
@@ -1035,7 +1035,7 @@ test_runs_in_work() {
 test_fingerprint() {
   say "an app's fingerprint covers every file its steps read"
   local repo app
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
@@ -1141,7 +1141,7 @@ EOF
 test_changed_ci_timeout() {
   say "bin/ci --changed never counts an app's .ci-timeout as a change"
   local repo lang
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
@@ -1271,4 +1271,29 @@ test_ios_nested_packages() {
     . "$HERE/../bin/_ios/lib/toolchain.sh"
     packages_check "$repo"
   ) || die "a root iOS app's package check held a second workspace's projects to the first one's pins"
+}
+
+test_main_kept_clean() {
+  say "every step refuses edits made on main once it holds bin/start, and runs them on a branch"
+  local repo phase
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_bin "$repo" shell
+  stub_suite "$repo"
+  expect_ok "$repo/bin/format"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m primed
+  expect_ok "$repo/bin/ci"
+  printf 'stray\n' >"$repo/stray.txt"
+  for phase in ci format lint build test dependencies; do
+    run_log "$repo/bin/$phase"
+    assert_rc 1 "bin/$phase with an edit on main"
+    grep -qF "bin/$phase: main has uncommitted changes" "${LAST_LOG}" || die "bin/$phase did not say what it refused"
+    grep -qxF '?? stray.txt' "${LAST_LOG}" || die "bin/$phase did not name the edited file"
+  done
+  : >"$repo/.git/SQUASH_MSG"
+  expect_ok "$repo/bin/ci"
+  rm "$repo/.git/SQUASH_MSG"
+  git -C "$repo" switch -q -c work
+  expect_ok "$repo/bin/ci"
 }

@@ -328,6 +328,13 @@ new_repo() {
   printf '%s\n' "$d"
 }
 
+work_repo() {
+  local repo
+  repo="$(new_repo)"
+  git -C "$repo" switch -q -c work
+  printf '%s\n' "$repo"
+}
+
 forgetting() {
   cat >"$WORK/forgets.sh" <<'EOF'
 wait() {

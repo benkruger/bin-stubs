@@ -5,7 +5,6 @@ bin/_ci-timeout	echo "bin/ci: $app took ${took}s, more than 20% and at least 5s 
 bin/_ci-timeout	printf 'bin/_ci-timeout:%s' "$raw" | sha256sum | cut -c1-12
 bin/_ci-timeout	raw="$(cat /etc/machine-id)"
 bin/_dispatch	"$REPO_REAL"/*) a="${a#"$REPO_REAL"/}" ;;
-bin/_dispatch	.ci-timeout | */.ci-timeout) continue ;;
 bin/_dispatch	NAMES+=("$display")
 bin/_dispatch	NAMES+=("$display")
 bin/_dispatch	a="${a//\/\//\/}"

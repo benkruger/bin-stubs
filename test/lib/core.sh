@@ -992,7 +992,7 @@ test_ci_timeout_failed_write() {
 test_changed_empty() {
   say "bin/ci --changed on a clean tree"
   local repo
-  repo="$(new_repo)"
+  repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   git -C "$repo" add bin

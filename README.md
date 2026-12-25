@@ -219,6 +219,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - `bin/commit` is the only way to commit. It reviews edited rules, runs
   `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
   refuses any other commit; `bin/start` and `bin/commit` switch it on.
+- Every step refuses to run while `main` holds uncommitted edits: changes are
+  made on a branch from `bin/start`.
 - Each branch is worked in its own worktree and lands on `main` as one
   squash.
 - In a cloud session, `.claude/hooks/session-start` runs `bin/ci` at
