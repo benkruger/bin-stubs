@@ -465,6 +465,7 @@ EOF
   grep -q "run bin/dependencies" "${LAST_LOG}" || die "ios built an Xcode project without its packages"
   expect_ok leaf "$app" "$lang" dependencies
   expect_ok leaf "$app" "$lang" format --all
+  mv "$app/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "xcode app"
   in_run "$WORK/xcode-tmp" expect_ok leaf "$app" "$lang" ci
@@ -527,6 +528,18 @@ EOF
     grep -q "bin/build: AppTests does not set SWIFT_TREAT_WARNINGS_AS_ERRORS" "${LAST_LOG}" ||
       die "ios let an Xcode project build without ${setting}_TREAT_WARNINGS_AS_ERRORS"
   done
+  perl -pe 's/^(\s*)0A0000000000000000000008( = .*? name = )App(;.*)productReference = \w+;(.*)/$&\n${1}0B0000000000000000000008${2}Extra$3$4/;
+    s/ targets = \(/$&0B0000000000000000000008, /' "$WORK/pbxproj.keep" >"$app/App.xcodeproj/project.pbxproj"
+  expect_fail leaf "$app" "$lang" build
+  grep -qxF "bin/build: no shared scheme builds or tests the target Extra; add it to one" "${LAST_LOG}" ||
+    die "ios let an Xcode target no scheme builds through"
+  perl -pe 's/0A0000000000000000000008/0B0000000000000000000008/g; s/BlueprintName = "App"/BlueprintName = "Extra"/g; s/App\.framework/Extra.framework/g' \
+    "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme" >"$app/App.xcodeproj/xcshareddata/xcschemes/Extra.xcscheme"
+  mv "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme" "$app/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
+  : >"$calls"
+  run_log leaf "$app" "$lang" build
+  grep -q "^build -quiet .*-scheme App " "$calls" || die "ios left out the app's own scheme"
+  grep -q "^build -quiet .*-scheme Extra " "$calls" || die "ios did not build a scheme that holds a target the app's own scheme leaves out"
   bare="$(grep -v -e '-derivedDataPath' -e '^-version$' "$calls" || true)"
   [ -z "$bare" ] || die "ios ran xcodebuild with no build folder: $bare"
 }

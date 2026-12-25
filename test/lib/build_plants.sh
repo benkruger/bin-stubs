@@ -116,6 +116,16 @@ EOF
       expect_fail leaf "$app" "$lang" build
       grep -q "clib.c:3:2: .*-Werror,-W#warnings" "${LAST_LOG}" || die "ios let a C warning through a Swift package build"
       rm -r "$app/Sources/CLib"
+      for setting in 'swiftSettings: [.treatAllWarnings(as: .warning)]' 'swiftSettings: [.treatWarning("Unused", as: .warning)]' \
+        'swiftSettings: [.unsafeFlags(["-no-warnings-as-errors"])]' 'cSettings: [.unsafeFlags(["-Wno-unused"])]' 'cSettings: [.disableWarning("unused")]'; do
+        SETTING="$setting" perl -pe 's/target\(name: "App"\)/target(name: "App", $ENV{SETTING})/; s/(swift-tools-version: ).*/${1}6.2/' \
+          "$WORK/package.keep" >"$app/Package.swift"
+        expect_fail leaf "$app" "$lang" build
+        grep -q "bin/build: App sets .* in Package.swift, which lets a warning pass; remove it" "${LAST_LOG}" ||
+          die "ios built a package that sets $setting"
+      done
+      perl -pe 's/target\(name: "App"\)/target(name: "App", swiftSettings: [.define("KEPT")])/' "$WORK/package.keep" >"$app/Package.swift"
+      expect_ok leaf "$app" "$lang" build
       mv "$WORK/package.keep" "$app/Package.swift"
       ios_remote_packages "$app"
       ;;
@@ -174,6 +184,12 @@ EOF
       expect_fail leaf "$app" "$lang" build
       grep -q "mismatched types" "${LAST_LOG}" || die "$lang build skipped a workspace member"
       rust_member_gone "$app"
+      cp "$app/Cargo.toml" "$WORK/cargo.keep"
+      printf 'licence = "MIT"\n' >>"$app/Cargo.toml"
+      expect_fail leaf "$app" "$lang" build
+      grep -qxF "bin/build: cargo printed a warning (above); a warning fails the gate" "${LAST_LOG}" ||
+        die "$lang build let cargo's own warning through"
+      mv "$WORK/cargo.keep" "$app/Cargo.toml"
       ;;
     rails)
       printf '%s\n' '# frozen_string_literal: true' '' 'class Wrong' 'end' >"$app/app/models/misnamed.rb"

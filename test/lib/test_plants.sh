@@ -97,6 +97,9 @@ EOF
       printf 'public func tool() -> Int { 1 }\n' >"$app/Sources/Tool/Tool.swift"
       expect_fail leaf "$app" "$lang" test
       grep -qF "Sources/Tool: no coverage row" "${LAST_LOG}" || die "ios passed a target no test links"
+      printf 'public protocol Tool {}\n' >"$app/Sources/Tool/Tool.swift"
+      perl -pi -e 's/target\(name: "App"\)/target(name: "App", dependencies: ["Tool"])/' "$app/Package.swift"
+      expect_ok leaf "$app" "$lang" test
       rm -r "$app/Sources/Tool"
       mv "$WORK/package.keep" "$app/Package.swift"
       printf 'public protocol Greeter {\n  func greet() -> String\n}\n' >"$app/Sources/App/Greeter.swift"

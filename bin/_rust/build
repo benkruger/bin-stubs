@@ -20,4 +20,17 @@ if [ -n "$orphans" ]; then
   done <<<"$orphans"
   exit 1
 fi
-cargo build --workspace
+# shellcheck source=lib/features.sh
+. "$here/lib/features.sh"
+log="$(tmp_file bin-rust-build)"
+{
+  CARGO_TERM_COLOR=never cargo build --workspace
+  if off_features; then
+    CARGO_TERM_COLOR=never every_feature build cargo build --workspace --all-features
+  fi
+} 2>&1 | tee "$log"
+passing='code that will be rejected by a future version of Rust|linker std(err|out): |generated [0-9]+ warning'
+if awk -v passing="$passing" '/^warning: / && $0 !~ passing { found = 1 } END { exit !found }' "$log"; then
+  echo "bin/build: cargo printed a warning (above); a warning fails the gate" >&2
+  exit 1
+fi

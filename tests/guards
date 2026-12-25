@@ -252,6 +252,8 @@ while IFS= read -r line; do
 done < <(held_back "${measured[@]+"${measured[@]}"}" 2>>"$scan_errors")
 # shellcheck source=lib/ruby.sh
 . "$LIB/ruby.sh"
+# shellcheck source=lib/rust.sh
+. "$LIB/rust.sh"
 if [ "${#ruby_sources[@]}" -gt 0 ] && ! command -v ruby >/dev/null 2>&1; then
   fail "ruby is not installed (brew install ruby)"
 elif [ "${#ruby_sources[@]}" -gt 0 ]; then
@@ -414,19 +416,6 @@ exit 0;
 PERL
 }
 
-RUST_QUIET_LINTS='\b(?:al[l]ow|expec[t])\s*\(|\brustfm[t](?:_skip)?\b'
-RUST_HIDDEN_CODE='\A\s*ignor[e]\b|\bcfg_att[r]\s*\([\s\S]*,\s*ignor[e]\b|\A\s*coverag[e]\s*\(|\bcfg(?:_att[r])?\s*\([\s\S]*\bcoverag[e]\w*'
-
-rust_quiet_attrs() {
-  local path authored=() marked=()
-  for path in "$@"; do
-    if is_exempt "$path"; then marked+=("$path"); else authored+=("$path"); fi
-  done
-  [ "${#authored[@]}" -eq 0 ] ||
-    ATTRS="$RUST_QUIET_LINTS|$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${authored[@]}" || return 1
-  [ "${#marked[@]}" -eq 0 ] || ATTRS="$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${marked[@]}"
-}
-
 mypy_plugins_ok() {
   perl - "$1" <<'PERL'
 use strict;
@@ -548,7 +537,7 @@ if [ "${#rust_files[@]}" -gt 0 ]; then
   hits="$(rust_quiet_attrs "${rust_files[@]}")" || fail "the Rust attribute scan did not finish"
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
-    fail "$hit: a Rust attribute or cfg! that allows or expects a lint, ignores a test, skips rustfmt or hides code from coverage; fix the code and remove it"
+    fail "$hit: a Rust attribute or cfg! that allows or expects a lint, ignores a test, skips rustfmt or hides code from Clippy, the tests or coverage; fix the code and remove it"
   done <<<"$hits"
 fi
 

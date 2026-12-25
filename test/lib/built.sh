@@ -37,7 +37,7 @@ test_ios_version() {
   local stubs="$WORK/xcode-version" app="$WORK/xcode-app"
   mkdir -p "$stubs" "$app"
   printf '26.1\n' >"$app/.xcode-version"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "Xcode 26.1.1"' >"$stubs/xcodebuild"
+  printf '%s\n' '#!/usr/bin/env bash' 'printf "Xcode 26.1.1\nBuild version 17B100\n"' >"$stubs/xcodebuild"
   chmod +x "$stubs/xcodebuild"
   assert_eq "$(
     PATH="$stubs:$PATH"
@@ -45,7 +45,7 @@ test_ios_version() {
     . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
     toolchain_check "$app"
     printf '%s\n' "${TOOLCHAIN_VERSION:-}"
-  )" "26.1.1" "the Xcode version kept"
+  )" $'Xcode 26.1.1\nBuild version 17B100' "the Xcode version kept"
 }
 
 built_case() {

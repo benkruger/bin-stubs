@@ -45,7 +45,6 @@ import json, os, sys
 report = json.load(open(sys.argv[1]))
 whole = sys.argv[2] == "1"
 required = [s for s in os.environ.get("REQUIRED_SOURCES", "").split("\n") if s]
-seen = set()
 checked = 0
 files = []
 if "targets" in report:
@@ -64,7 +63,6 @@ for f in files:
     rel = next((n[len(r):] for n in (name, os.path.realpath(name)) for r in roots if n.startswith(r)), None)
     if rel is None or rel.startswith(("Tests/", ".build/")):
         continue
-    seen.add(rel)
     summary = f.get("summary", {})
     lines = summary.get("lines", {})
     count = lines.get("count", 0)
@@ -77,8 +75,7 @@ for f in files:
     checked += 1
     if pct < 1:
         bad.append(f"{name}: {int(float(pct) * 100)}%")
-linked = {"/".join(s.split("/")[:2]) for s in seen}
-bad.extend(f"{s}: no coverage row; no test target links it" for s in required if s not in linked)
+bad.extend(f"{s}: no coverage row; no test target links it" for s in required)
 if bad:
     print("FAIL: line coverage is under 100%")
     print("\n".join(bad))
@@ -115,9 +112,13 @@ fi
 
 swift test --disable-automatic-resolution --enable-code-coverage -Xswiftc -warnings-as-errors -Xcc -Werror "$@"
 prof="$(find .build -name 'default.profdata' | head -n 1)"
+package="$(swift package --disable-automatic-resolution describe --type json)"
+bundles="$(jq -r '"\(.name)PackageTests", (.targets[] | select(.type == "test") | .name)' <<<"$package")"
 binaries=()
 while IFS= read -r binary; do
-  binaries+=("$binary")
+  if grep -qxF -- "${binary##*/}" <<<"$bundles"; then
+    binaries+=("$binary")
+  fi
 done < <(find .build/debug/ -type f -path '*.xctest/Contents/MacOS/*' ! -path '*.dSYM/*' | sort)
 if [ -z "$prof" ] || [ "${#binaries[@]}" -eq 0 ]; then
   echo "bin/test: swift test left no coverage data to check" >&2
@@ -145,13 +146,13 @@ fi
 cov_ok=0
 required=""
 if [ "$whole" -eq 1 ]; then
-  listed="$(git ls-files -z --cached --others --exclude-standard -- 'Sources/*.swift' | tr '\0' '\n')"
-  while IFS= read -r file; do
-    if [ -n "$file" ] && [ -f "$file" ]; then
-      rest="${file#Sources/}"
-      required+="Sources/${rest%%/*}"$'\n'
-    fi
-  done <<<"$listed"
+  required="$(jq -r '.targets as $targets
+    | [$targets[] | select(.type == "macro") | .name] as $macros
+    | def linked: . as $names | . + [$targets[] | select(.type != "plugin" and (.name | IN($names[])))
+        | .type as $from | .target_dependencies[]? | select($from == "test" or (IN($macros[]) | not))] | unique;
+    [$targets[] | select(.type == "test") | .name] | until(. == linked; linked) as $linked
+    | $targets[] | select(.module_type == "SwiftTarget" and (.type | IN("library", "executable", "macro"))
+      and (.name | IN($linked[]) | not)) | .path' <<<"$package")"
 fi
 coverage_ok "$coverage" "$required" || cov_ok=$?
 exit "$cov_ok"

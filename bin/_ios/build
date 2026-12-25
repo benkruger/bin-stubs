@@ -9,16 +9,43 @@ packages_check "$PWD" || exit 1
 # shellcheck source=lib/xcode.sh
 . "$here/lib/xcode.sh"
 if ! xcode_container; then
+  lowered="$(swift package --disable-automatic-resolution dump-package | jq -r '.targets[] | .name as $target | .settings[]?.kind
+    | if .treatAllWarnings._0 == "warning" then "treatAllWarnings(as: .warning)"
+      elif .treatWarning._1 == "warning" then "treatWarning(\"\(.treatWarning._0)\", as: .warning)"
+      elif .disableWarning then "disableWarning(\"\(.disableWarning._0)\")"
+      else .unsafeFlags._0[]? | select(test("^(-w|-Wno-.*|-suppress-warnings|-no-warnings-as-errors)$")) end | "bin/build: \($target) sets \(.) in Package.swift, which lets a warning pass; remove it"')"
+  if [ -n "$lowered" ]; then
+    printf '%s\n' "$lowered" >&2
+    exit 1
+  fi
   exec swift build --build-tests --enable-code-coverage --disable-automatic-resolution -Xswiftc -warnings-as-errors -Xcc -Werror
 fi
-loose="$(xcode_loose_targets)"
 status=0
+build_scheme() {
+  local loose target destination
+  loose="$(xcode_loose_targets)" || return 1
+  while IFS= read -r target; do
+    [ -n "$target" ] || continue
+    echo "bin/build: $target does not set SWIFT_TREAT_WARNINGS_AS_ERRORS and GCC_TREAT_WARNINGS_AS_ERRORS to YES" >&2
+    status=1
+  done <<<"$loose"
+  destination="$(xcode_destination "$root/.build/xcode-build")" || return 1
+  xcodebuild build -quiet "${XCODE_ARGS[@]}" -disableAutomaticPackageResolution -destination "$destination" \
+    -derivedDataPath "$root/.build/xcode-build"
+}
+left_out="$(xcode_left_out)"
 while IFS= read -r target; do
   [ -n "$target" ] || continue
-  echo "bin/build: $target does not set SWIFT_TREAT_WARNINGS_AS_ERRORS and GCC_TREAT_WARNINGS_AS_ERRORS to YES" >&2
+  echo "bin/build: no shared scheme builds or tests the target $target; add it to one" >&2
   status=1
-done <<<"$loose"
-destination="$(xcode_destination "$root/.build/xcode-build")"
-xcodebuild build -quiet "${XCODE_ARGS[@]}" -disableAutomaticPackageResolution -destination "$destination" \
-  -derivedDataPath "$root/.build/xcode-build" || status=1
+done <<<"$left_out"
+build_scheme || status=1
+main="${XCODE_ARGS[3]}"
+if [ -n "$(xcode_left_out "$main")" ]; then
+  while IFS= read -r scheme; do
+    scheme="${scheme##*/}"
+    XCODE_ARGS[3]="${scheme%.xcscheme}"
+    [ "${XCODE_ARGS[3]}" = "$main" ] || build_scheme || status=1
+  done < <(xcode_schemes "${XCODE_ARGS[1]}")
+fi
 exit "$status"

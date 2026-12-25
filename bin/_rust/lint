@@ -24,4 +24,9 @@ if [ -n "$quieted" ]; then
   done <<<"$quieted"
   exit 1
 fi
+# shellcheck source=lib/features.sh
+. "$here/lib/features.sh"
 cargo clippy --workspace --all-targets -- -D warnings
+if off_features; then
+  every_feature lint cargo clippy --workspace --all-targets --all-features -- -D warnings
+fi

@@ -46,7 +46,6 @@ for arg in "$@"; do
   path="$(selected_path "$arg")"
   if [ "$path" = test/run ]; then
     runner=1
-    passed+=("$arg")
   elif [ -d "$path" ] && [ "$path" != . ]; then
     found=0
     while IFS= read -r file; do

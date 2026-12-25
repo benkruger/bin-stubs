@@ -46,6 +46,7 @@ for my $path (@ARGV) {
   }
   while ($text =~ /\bcfg!\s*\(([^)]*)/g) {
     my ($start, $args) = ($-[0], $1);
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\w*/;
+    $args =~ s/"[^"]*"//g;
+    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\w*|\bclipp[y]\b/;
   }
 }

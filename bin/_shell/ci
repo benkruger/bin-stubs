@@ -61,7 +61,7 @@ if [ "$changed" -eq 1 ]; then
   tests=()
   missing=()
   for path in "${files[@]+"${files[@]}"}"; do
-    if is_test "$path"; then
+    if [ "$path" = test/run ] || is_test "$path"; then
       tests+=("$path")
     elif is_source "$path"; then
       twin="$(test_for_source "$path")"

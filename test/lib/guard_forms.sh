@@ -239,6 +239,10 @@ EOF
   printf '%s\n' "#[case(read().ex""pect(1))]" "#[case(set.al""low(1))]" "fn a() {}" \
     "#[strum_discriminants(name(bad), al""low(dead_code))]" "#[cfg_attr(unix, cfg_attr(test, ex""pect(dead_code)))]" "struct B;" \
     >"$repo/core/src/lib.rs"
+  printf '%s\n' '#[cfg(any(test, unix))]' '#[cfg(all(not(unix), test))]' '#[cfg_attr(not(test), no_std)]' \
+    '#[cfg_attr(feature = "strict", deny(clippy::all))]' '#[cfg(feature = "clippy")]' 'fn a() { cfg!(feature = "clippy"); }' \
+    "#[cfg(not(clip""py))]" "#[cfg(not(te""st))]" "#[cfg(all(unix, not(any(miri, te""st))))]" "fn b() { cfg!(clip""py); }" \
+    >"$repo/core/src/hidden.rs"
   cat >"$repo/ios/Tests/SpyTests.swift" <<'EOF'
 final class Spy: Recorder {
   override func record(_ event: String) {}
@@ -266,6 +270,7 @@ EOF
   assert_found deep/Cargo.toml "a lint level" "2 5 6 7"
   grep -q "^guards: broken/Cargo.toml: could not be read as TOML" "${LAST_LOG}" || die "a Cargo.toml nothing can read passed"
   assert_found core/src/lib.rs "a Rust attribute" "4 5"
+  assert_found core/src/hidden.rs "a Rust attribute" "7 8 9 10"
   assert_found ios/Tests/SpyTests.swift "$SKIP_FOUND" "6 7 10 11"
   assert_found app/alerts/warning.rb "suppression comment" ""
   assert_found app/hush.rb "suppression comment" "1 2 3 4"

@@ -4,14 +4,16 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
 
 toolchain_check() {
-  local root="$1" pinned active
+  local root="$1" pinned active version
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   if [ ! -f "$root/.xcode-version" ]; then
     echo "toolchain: .xcode-version is missing; pin Xcode with: xcodebuild -version | awk 'NR == 1 { print \$2 }' > .xcode-version" >&2
     return 1
   fi
   pinned="$(tr -d '[:space:]' <"$root/.xcode-version")"
-  if ! active="$(xcodebuild -version 2>/dev/null | awk 'NR == 1 { print $2 }')" || [ -z "$active" ]; then
+  version="$(xcodebuild -version 2>/dev/null)" || version=""
+  active="$(awk 'NR == 1 { print $2 }' <<<"$version")"
+  if [ -z "$active" ]; then
     echo "toolchain: Xcode is not selected; .xcode-version pins $pinned (xcodes select $pinned)" >&2
     return 1
   fi
@@ -22,7 +24,7 @@ toolchain_check() {
       return 1
       ;;
   esac
-  export TOOLCHAIN_VERSION="$active"
+  export TOOLCHAIN_VERSION="$version"
 }
 
 pins_fetched() {

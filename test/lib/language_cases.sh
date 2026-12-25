@@ -112,7 +112,14 @@ section_docs() {
   printf '# Guide\n' >"$app/guide.md"
   expect_ok leaf "$app" "$lang" ci --changed
   grep -qF "[4/4] test ✓" "${LAST_LOG}" || die "$lang ci --changed did not run its steps on a changed document"
-  [ "$lang" != shell ] || return 0
+  if [ "$lang" = shell ]; then
+    printf '[ "$#" -eq 0 ]\n' >>"$app/test/run"
+    expect_ok leaf "$app" "$lang" ci --changed
+    printf 'false\n' >>"$app/test/run"
+    expect_fail leaf "$app" "$lang" ci --changed
+    grep -qF "[4/4] test ✗" "${LAST_LOG}" || die "shell ci --changed did not run a changed test/run"
+    return 0
+  fi
   rm "$app/guide.md"
   expect_ok leaf "$app" "$lang" ci --changed
   grep -qF "[1/4] format ✓" "${LAST_LOG}" || die "$lang ci --changed did not run its steps on a deleted document"
@@ -240,17 +247,19 @@ test_ios_bundles() {
   grep -qxF "bin/test: no xcodeproj, workspace, or Package.swift" "${LAST_LOG}" || die "iOS bin/test did not say there is no project"
   : >"$app/Package.swift"
   printf 'let one = 1\n' >"$app/Sources/App/One.swift"
-  for name in A B; do
+  for name in A B Renamed; do
     mkdir -p "$app/.build/debug/$name.xctest/Contents/MacOS"
     : >"$app/.build/debug/$name.xctest/Contents/MacOS/$name"
   done
   : >"$app/.build/default.profdata"
-  saying "$stubs/swift" "echo \"swift \$*\""
+  saying "$stubs/swift" "if [ \"\$1\" = package ]; then echo '{\"name\":\"App\",\"targets\":[{\"name\":\"A\",\"type\":\"test\"},{\"name\":\"B\",\"type\":\"test\"}]}'" \
+    "else echo \"swift \$*\"; fi"
   saying "$stubs/xcrun" "echo \"\$*\" >\"$calls\"" \
     "echo '{\"data\":[{\"files\":[{\"filename\":\"$app/Sources/App/One.swift\",\"summary\":{\"lines\":{\"count\":1,\"covered\":1}}},{\"filename\":\"$app/Sources/App/Kind.swift\",\"summary\":{\"lines\":{\"count\":0,\"covered\":0}}}]}]}'"
   run_ios
   assert_rc 0 "iOS bin/test with two bundles"
   grep -qF "MacOS/A -object .build/debug/" "$calls" || die "iOS bin/test left a test bundle out: $(cat "$calls")"
+  ! grep -q "Renamed" "$calls" || die "iOS bin/test read the bundle of a test target the package no longer has"
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "iOS bin/test did not hold the source to the bar"
   run_ios --filter One -- Sources
   grep -qE "^swift test .* --filter One -- Sources$" "${LAST_LOG}" || die "iOS bin/test dropped what follows --"

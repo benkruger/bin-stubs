@@ -26,6 +26,50 @@ EOF
   printf 'file://%s\n' "$dir"
 }
 
+xcode_answers() {
+  bash -c 'set -euo pipefail; cd "$1"; . "$2/bin/_ios/lib/xcode.sh"; xcode_container; printf "%s:" "${XCODE_ARGS[3]}"; xcode_left_out' \
+    _ "$1" "$BIN_STUBS" | tr '\n' ' '
+}
+
+plain_scheme() {
+  mkdir -p "$1/xcshareddata/xcschemes"
+  printf '<BuildableReference BlueprintName = "%s"></BuildableReference>\n%s\n' "$3" "${4:-}" \
+    >"$1/xcshareddata/xcschemes/$2.xcscheme"
+}
+
+test_xcode_targets() {
+  mac_only test_xcode_targets || return 0
+  say "an Xcode app runs its only shared scheme, or the one named after it, and names each target no scheme reaches"
+  local app="$WORK/targets"
+  mkdir -p "$app/App.xcworkspace" "$app/App.xcodeproj" "$app/Kit/Kit.xcodeproj" "$app/Pods/Pods.xcodeproj"
+  printf '%s\n' '<Workspace>' '<FileRef location = "group:App.xcodeproj"></FileRef>' \
+    '<FileRef location = "group:Kit/Kit.xcodeproj"></FileRef>' '<FileRef location = "group:Pods/Pods.xcodeproj"></FileRef>' \
+    '</Workspace>' >"$app/App.xcworkspace/contents.xcworkspacedata"
+  printf '%s\n' '{ objects = {' \
+    'a = { isa = PBXNativeTarget; name = App; dependencies = (d1, d2); buildPhases = (p); };' \
+    'd1 = { isa = PBXTargetDependency; target = w; };' \
+    'd2 = { isa = PBXTargetDependency; targetProxy = x; };' \
+    'x = { isa = PBXContainerItemProxy; remoteInfo = KitTool; };' \
+    'p = { isa = PBXFrameworksBuildPhase; files = (f, g); };' \
+    'f = { isa = PBXBuildFile; fileRef = r; };' 'g = { isa = PBXBuildFile; productRef = q; };' \
+    'r = { isa = PBXFileReference; path = Kit.framework; };' \
+    'w = { isa = PBXNativeTarget; name = Widget; };' \
+    't = { isa = PBXNativeTarget; name = AppTests; };' \
+    'l = { isa = PBXNativeTarget; name = Lost; };' \
+    's = { isa = PBXAggregateTarget; name = Script; }; }; }' >"$app/App.xcodeproj/project.pbxproj"
+  printf '%s\n' '{ objects = { k = { isa = PBXNativeTarget; name = Kit; productReference = o; };' \
+    'o = { isa = PBXFileReference; path = Kit.framework; }; z = { isa = PBXNativeTarget; name = KitTool; };' \
+    'y = { isa = PBXNativeTarget; name = KitLost; }; }; }' >"$app/Kit/Kit.xcodeproj/project.pbxproj"
+  printf '%s\n' '{ objects = { k = { isa = PBXNativeTarget; name = Pod; }; }; }' >"$app/Pods/Pods.xcodeproj/project.pbxproj"
+  assert_eq "$(xcode_answers "$app")" "App:" "an app with no shared scheme"
+  printf '{ "testTargets": [{ "target": { "name": "AppTests" } }] }\n' >"$app/All.xctestplan"
+  plain_scheme "$app/App.xcodeproj" Main App '<TestPlanReference reference = "container:All.xctestplan"></TestPlanReference>'
+  assert_eq "$(xcode_answers "$app")" "Main:Lost KitLost " "an app whose one scheme has another name"
+  plain_scheme "$app/Kit/Kit.xcodeproj" KitLost KitLost '<TestPlanReference reference = "container:Gone.xctestplan"></TestPlanReference>'
+  plain_scheme "$app/App.xcworkspace" App Lost
+  assert_eq "$(xcode_answers "$app")" "App:" "an app with a scheme for every target"
+}
+
 swift_dependency() {
   local dir="$1"
   mkdir -p "$dir/Sources/Dep"

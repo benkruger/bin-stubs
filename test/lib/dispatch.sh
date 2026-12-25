@@ -260,11 +260,7 @@ EOF
     sum="$(summary)"
     assert_eq "$(row_of b "$sum")" "PASS" "bin/test $form"
     assert_eq "$(row_of a "$sum")" "SKIP" "bin/test $form left a"
-    case "$form" in
-      b | b/) want="ran b with: " ;;
-      *) want="ran b with: test/run" ;;
-    esac
-    grep -qxF "$want" "${LAST_LOG}" || die "bin/test $form did not hand b its own path: want '$want'"
+    grep -qxF "ran b with: " "${LAST_LOG}" || die "bin/test $form did not run b's test/run with no arguments"
   done
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   printf '%s\n' '#!/usr/bin/env bash' "echo \"\$1\"" >"$repo/x.sh"
@@ -313,7 +309,7 @@ EOF
   rm -r "$repo/test"
   printf '%s\n' '#!/usr/bin/env bash' "echo \"ran b with: \$*\"" >"$repo/b/test/run"
   expect_ok "$repo/bin/test" b/test/run --grep foo
-  grep -qx "ran b with: test/run --grep foo" "${LAST_LOG}" || die "a named app with no root app beside it lost an option's value"
+  grep -qx "ran b with: --grep foo" "${LAST_LOG}" || die "a named app with no root app beside it lost an option's value"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "notes"

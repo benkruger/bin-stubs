@@ -52,7 +52,16 @@ fi
 
 log="$(tmp_file bin-rust-test)"
 rc=0
-cargo llvm-cov --workspace --fail-under-lines 100 "$@" | tee "$log" || rc=$?
+# shellcheck source=lib/features.sh
+. "$here/lib/features.sh"
+if [ "$#" -eq 0 ] && off_features; then
+  cargo llvm-cov clean --workspace
+  cargo llvm-cov --no-report --workspace
+  every_feature test cargo llvm-cov --no-report --workspace --all-features
+  cargo llvm-cov report --fail-under-lines 100 | tee "$log" || rc=$?
+else
+  cargo llvm-cov --workspace --fail-under-lines 100 "$@" | tee "$log" || rc=$?
+fi
 measured="$(awk '/^-+$/ { rule++; next } rule == 1 && NF { n++ } END { print n + 0 }' "$log")"
 if [ "$#" -eq 0 ] && [ "$measured" -eq 0 ] && { [ "$rc" -eq 0 ] || grep -q '^TOTAL ' "$log"; }; then
   echo "bin/test: cargo llvm-cov measured no source" >&2

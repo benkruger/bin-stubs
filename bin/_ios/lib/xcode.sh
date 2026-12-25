@@ -1,5 +1,73 @@
 #!/usr/bin/env bash
 
+# shellcheck source=toolchain.sh
+. "$(dirname "${BASH_SOURCE[0]}")/toolchain.sh"
+
+xcode_projects() {
+  local project
+  if [[ "$1" == *.xcodeproj ]]; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  while IFS= read -r project; do
+    [[ "$project" == */Pods/* ]] || printf '%s\n' "${project%/project.pbxproj}"
+  done < <(workspace_projects "$1")
+}
+
+xcode_schemes() {
+  local place scheme
+  {
+    printf '%s\n' "$1"
+    xcode_projects "$1"
+  } | sort -u | while IFS= read -r place; do
+    for scheme in "$place"/xcshareddata/xcschemes/*.xcscheme; do
+      [ ! -f "$scheme" ] || printf '%s\n' "$scheme"
+    done
+  done
+}
+
+xcode_scheme() {
+  local name="${1%.*}" schemes
+  schemes="$(xcode_schemes "$1" | sed 's|.*/||; s|\.xcscheme$||')"
+  if [ -n "$schemes" ] && [[ "$schemes" != *$'\n'* ]]; then
+    name="$schemes"
+  fi
+  printf '%s\n' "$name"
+}
+
+xcode_left_out() {
+  local only="${1:-}" container="${XCODE_ARGS[1]}" scheme project plan named projects=()
+  named="$(xcode_schemes "$container" | while IFS= read -r scheme; do
+    [ -z "$only" ] || [ "${scheme##*/}" = "$only.xcscheme" ] || continue
+    perl -ne 'print "$1\n" while /\bBlueprintName\s*=\s*"([^"]*)"/g' "$scheme"
+    while IFS= read -r plan; do
+      plan="$(dirname "${scheme%/xcshareddata/*}")/$plan"
+      [ ! -f "$plan" ] || jq -r '.testTargets[]?.target.name' "$plan"
+    done < <(perl -ne 'print "$1\n" while /\breference\s*=\s*"container:([^"]*)"/g' "$scheme")
+  done)"
+  [ -n "$named" ] || return 0
+  while IFS= read -r project; do
+    projects+=("$project")
+  done < <(xcode_projects "$container")
+  for project in ${projects[@]+"${projects[@]}"}; do
+    plutil -convert json -o - "$project/project.pbxproj"
+  done | jq -rs --arg named "$named" '
+    def file: (.path // .name // "") | split("/") | last;
+    [.[].objects | . as $all | .[] | select((.isa // "") | test("^PBX(Native|Aggregate|Legacy)Target$"))
+      | {
+          name,
+          native: (.isa == "PBXNativeTarget"),
+          product: ($all[.productReference // ""] // {} | file),
+          needs: [.dependencies[]? | $all[.] | $all[.target // ""].name // .name // $all[.targetProxy // ""].remoteInfo],
+          files: [.buildPhases[]? | $all[.].files[]? | $all[.] | $all[.fileRef // ""] // empty | file]
+        }] as $targets
+    | def reached: . as $names
+        | [$targets[] | select(.name | IN($names[]))] as $on
+        | $names + [$on[].needs[]] + [$targets[] | select(.product != "" and (.product | IN($on[].files[]))) | .name] | unique;
+    ($named | split("\n") | unique | until(. == reached; reached)) as $built
+    | $targets[] | select(.native and (.name | IN($built[]) | not)) | .name'
+}
+
 xcode_container() {
   local found
   for found in *.xcworkspace *.xcodeproj; do
@@ -8,7 +76,7 @@ xcode_container() {
       *.xcworkspace) XCODE_ARGS=(-workspace "$found") ;;
       *) XCODE_ARGS=(-project "$found") ;;
     esac
-    XCODE_ARGS+=(-scheme "${found%.*}" -clonedSourcePackagesDirPath "$PWD/.build/xcode-packages")
+    XCODE_ARGS+=(-scheme "$(xcode_scheme "$found")" -clonedSourcePackagesDirPath "$PWD/.build/xcode-packages")
     return 0
   done
   return 1
