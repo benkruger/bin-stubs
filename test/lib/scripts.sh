@@ -4,7 +4,7 @@ script_findings() {
   local root="$1" list="$WORK/script-files" path first hit bare own
   bare="(\\\$\\(|\`)[[:space:]]*mk[t]emp([[:space:]][^)\`]*)?[[:space:]]*(\\)|\`)"
   own="(^|[^A-Za-z0-9_])(mk[t]emp|TMP[D]IR)([^A-Za-z0-9_]|\$)"
-  own+="|(^|[[:space:]\"'=(:[-])(/private|/var)?/t[m]p(/|[^A-Za-z0-9_.-]|\$)"
+  own+="|(^|[[:space:]\"'=(:<>[-])(/private|/var)?/t[m]p(/|[^A-Za-z0-9_.-]|\$)"
   own+="|(^|[^A-Za-z0-9_])trap[[:space:]].*[[:space:]]EX[I]T([^A-Za-z0-9_]|\$)"
   if ! git -C "$root" ls-files -z --cached --others --exclude-standard >"$list"; then
     echo "git could not list the repo's files"
@@ -77,7 +77,7 @@ EOF
   assert_eq "$(script_findings "$repo")" "" "a test script whose temp file has a template"
   rm "$repo/test/scratch"
   for form in "log=\"\$($maker -t probe.XXXXXX)\"" "log=\"\${TMPDIR:-.}/probe\"" "log=/tmp/probe" "log=\"/private/tmp/probe\"" \
-    "trap 'rm -f probe' EXIT"; do
+    "echo hi >/tmp/probe" "trap 'rm -f probe' EXIT"; do
     printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "$form" >"$repo/bin/scratch"
     assert_eq "$(script_findings "$repo")" \
       "bin/scratch:3: handles a temp file itself; take temp files and exit work from bin/lib/tmp.sh" \

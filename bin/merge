@@ -8,16 +8,16 @@ refuse() {
   exit 1
 }
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: bin/merge <branch> <msgfile>" >&2
+if [ "$#" -ne 1 ]; then
+  echo "usage: bin/merge <branch>, with the message on standard input" >&2
   exit 2
 fi
 branch="$1"
-msgfile="$2"
 case "$branch" in
   */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
   "" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
 esac
+message="$(cat)"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
 clean_worktree() {
@@ -56,7 +56,7 @@ trap 'interrupted=1' INT TERM HUP
 
 before="$(git rev-parse HEAD)"
 if [ "$interrupted" -eq 0 ] && git merge -q --squash "$branch" >/dev/null && [ "$interrupted" -eq 0 ] &&
-  "$ROOT/bin/commit" ${push[@]+"${push[@]}"} main "$msgfile"; then
+  "$ROOT/bin/commit" ${push[@]+"${push[@]}"} main <<<"$message"; then
   exit 0
 fi
 git reset -q --hard "$before"

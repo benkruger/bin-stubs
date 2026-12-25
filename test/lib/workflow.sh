@@ -130,14 +130,6 @@ test_start() {
     "${LAST_LOG}" || die "bin/start did not name the worktree its failed copy left half-made"
 }
 
-minted() {
-  local file
-  file="$(mktemp /tmp/flow-commit-msg.XXXXXX)"
-  litter "$file"
-  printf '%s\n' "$1" >"$file"
-  printf '%s\n' "$file"
-}
-
 test_merge() {
   say "bin/merge squashes a branch onto main through bin/commit"
   local repo origin wt base
@@ -155,27 +147,27 @@ test_merge() {
 
   run_log "$repo/bin/merge"
   assert_rc 2 "bin/merge with no arguments"
-  run_log "$repo/bin/merge" a/b "$(minted 'Land nothing')"
+  run_log "$repo/bin/merge" a/b <<<'Land nothing'
   assert_rc 1 "a branch with a slash"
   grep -qx "bin/merge: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "bin/merge took an unsafe branch name"
-  run_log "$repo/bin/merge" main "$(minted 'Land nothing')"
+  run_log "$repo/bin/merge" main <<<'Land nothing'
   assert_rc 1 "merging main"
   grep -qx "bin/merge: unsafe branch name: 'main'" "${LAST_LOG}" || die "bin/merge took main as a branch"
-  run_log "$repo/bin/merge" nosuch "$(minted 'Land nothing')"
+  run_log "$repo/bin/merge" nosuch <<<'Land nothing'
   assert_rc 1 "a missing branch"
   grep -q "no branch nosuch" "${LAST_LOG}" || die "a missing branch was not refused"
   expect_ok "$repo/bin/start" feature
   assert_eq "$(git -C "$repo" config --get core.hooksPath)" ".githooks" "the hooks path bin/start set"
   wt="$repo/.worktrees/feature"
-  run_log "$repo/bin/merge" feature "$(minted 'Land nothing')"
+  run_log "$repo/bin/merge" feature <<<'Land nothing'
   assert_rc 1 "a branch with nothing new"
   grep -q "nothing to merge" "${LAST_LOG}" || die "an empty branch was not refused"
 
   printf '\nFeature.\n' >>"$wt/notes.md"
-  expect_ok "$wt/bin/commit" --no-push feature "$(minted 'Add the feature')"
+  expect_ok "$wt/bin/commit" --no-push feature <<<'Add the feature'
   printf '# Other\n' >"$repo/other.md"
-  expect_ok "$repo/bin/commit" main "$(minted 'Move main')"
-  run_log "$repo/bin/merge" feature "$(minted 'Land the feature')"
+  expect_ok "$repo/bin/commit" main <<<'Move main'
+  run_log "$repo/bin/merge" feature <<<'Land the feature'
   assert_rc 1 "main moved on"
   grep -q "main has moved on since feature started" "${LAST_LOG}" || die "a stale branch was not refused"
   grep -qF "run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land feature again" \
@@ -184,7 +176,7 @@ test_merge() {
   [ -z "$(git -C "$wt" status --porcelain)" ] || die "a clean merge of main left something for bin/commit"
 
   base="$(git -C "$repo" rev-parse HEAD)"
-  expect_ok "$repo/bin/merge" feature "$(minted 'Land the feature')"
+  expect_ok "$repo/bin/merge" feature <<<'Land the feature'
   assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land the feature" "the squash's message"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
   assert_eq "$(git -C "$repo" rev-parse 'HEAD^{tree}')" "$(git -C "$repo" rev-parse 'feature^{tree}')" "the squash's tree"
@@ -198,7 +190,7 @@ test_merge() {
   git -C "$wt" add -A
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "red"
   base="$(git -C "$repo" rev-parse HEAD)"
-  run_log "$repo/bin/merge" feature "$(minted 'Land a red feature')"
+  run_log "$repo/bin/merge" feature <<<'Land a red feature'
   assert_rc 1 "a red squash"
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a red squash did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a red squash committed"
@@ -210,7 +202,7 @@ test_merge() {
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "green"
   printf '%s\n' '#!/bin/sh' 'exit 1' >"$origin/hooks/pre-receive"
   chmod +x "$origin/hooks/pre-receive"
-  run_log "$repo/bin/merge" feature "$(minted 'Land a feature the remote refuses')"
+  run_log "$repo/bin/merge" feature <<<'Land a feature the remote refuses'
   assert_rc 1 "a squash whose push failed"
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a refused push did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a refused push left its squash on main"
@@ -221,7 +213,7 @@ test_merge() {
   printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/merge-hung\"" 'sleep 30' >"$repo/checks/hang"
   chmod +x "$repo/checks/hang"
   printf 'checks/hang\n' >>"$repo/.git/info/exclude"
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/merge" feature "$(minted 'Land a feature cut short')" \
+  perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/merge" feature <<<'Land a feature cut short' \
     >"$WORK/merge-cut.log" 2>&1 &
   local cut="$!" tries=0
   until [ -e "$WORK/merge-hung" ]; do
@@ -239,20 +231,20 @@ test_merge() {
 
   git -C "$repo" switch -q -c rootwork
   printf '\nRoot work.\n' >>"$repo/notes.md"
-  expect_ok "$repo/bin/commit" --no-push rootwork "$(minted 'Add root work')"
+  expect_ok "$repo/bin/commit" --no-push rootwork <<<'Add root work'
   echo "dirty" >"$repo/scratch.txt"
-  run_log "$repo/bin/merge" rootwork "$(minted 'Land root work')"
+  run_log "$repo/bin/merge" rootwork <<<'Land root work'
   assert_rc 1 "a dirty root on the branch"
   grep -q "the repo root has uncommitted changes" "${LAST_LOG}" || die "a dirty root on the branch was not refused"
   assert_eq "$(git -C "$repo" branch --show-current)" rootwork "the root after a refused merge"
   rm "$repo/scratch.txt"
   git -C "$repo" branch -q other
   git -C "$repo" switch -q other
-  run_log "$repo/bin/merge" rootwork "$(minted 'Land root work')"
+  run_log "$repo/bin/merge" rootwork <<<'Land root work'
   assert_rc 1 "a root on another branch"
   grep -q "the repo root is not on main" "${LAST_LOG}" || die "a root on another branch was not refused"
   git -C "$repo" switch -q rootwork
-  expect_ok "$repo/bin/merge" rootwork "$(minted 'Land root work')"
+  expect_ok "$repo/bin/merge" rootwork <<<'Land root work'
   assert_eq "$(git -C "$repo" branch --show-current)" main "the root after landing its own branch"
   assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land root work" "the squash from the root's branch"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main from the root's branch"
@@ -260,9 +252,9 @@ test_merge() {
   git -C "$repo" remote remove origin
   git -C "$repo" switch -q -c localwork
   printf '\nLocal work.\n' >>"$repo/notes.md"
-  expect_ok "$repo/bin/commit" --no-push localwork "$(minted 'Add local work')"
+  expect_ok "$repo/bin/commit" --no-push localwork <<<'Add local work'
   base="$(git -C "$repo" rev-parse main)"
-  expect_ok "$repo/bin/merge" localwork "$(minted 'Land local work')"
+  expect_ok "$repo/bin/merge" localwork <<<'Land local work'
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "a squash in a repo with no remote"
 }
 
@@ -368,11 +360,11 @@ test_complete() {
   git -C "$repo" push -q -u origin main
   git -C "$repo" config core.hooksPath .githooks
 
-  run_log "$repo/bin/complete" feature
-  assert_rc 2 "bin/complete with one argument"
+  run_log "$repo/bin/complete"
+  assert_rc 2 "bin/complete with no arguments"
   expect_ok "$repo/bin/start" other
   printf '# Other\n' >"$repo/.worktrees/other/other.md"
-  expect_ok "$repo/.worktrees/other/bin/commit" --no-push other "$(minted 'Add another branch')"
+  expect_ok "$repo/.worktrees/other/bin/commit" --no-push other <<<'Add another branch'
   git -C "$repo" merge -q --ff-only other
   git -C "$repo" push -q origin main
   others="$(dirname "$(tmp_home "$repo")")/other/kept"
@@ -380,11 +372,11 @@ test_complete() {
   litter "${others%/*/*}"
   expect_ok "$repo/bin/start" feature
   wt="$repo/.worktrees/feature"
-  run_log "$repo/bin/complete" feature "$(minted 'Land nothing')"
+  run_log "$repo/bin/complete" feature <<<'Land nothing'
   assert_rc 1 "a branch with nothing new"
   [ -d "$wt" ] || die "bin/complete cleaned up a branch that did not land"
   printf '\nFeature.\n' >>"$wt/notes.md"
-  expect_ok "$wt/bin/commit" --no-push feature "$(minted 'Add the feature')"
+  expect_ok "$wt/bin/commit" --no-push feature <<<'Add the feature'
   printf 'Unsaved.\n' >>"$wt/notes.md"
   : >"$wt/stray.md"
   for loose in notes.md stray.md hidden twin detached; do
@@ -394,7 +386,7 @@ test_complete() {
       detached) git -C "$wt" switch -q --detach ;;
     esac
     [ "$loose" = notes.md ] || : >"$wt/stray.md"
-    run_log "$wt/bin/complete" feature "$(minted 'Land too early')"
+    run_log "$wt/bin/complete" feature <<<'Land too early'
     assert_rc 1 "bin/complete with uncommitted work in the worktree ($loose)"
     grep -q "feature's worktree has uncommitted changes" "${LAST_LOG}" ||
       die "bin/complete landed a branch whose worktree held uncommitted work ($loose)"
@@ -408,7 +400,7 @@ test_complete() {
     rm -f "$wt/stray.md"
   done
   base="$(git -C "$repo" rev-parse HEAD)"
-  expect_ok "$wt/bin/complete" feature "$(minted 'Land the feature')"
+  expect_ok "$wt/bin/complete" feature <<<'Land the feature'
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
   assert_eq "$(git -C "$origin" rev-parse main)" "$(git -C "$repo" rev-parse HEAD)" "the push of main"
   grep -qx "bin/cleanup: removed feature" "${LAST_LOG}" || die "bin/complete did not clean up"
@@ -784,7 +776,7 @@ test_hooks() {
     "uv python pin 3.12" "npm --prefix web view lodash" "npm -w web ls" "pnpm --filter web exec node x.js" \
     "yarn --cwd web why lodash" "yarn workspace web why lodash" "yarn --version" "bundle -v" "uv pip list" \
     "uv lock --check" "uv sync --check" "corepack enable" "npm version" "npm audit" "ls -la" "git log --grep commit" \
-    "bin/commit main /tmp/flow-commit-msg.abc123" "grep -n \"a\|bun test\" README.md" "echo 'cargo test'" \
+    $'bin/commit --no-push feat <<\'EOF\'\nRun git commit --amend\nEOF' "grep -n \"a\|bun test\" README.md" "echo 'cargo test'" \
     "command -v cargo" "ls >/dev/null 2>&1" "bin/ci 2>&1 | tail -n 5" "node --version" "eval echo hi" \
     "find . -name '*.md' -exec grep -l x {} +" "env -S \"ls -la\"" "caffeinate -i bin/ci" \
     "script -q /dev/null bin/ci" "sudo -u me bin/ci" "git push -u origin main" "git push -o ci.skip origin main" \

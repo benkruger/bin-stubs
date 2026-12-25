@@ -38,13 +38,13 @@ test_dispatch_unprimed() {
 
 test_commit_shipped_rules() {
   say "commit does not review again a rule that arrived from bin-stubs unchanged"
-  local repo msg shipped=.claude/rules/work-loop.md
+  local repo shipped=.claude/rules/work-loop.md
   commit_setup
 
   commit_case
   git -C "$repo" rm -q --cached "$shipped"
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
-  commit -- --no-push main "$msg"
+  commit -- --no-push main
   assert_rc 0 "a commit that adds a rule from bin-stubs as shipped"
   [ ! -s "$CLAUDE_LOG" ] || die "a rule from bin-stubs, unchanged, was reviewed again"
   git -C "$repo" ls-files --error-unmatch "$shipped" >/dev/null 2>&1 || die "the commit left the rule out"
@@ -55,7 +55,7 @@ test_commit_shipped_rules() {
   perl -0pe 's/\n<!-- audited: [0-9a-f]{12} -->\n\z/\n- A line this repo added.\n/' "$repo/$shipped" >"$WORK/edited-rule"
   cp "$WORK/edited-rule" "$repo/$shipped"
   "$repo/bin/stamp-rules" "$repo/$shipped"
-  commit -- --no-push main "$msg"
+  commit -- --no-push main
   assert_rc 0 "a commit that adds a rule from bin-stubs with a line changed"
   assert_eq "$(sessions)" "audit " "the review of a rule from bin-stubs that changed"
 
@@ -63,7 +63,7 @@ test_commit_shipped_rules() {
   git -C "$repo" rm -q --cached "$shipped"
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
   rm "$repo/tests/copy-list"
-  commit -- --no-push main "$msg"
+  commit -- --no-push main
   assert_rc 0 "a commit that adds a stamped rule in a repo with no list"
   assert_eq "$(sessions)" "audit " "the review of a new rule no list names"
 }
@@ -222,18 +222,18 @@ EOF
   chmod +x "$repo/test/bin/deploy_test.sh" "$repo/test/run"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)") $(row_of root "$(summary)")" "PASS PASS" "the gate's first run in the repo"
-  commit -- --no-push prime "$(minted 'Add the files from bin-stubs')"
+  COMMIT_MESSAGE='Add the files from bin-stubs' commit -- --no-push prime
   assert_rc 0 "the first commit of bin-stubs's files, on a branch at the repo root"
   [ ! -s "$CLAUDE_LOG" ] || die "the first commit sent a rule from bin-stubs to the reviewer: $(sessions)"
   assert_eq "$(git -C "$repo" config --get core.hooksPath)" ".githooks" "the hooks path the first commit set"
   mv "$WORK/own.md" "$repo/.claude/rules/own.md"
-  commit -- --no-push prime "$(minted 'Bring back this repo own rule')"
+  COMMIT_MESSAGE='Bring back this repo own rule' commit -- --no-push prime
   assert_rc 0 "the commit that brings back the repo's own rule"
   assert_eq "$(sessions)" "audit " "the review of the repo's own rule"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "the commits left the root dirty: $(git -C "$repo" status --porcelain)"
 
   : >"$CLAUDE_LOG"
-  run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" "$repo/bin/merge" prime "$(minted 'Use bin-stubs')"
+  run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" "$repo/bin/merge" prime <<<'Use bin-stubs'
   assert_rc 0 "bin/merge of the branch that brought bin-stubs's files, started with the root on that branch"
   [ ! -s "$CLAUDE_LOG" ] || die "the landing reviewed a rule again: $(sessions)"
   assert_eq "$(git -C "$repo" branch --show-current)" "main" "the branch the root is on after the landing"

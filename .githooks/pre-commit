@@ -9,5 +9,5 @@ rm -f "$marker"
 if [ -n "$expected" ] && [ "$expected" = "${FLOW_COMMIT_NONCE:-}" ]; then
   exit 0
 fi
-echo "pre-commit: commit with bin/commit <branch> <msgfile>; this commit has no code from bin/commit." >&2
+echo "pre-commit: commit with bin/commit <branch>, the message on its standard input; this commit has no code from bin/commit." >&2
 exit 1

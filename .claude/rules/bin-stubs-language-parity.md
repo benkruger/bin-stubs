@@ -12,7 +12,8 @@ Every language ships the same gate and contract.
   on a full pass, skips a step whose sentinel holds the tree hash unless
   `--force`, and `--clean` clears it; `bin/ci --changed` runs the four steps
   on changed files without saving a sentinel.
-- Step programs given no paths and no `--all` read `changed_files`.
+- Step programs `changed_readers` in `test/lib/seeds.sh` lists read
+  `changed_files` when given no paths and no `--all`.
 - A behavior added to one language lands in every language it applies to,
   in the same change; the twins fail a language that breaks this contract.
-<!-- audited: c8ea700ea323 -->
+<!-- audited: 2430b71ea041 -->

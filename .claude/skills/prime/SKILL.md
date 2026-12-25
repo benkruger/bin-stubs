@@ -189,15 +189,15 @@ Changes the repo: one branch holds bin-stubs's files and the merges.
    on, run only the repo's `bin/` scripts.
 7. In the repo run `bin/dependencies`, then `bin/ci`. Every line reads
    PASS.
-8. Commit. The message goes in a file made by `mktemp
-   /tmp/flow-commit-msg.XXXXXX`:
-   `bin/commit --no-push prime <msgfile>`.
+8. Commit with `bin/commit --no-push prime`, the message on its standard
+   input.
 9. Bring the repo's own rules back as **The repo's own rules** says, one
-   rule to a commit, each with `bin/commit --no-push prime <msgfile>`.
+   rule to a commit, each with `bin/commit --no-push prime`.
 10. Stop for a go. Show `git -C <R> log --oneline main..prime` and say
     whether `main` has an upstream: `bin/merge` pushes to it.
-11. Run `bin/merge prime <msgfile>`, then `bin/cleanup prime`. `main` now
-    holds one new commit, and `bin/ci` passes on it.
+11. Run `bin/merge prime`, the message on its standard input, then
+    `bin/cleanup prime`. `main` now holds one new commit, and `bin/ci`
+    passes on it.
 
 ### 6. Tune
 
@@ -304,5 +304,7 @@ A second `/prime` on a primed repo is an update. Pull bin-stubs first.
   The update replaces it; a change worth keeping goes to bin-stubs.
 - A file the old list names and the new one does not is deleted.
 - The steps are the same. Step 5 uses the repo's own loop: `bin/start
-  prime`, the copy in `.worktrees/prime`, `bin/commit`, `bin/merge`,
-  `bin/cleanup prime`.
+  prime`, the copy in `.worktrees/prime`, `bin/commit`.
+- To land it, run `git worktree remove .worktrees/prime` and `git switch
+  prime` at the top of the repo, then step 11, so the new `bin/merge` runs
+  and not the one the update replaces.

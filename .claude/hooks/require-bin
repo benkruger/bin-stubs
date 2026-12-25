@@ -1376,10 +1376,10 @@ case "$blocked" in
     echo "Blocked: a force push rewrites history others may have; push without forcing." >&2
     ;;
   commit)
-    echo "Blocked: commit with bin/commit <branch> <msgfile>, which runs bin/ci first, not git commit directly." >&2
+    echo "Blocked: commit with bin/commit <branch>, the message on its standard input, which runs bin/ci first, not git commit directly." >&2
     ;;
   merge)
-    echo "Blocked: git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch> <msgfile>, which runs bin/ci first." >&2
+    echo "Blocked: git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch>, the message on its standard input, which runs bin/ci first." >&2
     ;;
   pull-rebase)
     echo "Blocked: git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." >&2

@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-USAGE="usage: bin/commit [--no-push] <branch> <msgfile>"
+USAGE="usage: bin/commit [--no-push] <branch>, with the message on standard input"
 CI_TIMEOUT_DEFAULT_MS=300000
 CI_SUMMARY_BYTE_CAP=262144
 STAMP_TIMEOUT_SECONDS=60
@@ -77,15 +77,6 @@ trim() {
   local s="$1"
   s="${s#"${s%%[![:space:]]*}"}"
   printf '%s' "${s%"${s##*[![:space:]]}"}"
-}
-
-minted() {
-  local path="$1" dir name
-  dir="$(dirname "$path")"
-  name="$(basename "$path")"
-  [ "$dir" = "$TMP_LINK" ] || [ "$dir" = "$TMP_ROOT" ] || return 1
-  [[ "$name" =~ ^flow-commit-msg\.([A-Za-z0-9]{6,})$ ]] || return 1
-  [[ ! "${BASH_REMATCH[1]}" =~ ^X+$ ]]
 }
 
 cap_output() {
@@ -617,16 +608,11 @@ if [ "${1:-}" = --no-push ]; then
   push=0
   shift
 fi
-if [ "$#" -lt 1 ] || [[ "$1" == --* ]]; then
-  error_text usage "$USAGE"
-  exit 1
-fi
-if [ "$#" -lt 2 ] || [[ "$2" == --* ]] || [ "$#" -gt 2 ]; then
+if [ "$#" -ne 1 ] || [[ "$1" == --* ]]; then
   error_text usage "$USAGE"
   exit 1
 fi
 branch="$1"
-msgfile="$2"
 case "$branch" in
   */*)
     error_text branch "unsafe branch: $branch; it cannot hold a slash"
@@ -638,15 +624,7 @@ case "$branch" in
     ;;
 esac
 
-if ! minted "$msgfile"; then
-  error_text message_path "message file must be a minted path ($TMP_LINK/flow-commit-msg.<random>), not an invented name"
-  exit 1
-fi
-
-message=""
-if [ -f "$msgfile" ] && [ -r "$msgfile" ]; then
-  message="$(trim "$(cat "$msgfile")")"
-fi
+message="$(trim "$(cat)")"
 if [ -z "$message" ]; then
   echo '{"status":"error","step":"message_missing"}'
   exit 1
@@ -739,4 +717,3 @@ if [ "$push" -eq 1 ] && ! git push origin "HEAD:$branch" >"$WORK/git.out" 2>"$WO
   exit 1
 fi
 jq -cn --arg sha "$sha" '{status: "ok", sha: $sha}' | with_review
-rm -f "$msgfile"

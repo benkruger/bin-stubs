@@ -2,9 +2,9 @@
 set -euo pipefail
 ROOT="$(dirname "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)")"
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: bin/complete <branch> <msgfile>" >&2
+if [ "$#" -ne 1 ]; then
+  echo "usage: bin/complete <branch>, with the message on standard input" >&2
   exit 2
 fi
-"$ROOT/bin/merge" "$1" "$2"
+"$ROOT/bin/merge" "$1"
 exec "$ROOT/bin/cleanup" "$1"

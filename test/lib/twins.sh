@@ -101,7 +101,7 @@ test_pre_commit() {
   keep "$repo"
   run_log in_dir "$repo" "$BIN_STUBS/.githooks/pre-commit"
   assert_rc 1 "a commit with no marker"
-  grep -q "commit with bin/commit <branch> <msgfile>" "${LAST_LOG}" || die "the pre-commit hook passed a commit bin/commit did not make"
+  grep -q "commit with bin/commit <branch>, the message on its standard input;" "${LAST_LOG}" || die "the pre-commit hook passed a commit bin/commit did not make"
   printf 'nonce-1\n' >"$repo/.git/flow-commit-marker"
   run_log in_dir "$repo" env FLOW_COMMIT_NONCE=nonce-2 "$BIN_STUBS/.githooks/pre-commit"
   assert_rc 1 "a commit whose nonce does not match the marker"

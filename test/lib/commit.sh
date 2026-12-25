@@ -111,11 +111,10 @@ commit() {
     shift
   done
   [ "$#" -eq 0 ] || shift
-  [ -z "${msg:-}" ] || [ -e "$msg" ] || printf '  Add notes  \n\n' >"$msg"
   : >"$CLAUDE_LOG"
   rm -f "$CLAUDE_LOG.prompt" "$CLAUDE_LOG.recheck"
   run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    ${vars[@]+"${vars[@]}"} "$repo/bin/commit" "$@"
+    ${vars[@]+"${vars[@]}"} "$repo/bin/commit" "$@" <<<"${COMMIT_MESSAGE-  Add notes  }"
 }
 
 sessions() { cut -d' ' -f1 "$CLAUDE_LOG" | tr '\n' ' '; }
@@ -125,57 +124,47 @@ commit_setup() {
   CLAUDE_LOG="$WORK/claude.log"
   fake_claude "$FAKE_CLAUDE"
   commit_base
-  msg="$(mktemp /tmp/flow-commit-msg.XXXXXX)"
-  litter "$msg"
-  printf '  Add notes  \n\n' >"$msg"
   finding='[{"file":".claude/rules/probe.md","requirement":"r","offending":"BAD","fix":"say GOOD"}]'
 }
 
 test_commit() {
   say "commit"
-  local repo origin rule msg empty finding sha before
+  local repo origin rule finding sha before
   commit_setup
-  empty="$(mktemp /tmp/flow-commit-msg.XXXXXX)"
-  litter "$empty"
-  printf '  \n' >"$empty"
 
   commit_case
   commit --
   assert_rc 1 "bin/commit with no arguments"
   assert_eq "$(commit_json .step)" "usage" "bin/commit with no arguments"
-  assert_eq "$(commit_json .detail)" "usage: bin/commit [--no-push] <branch> <msgfile>" "the usage refusal's detail"
+  assert_eq "$(commit_json .detail)" "usage: bin/commit [--no-push] <branch>, with the message on standard input" \
+    "the usage refusal's detail"
   local args words
-  for args in "main" "main $msg extra" "main --x" "--x main $msg"; do
+  for args in "main extra" "--x"; do
     read -r -a words <<<"$args"
     commit -- "${words[@]}"
     assert_rc 1 "bin/commit given $args"
     assert_eq "$(commit_json .step)" "usage" "bin/commit given $args"
   done
-  commit -- a/b "$msg"
+  commit -- a/b
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
   assert_eq "$(commit_json .detail)" "unsafe branch: a/b; it cannot hold a slash" "the unsafe branch refusal's detail"
-  commit -- . "$msg"
+  commit -- .
   assert_rc 1 "a folder given as the branch"
   assert_eq "$(commit_json .detail)" "unsafe branch: ." "a folder given as the branch"
-  printf 'x\n' >"$WORK/invented-msg"
-  commit -- main "$WORK/invented-msg"
-  assert_rc 1 "an invented message file"
-  assert_eq "$(commit_json .step)" "message_path" "an invented message file"
-  commit -- main /tmp/flow-commit-msg.XXXXXX
-  assert_eq "$(commit_json .step)" "message_path" "the mktemp template"
-  commit -- main "$empty"
+  COMMIT_MESSAGE="  " commit -- main
+  assert_rc 1 "an empty message"
   assert_eq "$(commit_json .step)" "message_missing" "an empty message"
 
   commit_case
-  commit -- main "$msg"
+  commit -- main
   assert_rc 1 "a clean tree"
   assert_eq "$(commit_json .step)" "empty" "a clean tree"
 
   commit_case
   before="$(git -C "$repo" rev-parse HEAD)"
   printf '\nTypo.\n' >>"$repo/notes.md"
-  commit -- typo "$msg"
+  commit -- typo
   assert_rc 1 "a branch the checkout is not on"
   assert_eq "$(commit_json .step)" "branch" "a branch the checkout is not on"
   commit_json .detail | grep -q "is on main, not typo" || die "the branch refusal did not name both branches"
@@ -186,27 +175,25 @@ test_commit() {
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "the red check said no"' 'exit 1' >"$repo/checks/red"
   chmod +x "$repo/checks/red"
-  commit -- main "$msg"
+  commit -- main
   assert_eq "$(commit_json .step)" "ci" "a red bin/ci"
   commit_json .detail | grep -q "the red check said no" || die "the red bin/ci output is missing from the detail"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "a red bin/ci committed"
-  [ -s "$msg" ] || die "a refused commit lost its message"
 
   commit_case
   printf '\nMore.\n' >>"$repo/notes.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a green commit"
   sha="$(commit_json .sha)"
   assert_eq "$sha" "$(git -C "$repo" rev-parse HEAD)" "the printed sha"
   assert_eq "$(git -C "$origin" rev-parse main)" "$sha" "the push to origin"
   assert_eq "$(git -C "$repo" log -1 --format=%B)" "Add notes" "the trimmed message"
-  [ ! -e "$msg" ] || die "a commit left its message file in /tmp"
   [ ! -s "$CLAUDE_LOG" ] || die "claude ran with no rule edited"
 
   commit_case
   before="$(git -C "$origin" rev-parse main)"
   printf '\nMore.\n' >>"$repo/notes.md"
-  commit -- --no-push main "$msg"
+  commit -- --no-push main
   assert_rc 0 "a commit without a push"
   assert_eq "$(commit_json .sha)" "$(git -C "$repo" rev-parse HEAD)" "the unpushed commit"
   assert_eq "$(git -C "$origin" rev-parse main)" "$before" "--no-push pushed"
@@ -214,7 +201,7 @@ test_commit() {
   commit_case
   git -C "$repo" config --unset core.hooksPath
   printf '\nArmed.\n' >>"$repo/notes.md"
-  commit -- --no-push main "$msg"
+  commit -- --no-push main
   assert_rc 0 "a commit in a repo whose hooks were never switched on"
   assert_eq "$(git -C "$repo" config --get core.hooksPath)" ".githooks" "the hooks path bin/commit set"
   printf '\nRaw.\n' >>"$repo/notes.md"
@@ -239,14 +226,14 @@ test_commit() {
 
 test_commit_review() {
   say "commit reviews the rules a change adds or edits"
-  local repo origin rule msg finding head
+  local repo origin rule finding head
   commit_setup
 
   commit_case
   real_ci
   git -C "$repo" switch -q -c work
   printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- work "$msg"
+  commit -- work
   assert_rc 0 "a clean rule review"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' || die "a clean review did not stamp the rule"
   assert_eq "$(sessions)" "audit " "a clean review's sessions"
@@ -261,7 +248,7 @@ test_commit_review() {
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
   "$repo/bin/stamp-rules" "$rule"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule stamped by hand"
   assert_eq "$(sessions)" "audit " "a rule whose stamp no commit holds"
 
@@ -275,7 +262,7 @@ test_commit_review() {
   git -C "$repo" show side:.claude/rules/probe.md >"$rule"
   git -C "$repo" update-ref refs/held/side side
   git -C "$repo" branch -q -D side
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule whose stamped text only a ref outside the branches holds"
   assert_eq "$(sessions)" "audit " "a rule whose stamped text no branch holds"
 
@@ -287,13 +274,13 @@ test_commit_review() {
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "reviewed on a branch"
   git -C "$repo" switch -q main
   git -C "$repo" show side:.claude/rules/probe.md >"$rule"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule whose stamped text a commit holds"
   [ ! -s "$CLAUDE_LOG" ] || die "a rule whose stamped text a commit holds was reviewed again"
 
   commit_case
   perl -0pi -e 's/\n<!-- audited/\n- A probe line.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "an edit to a reviewed rule"
   grep -q "## Changes since the last review" "$CLAUDE_LOG.prompt" ||
     die "a reviewed rule was not judged on its changed lines"
@@ -303,20 +290,20 @@ test_commit_review() {
     die "the review did not see the changed line"
   grep -q "never ask for a new file" "$CLAUDE_LOG.prompt" || die "the review may ask for a new file"
   perl -0pi -e 's/\n<!-- audited/\n- One more probe line.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a second edit to a reviewed rule"
   git -C "$repo" show HEAD~1:.claude/rules/guard-tests.md >"$repo/.claude/rules/guard-tests.md"
   git -C "$repo" branch old HEAD~1
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "an older reviewed text put back"
   assert_eq "$(sessions)" "audit " "a rule put back to text no branch holding HEAD has"
   git -C "$repo" show HEAD~3:.claude/rules/guard-tests.md >"$repo/.claude/rules/guard-tests.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "the text bin-stubs shipped put back"
   [ ! -s "$CLAUDE_LOG" ] || die "a rule put back to the text bin-stubs shipped was reviewed again"
   mkdir -p "$repo/app/.claude/rules"
   cp "$repo/.claude/rules/script-standards.md" "$repo/app/.claude/rules/"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a reviewed rule copied to another folder"
   assert_eq "$(sessions)" "audit " "a rule copied to a path no branch holds it at"
 
@@ -327,7 +314,7 @@ test_commit_review() {
   chmod +x "$repo/checks/plant"
   printf 'edit\n' >>"$repo/notes.md"
   head="$(git -C "$repo" rev-parse HEAD)"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 1 "a rule written while the gate ran"
   assert_eq "$(commit_json .step)" "ci" "the step that refuses a rule written while the gate ran"
   commit_json .detail | grep -q "rule audit: .claude/rules/x.md changed after its review" ||
@@ -337,7 +324,7 @@ test_commit_review() {
   commit_case
   rm "$repo/bin/stamp-rules"
   printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 1 "a rule edit with no bin/stamp-rules"
   commit_json .detail | grep -q "bin/stamp-rules is missing or not executable" ||
     die "a rule edit landed unreviewed with bin/stamp-rules gone"
@@ -345,14 +332,14 @@ test_commit_review() {
   commit_case
   mkdir -p "$repo/app/.claude/rules"
   printf '# Probe\n\nA probe rule.\n' >"$repo/app/.claude/rules/probe.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a nested rule review"
   grep -qx "### .claude/rules/guard-tests.md" "$CLAUDE_LOG.prompt" ||
     die "the review of a nested rule left out the root rules"
 
   commit_case
   printf '# Spaced\n\nA rule whose name has a space.\n' >"$repo/.claude/rules/my rule.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule whose name has a space"
   tail -n 1 "$repo/.claude/rules/my rule.md" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' ||
     die "a rule whose name has a space was not reviewed and stamped"
@@ -378,18 +365,18 @@ conflicted_case() {
 
 test_commit_unchanged() {
   say "commit never reviews a rule the change did not edit"
-  local repo origin rule msg finding rules
+  local repo origin rule finding rules
   commit_setup
 
   conflicted_case
-  commit -- --no-push side "$msg"
+  commit -- --no-push side
   assert_rc 0 "a conflicted merge of main"
   assert_eq "$(sessions)" "" "the review of rules that arrived from main"
   assert_eq "$(git -C "$repo" rev-parse HEAD^2)" "$(git -C "$repo" rev-parse main)" "the merge's second parent"
 
   conflicted_case
   printf '# Probe\n\nA probe rule, edited.\n' >"$rule"
-  commit -- --no-push side "$msg"
+  commit -- --no-push side
   assert_rc 0 "a conflicted merge of main with a rule edited"
   assert_eq "$(sessions)" "audit " "the review of a rule edited while resolving a merge"
   assert_eq "$(grep -A 2 "^Rule files under audit:" "$CLAUDE_LOG.prompt")" \
@@ -402,32 +389,32 @@ test_commit_unchanged() {
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
   chmod +x "$rules/plain.md"
   mv "$rules/guard-tests.md" "$rules/planted-tests.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule whose mode changed and a rule renamed"
   assert_eq "$(sessions)" "" "the review of rules whose text did not change"
   mkdir -p "$repo/app/.claude/rules"
   mv "$rules/plain.md" "$repo/app/.claude/rules/plain.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule moved to another folder"
   assert_eq "$(sessions)" "" "the review of a rule moved to another folder"
   git -C "$repo" mv .claude/rules/planted-tests.md .claude/rules/moved-tests.md
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule renamed with git mv"
   assert_eq "$(sessions)" "" "the review of a rule renamed with git mv"
   cp "$rules/moved-tests.md" "$rules/again.md"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a second copy of a rule"
   assert_eq "$(sessions)" "audit " "the review of a second copy of a rule"
 }
 
 test_commit_fix() {
   say "commit keeps only the fixer's edits to the flagged rules"
-  local repo origin rule msg finding
+  local repo origin rule finding
   commit_setup
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 0 "a fixed finding"
   grep -q "A GOOD rule" "$rule" || die "the fixer's text was not written"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' || die "a fixed rule was not stamped"
@@ -439,13 +426,13 @@ test_commit_fix() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=outside -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=outside -- main
   assert_rc 0 "a fix outside the rules"
   grep -qx "# Notes" "$repo/notes.md" || die "the fixer wrote outside the rules"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=newfile -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=newfile -- main
   assert_rc 0 "a fix that adds a rule file"
   [ ! -e "$repo/.claude/rules/split.md" ] || die "the fixer created a rule file nobody flagged"
 
@@ -454,7 +441,7 @@ test_commit_fix() {
   git -C "$repo" add -A
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$(jq -c '. + [.[0] | .file = ".claude/rules/settled.md"]' <<<"$finding")" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$(jq -c '. + [.[0] | .file = ".claude/rules/settled.md"]' <<<"$finding")" FAKE_FIX=good -- main
   assert_rc 0 "a finding on a rule the change never touched"
   grep -qx "A GOOD rule" "$rule" || die "the fixer left the edited rule alone"
   assert_eq "$(cat "$repo/.claude/rules/settled.md")" "$(printf '# Settled\n\nA BAD rule.')" "a rule the change never touched"
@@ -466,18 +453,18 @@ test_commit_fix() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=grow -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=grow -- main
   assert_rc 0 "an over-bound fix"
   [ "$(grep -c -- "- more" "$rule" || true)" -eq 0 ] || die "an over-bound fix was kept"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=longer -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=longer -- main
   grep -qx "A BAD rule." "$rule" || die "bin/commit kept a fix that made a rule longer"
 
   commit_case
   printf '# Probe\n\n- BAD %s\n- %s\n' "$(printf 'x%.0s' $(seq 1 40))" "$(printf 'y%.0s' $(seq 1 40))" >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=long -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=long -- main
   [ "$(grep -c '^- ' "$rule")" -eq 2 ] || die "a fix with a line over the line cap was kept"
 
   commit_case
@@ -485,7 +472,7 @@ test_commit_fix() {
     printf '# Probe\n\n'
     for i in $(seq 1 20); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a rule over the line count cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 22 lines (cap 20)" \
     "a rule over the line count cap"
@@ -497,7 +484,7 @@ test_commit_fix() {
     printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
     for i in $(seq 1 19); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a scoped rule over the line count cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 lines (cap 20)" \
     "a scoped rule over the line count cap, its paths: list not counted"
@@ -507,13 +494,13 @@ test_commit_fix() {
     printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
     for i in $(seq 1 18); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a scoped rule at the line count cap"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' || die "bin/commit counted a rule's paths: list toward its line cap"
 
   commit_case
   printf '# Probe\n\n- %s\n' "$(printf 'wide%.0s' $(seq 1 30))" >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a rule with a line over the line cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: line 3: 122 characters (cap 80)" \
     "a rule with a line over the line cap"
@@ -522,7 +509,7 @@ test_commit_fix() {
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
   sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=20/' "$repo/tests/guards" >"$WORK/guards.capped"
   cat "$WORK/guards.capped" >"$repo/tests/guards"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a rule one character over the cap tests/guards sets"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 characters (cap 20)" \
     "a rule one character over the cap, its final newline counted"
@@ -531,7 +518,7 @@ test_commit_fix() {
   printf '# Probe\n\nA BAD rule →.\n' >"$rule"
   sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=23/' "$repo/tests/guards" >"$WORK/guards.capped"
   cat "$WORK/guards.capped" >"$repo/tests/guards"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a rule within the cap in characters but over it in bytes"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' ||
     die "bin/commit refused a rule within the cap, counting bytes not characters"
@@ -540,7 +527,7 @@ test_commit_fix() {
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
   grep -v '^MAX_RULE_CHARS=' "$repo/tests/guards" >"$WORK/guards.uncapped"
   cat "$WORK/guards.uncapped" >"$repo/tests/guards"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a rule review with no cap in tests/guards"
   assert_eq "$(commit_json .detail)" "rule audit: tests/guards sets no MAX_RULE_LINES, MAX_RULE_CHARS or MAX_RULE_LINE_CHARS" \
     "a rule review with no cap in tests/guards"
@@ -548,18 +535,18 @@ test_commit_fix() {
 
 test_commit_cuts() {
   say "commit prints what its rule review cut and why"
-  local repo origin rule msg finding whole
+  local repo origin rule finding whole
   commit_setup
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- main "$msg"
+  commit -- main
   assert_rc 0 "a clean rule review"
   assert_eq "$(commit_json 'has("review")')" "false" "a review that cut nothing"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 0 "a fixed finding"
   assert_eq "$(commit_json '.review | length')" "1" "the rules a fix changed"
   assert_eq "$(commit_json '.review[0].file')" ".claude/rules/probe.md" "the rule a fix changed"
@@ -573,7 +560,7 @@ test_commit_cuts() {
   commit_case
   whole='[{"file":".claude/rules/guard-tests.md","requirement":"said twice","offending":"- A BAD rule.","fix":"delete it"}]'
   perl -0pi -e 's/\n<!-- audited/\n- A BAD rule.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
-  commit FAKE_AUDIT="$whole" FAKE_FIX=cut -- main "$msg"
+  commit FAKE_AUDIT="$whole" FAKE_FIX=cut -- main
   assert_rc 1 "a rule edit its review cut whole"
   assert_eq "$(commit_json .step)" "empty" "a commit its review left with no change"
   assert_eq "$(commit_json '.review[0].file')" ".claude/rules/guard-tests.md" "the rule whose edit was cut whole"
@@ -586,27 +573,27 @@ test_commit_cuts() {
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/checks/red"
   chmod +x "$repo/checks/red"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
   assert_rc 1 "a red bin/ci after a fix"
   assert_eq "$(commit_json .step)" "ci" "a red bin/ci after a fix"
   commit_json '.review[0].cut' | grep -qx -- "-A BAD rule." || die "a refusal after a fix did not print what the review cut"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY="$finding" -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY="$finding" -- main
   assert_rc 1 "an unresolved finding after a fix"
   commit_json '.review[0].cut' | grep -qx -- "+A GOOD rule" || die "a refused rule did not print what the fix wrote"
 }
 
 test_commit_rounds() {
   say "commit runs fix rounds until the review is clean or stuck"
-  local repo origin rule msg finding before
+  local repo origin rule finding before
   commit_setup
 
   commit_case
   mkdir -p "$WORK/rounds-tmp"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit BIN_TMP_RUN="$WORK/rounds-tmp" BIN_TMP_OWNER="$$" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main "$msg"
+  commit BIN_TMP_RUN="$WORK/rounds-tmp" BIN_TMP_OWNER="$$" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main
   assert_rc 0 "a new finding each round until clean"
   assert_eq "$(sessions)" "audit fix verify fix verify fix verify fix verify fix verify " \
     "rounds that keep making progress"
@@ -616,7 +603,7 @@ test_commit_rounds() {
   commit_case
   before="$(git -C "$repo" rev-parse HEAD)"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_VERIFY="$finding" -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_VERIFY="$finding" -- main
   assert_rc 1 "an unresolved finding"
   assert_eq "$(commit_json .step)" "ci" "an unresolved finding"
   assert_eq "$(commit_json .detail | head -n 2)" "$(printf 'rule audit: 1 violation(s)\n- .claude/rules/probe.md: r — BAD → say GOOD')" "the finding detail"
@@ -635,7 +622,7 @@ test_commit_rounds() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT=none -- main "$msg"
+  commit FAKE_AUDIT=none -- main
   assert_eq "$(commit_json .detail | head -n 1)" "rule audit: the auditor session never submitted a verdict" "no verdict"
   review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
   grep -qxF '{"type":"result","is_error":false}' "$review_log/round-0-review-error.txt" ||
@@ -644,23 +631,23 @@ test_commit_rounds() {
 
 test_commit_stops() {
   say "commit names why its rule review stopped"
-  local repo origin rule msg finding missed="" noclaude dirs dir review_log
+  local repo origin rule finding missed="" noclaude dirs dir review_log
   commit_setup
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="1 2 3 4 5 6 7 8 9 10" -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="1 2 3 4 5 6 7 8 9 10" -- main
   commit_json .detail | grep -qx "stopped: ran 10 rounds" || missed+=" [ran out of rounds]"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT='[{"file":"notes.md","requirement":"r","offending":"BAD","fix":"f"}]' -- main "$msg"
+  commit FAKE_AUDIT='[{"file":"notes.md","requirement":"r","offending":"BAD","fix":"f"}]' -- main
   commit_json .detail | grep -qx "stopped: the fix in round 1 failed or named no file it may change" ||
     missed+=" [fix named no rule]"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY=none -- main "$msg"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY=none -- main
   commit_json .detail | grep -qx "stopped: the review in round 1 submitted no verdict" || missed+=" [no recheck verdict]"
   review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
   grep -qxF '{"type":"result","is_error":false}' "$review_log/round-1-review-error.txt" ||
@@ -669,13 +656,13 @@ test_commit_stops() {
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/stamp-rules"
-  commit -- main "$msg"
+  commit -- main
   [ "$(commit_json .detail)" = "rule audit: clean, but minting the audit stamp failed" ] || missed+=" [stamp failed]"
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
   printf 'junk' >"$repo/.git/index"
-  commit -- main "$msg"
+  commit -- main
   [ "$(tail -n 1 "${LAST_LOG}" | jq -r .detail)" = "rule audit: could not read the working tree's rule edits" ] ||
     missed+=" [unreadable tree]"
 
@@ -686,7 +673,7 @@ test_commit_stops() {
   for dir in "${dirs[@]}"; do
     [ -x "$dir/claude" ] || noclaude+="${noclaude:+:}$dir"
   done
-  commit PATH="$noclaude" -- main "$msg"
+  commit PATH="$noclaude" -- main
   [ "$(commit_json .detail)" = "rule audit: claude is not installed, and an edited rule needs its review" ] ||
     missed+=" [no claude]"
   [ -z "$missed" ] || die "a stopped review did not say why:$missed"
@@ -694,7 +681,7 @@ test_commit_stops() {
 
 test_commit_gate() {
   say "commit bounds the gate, pushes and commits from a worktree"
-  local repo origin rule msg finding before pidfile tries=0 hurry patient host watch
+  local repo origin rule finding before pidfile tries=0 hurry patient host watch
   commit_setup
 
   commit_case
@@ -716,7 +703,7 @@ fi
 exec /bin/sleep "\$@"
 EOF
   chmod +x "$patient/sleep"
-  commit FLOW_CI_TIMEOUT_MS=1000 PATH="$patient:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS=1000 PATH="$patient:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 1s" "a slow bin/ci"
   [ -s "$pidfile" ] || die "the slow check never started"
   while ps -p "$(cat "$pidfile")" >/dev/null; do
@@ -730,7 +717,7 @@ EOF
   slow_to_stop "$repo/checks/slow"
   watch=$((90000 + RANDOM))
   stopped_clean "bin/commit" TERM "$(tmp_home "$repo")" 3 env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main "$msg"
+    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main <<<'Add notes'
   ! pgrep -f "sleep $watch\$" >/dev/null || die "an interrupted bin/commit left its timeout watcher running"
 
   hurry="$WORK/hurry"
@@ -746,26 +733,26 @@ EOF
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
   chmod +x "$repo/checks/slow"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with no .ci-timeout"
   commit_case
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
   chmod +x "$repo/checks/slow"
-  commit FLOW_CI_TIMEOUT_MS=0 PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS=0 PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with FLOW_CI_TIMEOUT_MS=0"
   commit_case
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
   chmod +x "$repo/checks/slow"
   printf 'elsewhere 1 600\n' >"$repo/.ci-timeout"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with another machine's .ci-timeout line"
   host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
   printf '%s 1 600\n' "$host" >>"$repo/.ci-timeout"
   perl -pi -e 's/!= 300 \]/!= 1025 ]/' "$hurry/sleep"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 1025s" "bin/ci bounded by this machine's .ci-timeout line"
   commit_case
   mkdir -p "$repo/checks" "$repo/a" "$repo/b"
@@ -774,14 +761,14 @@ EOF
   printf '%s 1 600\n' "$host" >"$repo/a/.ci-timeout"
   printf '%s 2 100\n' "$host" >"$repo/b/.ci-timeout"
   perl -pi -e 's/!= 1025 \]/!= 1150 ]/' "$hurry/sleep"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 1150s" "bin/ci bounded by every app's .ci-timeout line"
 
   commit_case
   printf '\nMore.\n' >>"$repo/notes.md"
   git -C "$repo" remote set-url origin "$WORK/missing.git"
   before="$(git -C "$repo" rev-parse HEAD)"
-  commit -- main "$msg"
+  commit -- main
   assert_eq "$(commit_json .step)" "push" "a failed push"
   commit_json .detail | grep -q "^push failed: " || die "no push detail"
   [ "$(git -C "$repo" rev-parse HEAD)" != "$before" ] || die "a failed push undid the commit"
@@ -790,7 +777,7 @@ EOF
   git -C "$repo" worktree add -q "$repo/.worktrees/feat" -b feat
   printf 'feat\n' >"$repo/.worktrees/feat/feat.txt"
   before="$(git -C "$repo" rev-parse HEAD)"
-  commit -- feat "$msg"
+  commit -- feat
   assert_rc 0 "a worktree commit"
   assert_eq "$(git -C "$origin" rev-parse feat)" "$(commit_json .sha)" "the worktree push"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "the worktree commit landed in the root"
@@ -798,14 +785,14 @@ EOF
 
 test_commit_failures() {
   say "commit caps the gate's output and reports a refused git commit"
-  local repo origin rule msg finding size
+  local repo origin rule finding size
   commit_setup
 
   commit_case
   printf '%s\n' '#!/usr/bin/env bash' 'head -c 300000 /dev/zero | tr "\0" "x"' 'echo' 'echo END-OF-CI' 'exit 1' \
     >"$repo/bin/ci"
   echo "more" >>"$repo/notes.md"
-  commit -- main "$msg"
+  commit -- main
   assert_eq "$(commit_json .step)" "ci" "a failing gate"
   size="$(commit_json .detail | wc -c | tr -d ' ')"
   [ "$size" -le 262145 ] || die "bin/commit passed on $size bytes of the gate's output"
@@ -817,7 +804,7 @@ test_commit_failures() {
   printf '%s\n' '#!/usr/bin/env bash' 'echo hook-refused >&2' 'exit 1' >"$repo/refusing-hooks/pre-commit"
   chmod +x "$repo/refusing-hooks/pre-commit"
   git -C "$repo" config core.hooksPath refusing-hooks
-  commit -- main "$msg"
+  commit -- main
   assert_eq "$(commit_json .step)" "commit" "a refused git commit"
   commit_json .detail | grep -q "commit failed:" || die "a refused git commit was not reported"
   commit_json .detail | grep -q "hook-refused" || die "a refused git commit lost git's reason"
@@ -828,7 +815,7 @@ test_commit_failures() {
 #!/usr/bin/env bash
 touch "$(git rev-parse --git-path index.lock)"
 EOF
-  commit -- main "$msg"
+  commit -- main
   assert_eq "$(commit_json .step)" "commit" "a stage that failed"
   commit_json .detail | grep -q "^stage failed:" || die "a failed stage was not reported"
   commit_json .detail | grep -q "index.lock" || die "a failed stage lost git's reason"
@@ -842,7 +829,7 @@ EOF
 exec "$(command -v git)" "\$@"
 EOF
   chmod +x "$WORK/diff-fails/git"
-  commit PATH="$WORK/diff-fails:$FAKE_CLAUDE:$PATH" -- main "$msg"
+  commit PATH="$WORK/diff-fails:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .step)" "commit" "a staged diff git could not read"
   assert_eq "$(commit_json .detail)" "could not read the staged diff — git failed; nothing was committed" \
     "a staged diff git could not read"
