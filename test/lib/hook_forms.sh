@@ -5,7 +5,7 @@ HOOK_AT_ONCE=8
 hook_answer() {
   local rc=0
   jq -n --arg c "$2" "{tool_input:{command:\$c}}" |
-    "$HERE/../.claude/hooks/require-bin" >"$1.out" 2>&1 || rc=$?
+    "$BIN_STUBS/.claude/hooks/require-bin" >"$1.out" 2>&1 || rc=$?
   printf '%s\n' "$rc" >"$1.rc"
 }
 
@@ -37,9 +37,9 @@ test_hook_parts() {
   say "require-bin refuses every command when its own part is missing"
   local dir="$WORK/partless" part
   mkdir -p "$dir/lib"
-  cp "$HERE/../.claude/hooks/require-bin" "$dir/require-bin"
-  for part in "$HERE"/../.claude/hooks/lib/*.pl; do
-    cp "$HERE"/../.claude/hooks/lib/*.pl "$dir/lib/"
+  cp "$BIN_STUBS/.claude/hooks/require-bin" "$dir/require-bin"
+  for part in "$BIN_STUBS"/.claude/hooks/lib/*.pl; do
+    cp "$BIN_STUBS"/.claude/hooks/lib/*.pl "$dir/lib/"
     run_log "$dir/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
     assert_rc 0 "require-bin beside its parts"
     rm "$dir/lib/${part##*/}"

@@ -3,39 +3,29 @@
 mark_script() {
   local repo="$1" points="$2" path="$3" id="$4"
   cp "$repo/$path" "$points/$id.sh"
+  if [ "${path%.pl}" != "$path" ]; then
+    LC_ALL=C perl "$HERE/lib/mark.pl" perl "$id" "$points" "$path" >"$repo/$path"
+    return
+  fi
   shfmt --to-json <"$points/$id.sh" | jq -r '
     def first_of($kind):
       if length > 0 then {kind: $kind, from: .[0].Pos.Offset, to: .[0].End.Offset, line: .[0].Pos.Line} else empty end;
+    def word: if (.Parts | length) == 1 then .Parts[0].Value // "" else "" end;
+    def programs:
+      . as $args | [range(length) | select($args[.] | word | test("^(.*/)?perl$"))][0] as $perl
+      | if $perl == null then empty else
+          range($perl + 1; length - 1) | select($args[.] | word | test("^-[A-Za-z0-9]*e$")) | $args[. + 1].Parts[0]
+          | {kind: (if .Type == "SglQuoted" then "perl" else "unquoted" end), from: (.Pos.Offset + 1), to: (.End.Offset - 1),
+              line: .Pos.Line}
+        end;
     [.. | objects
-      | if .Type? == "FuncDecl" then ([.Body.Cmd.Stmts // [.Body]][0] | first_of("function"))
+      | (if .Type? == "FuncDecl" then ([.Body.Cmd.Stmts // [.Body]][0] | first_of("function"))
         elif has("Then") then (.Then | first_of("branch"))
         elif has("Patterns") then ((.Stmts // []) | first_of("case"))
         elif has("Do") then (.Do | first_of("loop"))
-        else empty end]
+        else empty end), ((.Args? // empty) | programs)]
     | unique_by(.from) | sort_by(-.from)[] | [.from, .to, .line, .kind] | @tsv' |
-    LC_ALL=C perl -e '
-      my ($id, $points, $path) = @ARGV;
-      open my $in, "<", "$points/$id.sh" or die "$path: $!";
-      my $text = do { local $/; <$in> };
-      open my $out, ">", "$points/$id.tsv" or die "$path: $!";
-      my @lines = split /\n/, $text, -1;
-      while (my $row = <STDIN>) {
-        chomp $row;
-        my ($from, $to, $line, $kind) = split /\t/, $row;
-        my $hit = "$id." . ++$count;
-        my $first = substr $text, $from, $to - $from;
-        my $mark = "echo $hit >>\"\${BIN_HITS-/dev/null}\"";
-        if ($first =~ /\$\?/) {
-          die "$path:$line: this opens by leaving with \$?, so nothing can record it\n" if $first =~ /^(?:return|exit)\b/;
-          substr($text, $to, 0) = "\n$mark\n";
-        } else {
-          substr($text, $from, 0) = "$mark\n";
-        }
-        my $shown = $lines[$line - 1];
-        $shown =~ s/^\s+|\s+$//g;
-        print $out "$hit\t$path\t$line\t$kind\t$shown\n";
-      }
-      print $text;' "$id" "$points" "$path" >"$points/$id.new" || return 1
+    LC_ALL=C perl "$HERE/lib/mark.pl" bash "$id" "$points" "$path" >"$points/$id.new" || return 1
   shfmt -i 2 -ci "$points/$id.new" >"$repo/$path"
 }
 
@@ -43,10 +33,11 @@ mark_repo() {
   local repo="$1" points="$2" path sum id=0 known pids=() pid
   local -A first=()
   mkdir -p "$points"
+  cp "$HERE/lib/hit.pl" "${points%/*}/hits.pl"
   while IFS= read -r -d '' path; do
     [ ! -L "$repo/$path" ] || continue
     IFS= read -r known <"$repo/$path" || continue
-    [ "$known" = '#!/usr/bin/env bash' ] || continue
+    [ "$known" = '#!/usr/bin/env bash' ] || [ "${path%.pl}" != "$path" ] || continue
     sum="$(cksum <"$repo/$path")"
     if [ -n "${first[$sum]-}" ]; then
       printf '%s\t%s\n' "${first[$sum]}" "$path" >>"$points/same"
@@ -56,7 +47,7 @@ mark_repo() {
     id=$((id + 1))
     mark_script "$repo" "$points" "$path" "$id" &
     pids+=("$!")
-  done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks ':!tests/run')
+  done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks .claude/hooks ':!tests/run')
   for pid in "${pids[@]}"; do
     wait "$pid" || return 1
   done
@@ -147,19 +138,27 @@ case "$1" in
   b) echo "case b" ;;
 esac
 for name in "${@:2}"; do echo "$name"; done
+perl -e '
+  my %seen = map { $_ => 1 } @ARGV;
+  if ($seen{b}) { print "saw b\n" }
+  print "saw @{[ sort keys %seen ]}\n";' "$1"
+perl "$(dirname "$0")/part.pl"
 SCRIPT
+  printf '%s\n' 'use strict;' 'use warnings;' 'sub used { return "part" }' 'sub idle { return 1 }' 'print used(), "\n";' >"$repo/bin/part.pl"
   cp "$repo/bin/tool" "$repo/bin/twin"
   chmod +x "$repo/bin/tool" "$repo/bin/twin"
   git -C "$repo" add bin
   mark_repo "$repo" "$dir/points"
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
   export BIN_HITS="$dir/hits"
-  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a' "what a marked script prints"
-  assert_eq "$(coverage_findings "$dir")" "bin/tool:14: no test runs this case: b) echo \"case b\" ;;
+  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart' "what a marked script prints"
+  assert_eq "$(coverage_findings "$dir")" "bin/part.pl:4: no test runs this function: sub idle { return 1 }
+bin/tool:14: no test runs this case: b) echo \"case b\" ;;
 bin/tool:16: no test runs this loop: for name in \"\${@:2}\"; do echo \"\$name\"; done
+bin/tool:19: no test runs this branch: if (\$seen{b}) { print \"saw b\\n\" }
 bin/tool:3: no test runs this function: unused() { echo unused; }
 bin/tool:5: no test runs this branch: echo never
 bin/tool:7: no test runs this branch: echo never either" "the planted gaps"
   "$repo/bin/twin" b one >/dev/null
-  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "3 5 7 " "the gaps left once a test runs the case and the loop"
+  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "4 3 5 7 " "the gaps left once a test runs the case, the loop and the Perl branch"
 }

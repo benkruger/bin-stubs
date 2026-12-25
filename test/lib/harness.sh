@@ -65,7 +65,7 @@ run_log() {
 hook_on() {
   LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
   if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |
-    "$HERE/../.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
+    "$BIN_STUBS/.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
     LAST_RC=0
   else
     LAST_RC=$?

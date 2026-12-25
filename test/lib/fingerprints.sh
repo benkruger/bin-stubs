@@ -246,6 +246,9 @@ test_root_reads() {
     if [ "$lang" = rust ]; then
       root_plants "$repo" rust docs
       reruns "$repo" rust "$repo"/{README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
+    elif [ "$lang" = python ]; then
+      printf 'extend = "stranger/ruff.toml"\nbroken = = \n' >"$repo/ruff.toml"
+      never_repeats "$repo" python "a broken config that names a nested app"
     fi
     unset ROOT_APP
   done

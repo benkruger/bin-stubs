@@ -130,7 +130,7 @@ test_survey_apps() {
     ios/App.xcodeproj/project.pbxproj ios/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata \
     ios/Podfile ios/Local/Package.swift ios/Pods/Pods.xcodeproj/project.pbxproj \
     core/Cargo.toml core/.config/nextest.toml site/Gemfile site/.rspec site/.standard.yml tool/test/run \
-    services/api/pyproject.toml legacy/setup.py go/go.mod android/build.gradle jobs/package.json \
+    services/api/pyproject.toml legacy/setup.py go/go.mod net/App.csproj android/build.gradle jobs/package.json \
     board/vitest.config.js board/eslint.config.js board/biome.json board/yarn.lock
   printf '{ "dependencies": { "svelte": "5.0.0" } }\n' >"$repo/board/package.json"
   chmod +x "$repo/tool/test/run"
@@ -146,6 +146,7 @@ test_survey_apps() {
     "stop go/go.mod: a Go app, and bin-stubs has no scripts for Go" \
     "ios/Local/Package.swift: inside the ios app" \
     "stop legacy/setup.py: a Python app with no pyproject.toml, which is how bin/ci finds one" \
+    "stop net/App.csproj: a .NET app, and bin-stubs has no scripts for .NET" \
     "services/api/pyproject.toml: inside the root app" \
     "web/packages/ui/package.json: inside the web app, with its own package-lock.json" \
     "web/packages/ui/pyproject.toml: inside the web app")" "the manifests no app owns"

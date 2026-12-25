@@ -137,11 +137,9 @@ if ! blocked="$(perl -e '
         $ch = chr(hex $1);
       } elsif ($r =~ /\Ac(.)/s) {
         $ch = chr(ord(uc $1) ^ 64);
-      } elsif ($r =~ /\A(.)/s) {
-        $ch = exists $ESCAPES{$1} ? $ESCAPES{$1} : "\\$1";
       } else {
-        $s .= "\\";
-        last;
+        $r =~ /\A./s;
+        $ch = $ESCAPES{$&} // "\\$&";
       }
       return $s if $ch eq "\0";
       $s .= $ch;
@@ -161,9 +159,7 @@ if ! blocked="$(perl -e '
     for (my $i = 0; $i < length $raw; $i++) {
       my $c = substr($raw, $i, 1);
       my $d = substr($raw, $i + 1, 1);
-      if ($c eq "\\" && $d eq "\n") {
-        $i++;
-      } elsif ($c eq "\\" && index($set, $d) >= 0 && $d ne "") {
+      if ($c eq "\\" && index($set, $d) >= 0 && $d ne "") {
         $s .= $d;
         $i++;
       } else {
@@ -351,10 +347,8 @@ if ! blocked="$(perl -e '
         $stop .= $v;
       } elsif ($type eq "SglQuoted") {
         $stop .= $p->{Value} // "";
-      } elsif ($type eq "DblQuoted") {
-        $stop .= $_->{Value} // "" for @{ $p->{Parts} || [] };
       } else {
-        block("parse");
+        $stop .= $_->{Value} // "" for @{ $p->{Parts} || [] };
       }
     }
     return $stop;
@@ -1017,15 +1011,13 @@ if ! blocked="$(perl -e '
           $i += 2;
         } elsif ($t =~ /\A--/) {
           $i++;
-        } elsif ($t =~ /\A[-+]([A-Za-z]+)\z/) {
-          my $cluster = $1;
+        } else {
+          my $cluster = substr($t, 1);
           $cmode = 1 if $t =~ /\A-/ && index($cluster, "c") >= 0;
           $smode = 1 if $t =~ /\A-/ && index($cluster, "s") >= 0;
           $parses = 1 if $t =~ /\A-/ && index($cluster, "n") >= 0;
           $interactive = 1 if $t =~ /\A-/ && index($cluster, "i") >= 0;
           $i += 1 + ($cluster =~ tr/oO//);
-        } else {
-          last;
         }
       }
       if ($cmode) {
