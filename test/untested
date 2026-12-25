@@ -1,0 +1,315 @@
+bin/_ci-timeout	echo "bin/_ci-timeout: $file line for $host $when is not a whole number of seconds: '$limit'" >&2
+bin/_ci-timeout	echo "bin/_ci-timeout: seconds and apps run at once must be whole numbers, got '$value'" >&2
+bin/_ci-timeout	echo "bin/ci: $app took ${took}s (this machine has no id, so the time is neither judged nor recorded)"
+bin/_ci-timeout	echo "bin/ci: $app took ${took}s, more than 20% and at least 5s over its ${limit}s for $host $when in $file" >&2
+bin/_ci-timeout	printf 'bin/_ci-timeout:%s' "$raw" | sha256sum | cut -c1-12
+bin/_ci-timeout	raw="$(cat /etc/machine-id)"
+bin/_dispatch	"$REPO_REAL"/*) a="${a#"$REPO_REAL"/}" ;;
+bin/_dispatch	.ci-timeout | */.ci-timeout) continue ;;
+bin/_dispatch	NAMES+=("$display")
+bin/_dispatch	NAMES+=("$display")
+bin/_dispatch	a="${a//\/\//\/}"
+bin/_dispatch	echo "bin/$PHASE: --changed is only for bin/ci" >&2
+bin/_dispatch	echo "bin/ci: git could not list the changed files" >&2
+bin/_dispatch	echo 1
+bin/_dispatch	printf '%dm%02ds\n' $((secs / 60)) $((secs % 60))
+bin/_dispatch	return 1
+bin/_dispatch	return 1
+bin/_dispatch	select_all=1
+bin/_ios/ci	--clean) clean=1 ;;
+bin/_ios/ci	ROOT_APP=1
+bin/_ios/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_ios/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_ios/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_ios/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_ios/ci	exit 0
+bin/_ios/ci	passes_clean
+bin/_ios/ci	start_step format true
+bin/_ios/dependencies	put_back
+bin/_ios/format	echo "bin/format: unknown argument: $arg" >&2
+bin/_ios/lib/files.sh	.build/* | */.build/*) return 1 ;;
+bin/_ios/lib/toolchain.sh	continue
+bin/_ios/lib/toolchain.sh	echo "toolchain: Xcode is not selected; .xcode-version pins $pinned (xcodes select $pinned)" >&2
+bin/_ios/lib/xcode.sh	echo "xcodebuild lists no iOS Simulator or Mac to run ${XCODE_ARGS[3]} on; set IOS_DESTINATION" >&2
+bin/_ios/lint	echo "bin/lint: unknown argument: $arg" >&2
+bin/_ios/test	echo "bin/test: llvm-cov could not export the coverage" >&2
+bin/_ios/test	echo "bin/test: no xcodeproj, workspace, or Package.swift" >&2
+bin/_ios/test	objects+=(-object "$binary")
+bin/_ios/test	passed+=("$arg")
+bin/_javascript/build	listing="$(lang_changed_files)"
+bin/_javascript/build	node_modules/* | dist/* | */node_modules/*) continue ;;
+bin/_javascript/ci	--clean) clean=1 ;;
+bin/_javascript/ci	ROOT_APP=1
+bin/_javascript/ci	audit_red "$audit_log"
+bin/_javascript/ci	audit_red "$audit_log"
+bin/_javascript/ci	audit_red "$audit_log"
+bin/_javascript/ci	cat "$1" >&2
+bin/_javascript/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — npm audit could not run (above)." >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — npm audit found a moderate or worse advisory (above)." >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — the network did not answer npm audit (above)." >&2
+bin/_javascript/ci	echo "bin/ci: gate RED ($branch) — the toolchain does not match its pin (above)." >&2
+bin/_javascript/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_javascript/ci	exit 0
+bin/_javascript/ci	passes_clean
+bin/_javascript/ci	start_step format true
+bin/_javascript/ci	start_step test "$here/test" --all
+bin/_javascript/ci	start_step test true
+bin/_javascript/format	continue
+bin/_javascript/format	echo "bin/format: unknown argument: $arg" >&2
+bin/_javascript/lib/sources.sh	*/test-*.js | */test-*.mjs | */test-*.cjs | */test-*.jsx) return 0 ;;
+bin/_javascript/lib/sources.sh	local top="${1%%/*}"
+bin/_javascript/lib/sources.sh	stem="${base#test-}"
+bin/_javascript/lib/sources.sh	test-*.js | test-*.mjs | test-*.cjs | test-*.jsx) return 0 ;;
+bin/_javascript/lib/sources.sh	tests/*[_-]test.js | tests/*[_-]test.mjs | tests/*[_-]test.cjs | tests/*[_-]test.jsx) return 0 ;;
+bin/_javascript/lib/toolchain.sh	*) kept+=("$option") ;;
+bin/_javascript/lib/toolchain.sh	*) path="${path%/*}/$link" ;;
+bin/_javascript/lib/toolchain.sh	--disable-warning | --redirect-warnings) skip=1 ;;
+bin/_javascript/lib/toolchain.sh	/*) path="$link" ;;
+bin/_javascript/lib/toolchain.sh	echo "packages: package-lock.json is missing; run bin/dependencies" >&2
+bin/_javascript/lib/toolchain.sh	echo "toolchain: node is not installed; .nvmrc pins $pinned (nvm install $pinned)" >&2
+bin/_javascript/lib/toolchain.sh	echo "toolchain: npm is not installed; package.json pins npm@$version" >&2
+bin/_javascript/lib/toolchain.sh	link="$(readlink "$path")"
+bin/_javascript/lib/toolchain.sh	skip=0
+bin/_javascript/lint	continue
+bin/_javascript/lint	echo "bin/lint: unknown argument: $arg" >&2
+bin/_javascript/lint	exit 0
+bin/_javascript/lint	listing="$(lang_changed_files)"
+bin/_javascript/qa	echo "bin/qa: this app has no Playwright; add @playwright/test as a dev dependency" >&2
+bin/_javascript/qa	toolchain_check "$root"
+bin/_javascript/test	continue
+bin/_javascript/test	echo "bin/test: $arg holds no source or test" >&2
+bin/_javascript/test	echo "bin/test: $src is required at 100% but is missing" >&2
+bin/_javascript/test	echo "bin/test: no mirrored test for $arg → $twin" >&2
+bin/_javascript/test	options+=("$arg")
+bin/_javascript/test	orphans+=("$arg")
+bin/_python/build	node_modules/* | .venv/* | */node_modules/* | */.venv/*) continue ;;
+bin/_python/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_python/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_python/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_python/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_python/ci	exit 0
+bin/_python/ci	start_step format true
+bin/_python/format	continue
+bin/_python/format	echo "bin/format: unknown argument: $arg" >&2
+bin/_python/format	exit 0
+bin/_python/lib/sources.sh	*.py | *.pyi | *.ipynb) return 1 ;;
+bin/_python/lib/sources.sh	*_test.py) base="${base%_test.py}.py" ;;
+bin/_python/lib/sources.sh	echo "$dir/${base}_test.py"
+bin/_python/lib/sources.sh	local top="${1%%/*}"
+bin/_python/lint	continue
+bin/_python/lint	echo "bin/lint: unknown argument: $arg" >&2
+bin/_python/lint	exit 0
+bin/_python/lint	listing="$(lang_changed_files)"
+bin/_python/test	continue
+bin/_python/test	echo "bin/test: $arg holds no source or test" >&2
+bin/_python/test	echo "bin/test: $path is neither a source nor a test" >&2
+bin/_python/test	echo "bin/test: $src is required at 100/100 but is missing" >&2
+bin/_python/test	echo "bin/test: no mirrored test for $path → $twin" >&2
+bin/_python/test	echo "bin/test: no tests/ directory" >&2
+bin/_python/test	found=0
+bin/_python/test	if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
+bin/_python/test	options+=("$arg")
+bin/_python/test	orphans+=("$arg → $src")
+bin/_python/test	paths+=("$path")
+bin/_rails/ci	--clean) clean=1 ;;
+bin/_rails/ci	ROOT_APP=1
+bin/_rails/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_rails/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_rails/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_rails/ci	exit 0
+bin/_rails/ci	passes_clean
+bin/_rails/ci	start_step format true
+bin/_rails/format	echo "bin/format: unknown argument: $arg" >&2
+bin/_rails/format	listing="$(lang_changed_files)"
+bin/_rails/lib/toolchain.sh	echo "toolchain: Ruby $active is active but .ruby-version pins $pinned; install it with: rbenv install $pinned" >&2
+bin/_rails/lint	echo "bin/lint: unknown argument: $arg" >&2
+bin/_rails/lint	listing="$(lang_changed_files)"
+bin/_rails/test	*) return 1 ;;
+bin/_rails/test	[ "$s" = "$want" ] && return 0
+bin/_rails/test	[ -f "$path" ] || continue
+bin/_rails/test	changed_tests+=("$path")
+bin/_rails/test	echo "bin/test: $arg holds no source or test" >&2
+bin/_rails/test	echo "bin/test: $path is neither a source nor a test" >&2
+bin/_rails/test	echo "bin/test: no mirrored test for $path → $twin" >&2
+bin/_rails/test	echo "bin/test: no source for test $t → $src" >&2
+bin/_rails/test	found=0
+bin/_rails/test	if [ -n "$path" ] && kept "$arg" "$path"; then
+bin/_rails/test	listed "$path" || sources+=("$path")
+bin/_rails/test	listing="$(lang_changed_files)"
+bin/_rails/test	local folder="${1#./}" path="$2"
+bin/_rails/test	options+=("$arg")
+bin/_rails/test	paths+=("$path")
+bin/_rails/test	printf '%s\n' ${changed_tests[@]+"${changed_tests[@]}"}
+bin/_rails/test	return 0
+bin/_rails/test	strays+=("$path")
+bin/_rails/test	test/system/* | test/dummy/* | test/fixtures/*) [[ "$path" == test/*_test.rb ]] ;;
+bin/_root-format	echo "bin/format: markdownlint-cli2 is not installed (brew install markdownlint-cli2)" >&2
+bin/_root-format	echo "bin/format: shfmt is not installed (brew install shfmt)" >&2
+bin/_root-format	echo "bin/format: unknown argument: $arg" >&2
+bin/_root-tests	echo "root-suite: unknown argument: $arg" >&2
+bin/_rust/ci	--clean) clean=1 ;;
+bin/_rust/ci	ROOT_APP=1
+bin/_rust/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_rust/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_rust/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_rust/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_rust/ci	exit 0
+bin/_rust/ci	passes_clean
+bin/_rust/format	echo "bin/format: unknown argument: $arg" >&2
+bin/_rust/lib/toolchain.sh	echo "toolchain: rustc is not installed; rust-toolchain.toml pins $channel" >&2
+bin/_rust/lint	echo "bin/lint: unknown argument: $arg" >&2
+bin/_rust/test	llvm_bin="$(dirname "$(command -v llvm-cov)")"
+bin/_shell/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_shell/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_shell/ci	start_step format true
+bin/_shell/ci	start_step test true
+bin/_shell/lib/scripts.sh	echo "bin/${0##*/}: unknown argument: $arg" >&2
+bin/_shell/lib/sources.sh	*.bash) base="${base%.bash}" ;;
+bin/_shell/lib/sources.sh	printf 'no source for test %s\n' "$path"
+bin/_shell/lib/sources.sh	test/* | node_modules/* | */node_modules/*) return 1 ;;
+bin/_shell/lint	exit 0
+bin/_shell/test	[ -n "$file" ] || continue
+bin/_shell/test	add_source "$file"
+bin/_shell/test	add_source "$path"
+bin/_shell/test	add_twin "$file"
+bin/_shell/test	echo "bin/test: $path holds no shell source or test" >&2
+bin/_shell/test	echo "bin/test: $path is neither a source nor a test" >&2
+bin/_shell/test	echo "bin/test: no mirrored test for $1 → $twin" >&2
+bin/_shell/test	echo "bin/test: no source for test $path" >&2
+bin/_shell/test	found=0
+bin/_shell/test	local twin
+bin/_svelte/build	cat "$config" >&2
+bin/_svelte/build	node_modules/* | .venv/* | */node_modules/* | */.venv/*) continue ;;
+bin/_svelte/ci	ROOT_APP=1
+bin/_svelte/ci	audit_red "$audit_log"
+bin/_svelte/ci	echo "bin/ci: --files requires --changed" >&2
+bin/_svelte/ci	echo "bin/ci: gate RED ($branch) — packages are not installed (above)." >&2
+bin/_svelte/ci	echo "bin/ci: gate RED ($branch) — the network did not answer npm audit (above)." >&2
+bin/_svelte/ci	echo "bin/ci: unknown argument: $arg" >&2
+bin/_svelte/format	continue
+bin/_svelte/lib/sources.sh	*.d.ts | *.d.mts | *.d.cts) return 1 ;;
+bin/_svelte/lib/sources.sh	*.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) return 0 ;;
+bin/_svelte/lib/sources.sh	local top="${1%%/*}"
+bin/_svelte/lint	continue
+bin/_svelte/qa	echo "bin/qa: this app has no Playwright; add @playwright/test as a dev dependency" >&2
+bin/_svelte/qa	toolchain_check "$root"
+bin/_typescript/build	cat "$config" >&2
+bin/_typescript/build	node_modules/* | .venv/* | */node_modules/* | */.venv/*) continue ;;
+bin/_typescript/lib/sources.sh	local top="${1%%/*}"
+bin/commit	*) path="$PWD/$path" ;;
+bin/commit	/* | ../* | */../* | */.. | ..) return 1 ;;
+bin/commit	R* | C*) skip=1 ;;
+bin/commit	cat "$WORK/git.err"
+bin/commit	cat "$WORK/git.out"
+bin/commit	error_text branch "unsafe branch: $branch"
+bin/commit	error_text ci "rule audit: could not read the working tree's rule edits; nothing was committed"
+bin/commit	error_text commit "could not read the staged diff — git failed; nothing was committed"
+bin/commit	overflow+=("$f")
+bin/commit	printf '%s\n' "## Authority unavailable" \
+bin/commit	printf '%s\n' "## Authority: none" \
+bin/commit	printf 'Could not be read this session: file unreadable: %s. Read this file yourself for this pass.\n' "$f"
+bin/commit	printf '\n\n'
+bin/commit	size="$(wc -c <"$f")"
+bin/commit	skip=0
+bin/copy-list	continue
+bin/copy-list	echo "bin/copy-list: found no file a repo gets" >&2
+bin/copy-list	sums="$(shasum -a 256 "${sources[@]}")"
+bin/lib/apps.sh	-*r) return 1 ;;
+bin/lib/apps.sh	--api | --api.host | --api.port | --attachmentsDir | --bail | --browser | --browser.connectTimeout) return 0 ;;
+bin/lib/apps.sh	--browser.detailsPanelPosition | --browser.locators | --browser.name | --browser.trace) return 0 ;;
+bin/lib/apps.sh	--browser.traceView.mode | --changed | --configLoader | --coverage.changed) return 0 ;;
+bin/lib/apps.sh	--capture | --pdbcls | --doctest-report | --doctest-glob | --lfnf | --last-failed-no-failures) return 0 ;;
+bin/lib/apps.sh	--code-highlight | --assert | --cache-show | --debug | --runpytest) return 0 ;;
+bin/lib/apps.sh	--conditions | --input-type | --watch-path | --experimental-config-file | --disable-warning) return 0 ;;
+bin/lib/apps.sh	--cov | --cov-report | --cov-config | --cov-fail-under | --cov-precision | --cov-context) return 0 ;;
+bin/lib/apps.sh	--coverage.customProviderModule | --coverage.exclude | --coverage.htmlDir) return 0 ;;
+bin/lib/apps.sh	--coverage.ignoreClassMethods | --coverage.include | --coverage.processingConcurrency) return 0 ;;
+bin/lib/apps.sh	--coverage.provider | --coverage.reporter | --coverage.reportsDirectory) return 0 ;;
+bin/lib/apps.sh	--coverage.thresholds.autoUpdate | --coverage.thresholds.branches) return 0 ;;
+bin/lib/apps.sh	--coverage.thresholds.functions | --coverage.thresholds.lines | --coverage.thresholds.perFile) return 0 ;;
+bin/lib/apps.sh	--coverage.thresholds.statements | --coverage.watermarks.branches) return 0 ;;
+bin/lib/apps.sh	--coverage.watermarks.functions | --coverage.watermarks.lines | --coverage.watermarks.statements) return 0 ;;
+bin/lib/apps.sh	--diff | --diff.aAnnotation | --diff.aIndicator | --diff.bAnnotation | --diff.bIndicator) return 0 ;;
+bin/lib/apps.sh	--diff.commonIndicator | --diff.contextLines | --diff.emptyFirstOrLastLinePlaceholder) return 0 ;;
+bin/lib/apps.sh	--diff.maxDepth | --diff.truncateAnnotation | --diff.truncateThreshold | --environment) return 0 ;;
+bin/lib/apps.sh	--exclude | --execArgv | --expect.poll.interval | --expect.poll.timeout | --experimental) return 0 ;;
+bin/lib/apps.sh	--experimental.importDurations.limit | --experimental.importDurations.print) return 0 ;;
+bin/lib/apps.sh	--experimental.importDurations.thresholds.danger) return 0 ;;
+bin/lib/apps.sh	--experimental.importDurations.thresholds.warn | --experimental.vcsProvider) return 0 ;;
+bin/lib/apps.sh	--fail-uncovered-lines | --fail-uncovered-regions | --fail-uncovered-functions | --dep-coverage) return 0 ;;
+bin/lib/apps.sh	--fail-under-functions | --fail-under-lines | --fail-under-file-lines | --fail-under-regions) return 0 ;;
+bin/lib/apps.sh	--fsModuleCachePath | --inspect | --inspectBrk | --listTags | --maxConcurrency) return 0 ;;
+bin/lib/apps.sh	--ignore | --ignore-glob | --deselect | --confcutdir | --import-mode | --rootdir | --basetemp) return 0 ;;
+bin/lib/apps.sh	--log-cli-date-format | --log-file | --log-file-mode | --log-file-level | --log-file-format) return 0 ;;
+bin/lib/apps.sh	--log-disable | --maxfail | --max-warnings | --junitxml | --junit-xml | --junitprefix | --junit-prefix) return 0 ;;
+bin/lib/apps.sh	--log-file-date-format | --log-auto-indent) return 0 ;;
+bin/lib/apps.sh	--log-level | --log-format | --log-date-format | --log-cli-level | --log-cli-format) return 0 ;;
+bin/lib/apps.sh	--maxWorkers | --mergeReports | --mode | --outputFile | --pool | --repeats | --reporter) return 0 ;;
+bin/lib/apps.sh	--output-path | --output-dir | --failure-mode | --ignore-filename-regex | --coverage-watermark) return 0 ;;
+bin/lib/apps.sh	--reporters | --retry | --retry.condition | --retry.count | --retry.delay | --sequence) return 0 ;;
+bin/lib/apps.sh	--resolver-signing-entity-checking | --default-registry-url | --configuration | --triple | --sdk) return 0 ;;
+bin/lib/apps.sh	--sequence.hooks | --sequence.seed | --sequence.setupFiles | --shard | --silent) return 0 ;;
+bin/lib/apps.sh	--test-concurrency | --test-shard | --test-isolation | --test-global-setup | --test-rerun-failures) return 0 ;;
+bin/lib/apps.sh	--test-coverage-exclude | --test-coverage-branches | --test-coverage-functions | --test-coverage-lines) return 0 ;;
+bin/lib/apps.sh	--test-random-seed | --experimental-test-tag-filter | --test-coverage-include) return 0 ;;
+bin/lib/apps.sh	--test-reporter | --test-reporter-destination | --test-name-pattern | --test-skip-pattern) return 0 ;;
+bin/lib/apps.sh	--toolchain | --swift-sdk | --sanitize | --explicit-target-dependency-import-check | --build-system) return 0 ;;
+bin/lib/apps.sh	--toolset | --pkg-config-path | --manifest-cache | --netrc-file | --resolver-fingerprint-checking) return 0 ;;
+bin/lib/apps.sh	--typecheck.spawnTimeout | --typecheck.tsconfig | --vmMemoryLimit) return 0 ;;
+bin/lib/apps.sh	--unhandled-rejections | --title | --localstorage-file | --redirect-warnings | --diagnostic-dir) return 0 ;;
+bin/lib/apps.sh	-clonedSourcePackagesDirPath | -project | -target | -workspace | -scheme | -destination) return 0 ;;
+bin/lib/apps.sh	-destination-timeout | -configuration | -arch | -sdk | -enableAddressSanitizer | -enableThreadSanitizer) return 0 ;;
+bin/lib/apps.sh	-enableUndefinedBehaviorSanitizer | -enableCodeCoverage | -testLanguage | -testRegion | -derivedDataPath) return 0 ;;
+bin/lib/apps.sh	-maximum-concurrent-test-simulator-destinations | -parallel-testing-enabled) return 0 ;;
+bin/lib/apps.sh	-parallel-testing-worker-count | -maximum-parallel-testing-workers | -test-iterations) return 0 ;;
+bin/lib/apps.sh	-r | -C | --require | --import | --loader | --experimental-loader | --env-file | --env-file-if-exists) return 0 ;;
+bin/lib/apps.sh	-resultBundlePath | -authenticationKeyPath | -authenticationKeyID | -authenticationKeyIssuerID) return 0 ;;
+bin/lib/apps.sh	-skip-test-configuration | -only-test-configuration | -maximum-concurrent-test-device-destinations) return 0 ;;
+bin/lib/apps.sh	-test-enumeration-format | -test-enumeration-output-path | -toolchain) return 0 ;;
+bin/lib/apps.sh	-test-repetition-relaunch-enabled | -collect-test-diagnostics | -test-enumeration-style) return 0 ;;
+bin/lib/apps.sh	-xcconfig | -testProductsPath | -xctestrun | -testPlan | -skip-testing | -only-testing) return 0 ;;
+bin/lib/apps.sh	SPLIT_OPTIONS+=("$@")
+bin/lib/apps.sh	javascript) return 1 ;;
+bin/lib/apps.sh	name="$(rails_long "$1")" || return 1
+bin/lib/apps.sh	node/*) is_node_setting "$path" || return 1 ;;
+bin/lib/apps.sh	node/*/*) return 1 ;;
+bin/lib/apps.sh	printf '%s links to a file bin/test does not measure in this app; import that file or move it in\n' "$1"
+bin/lib/apps.sh	profile= | rake= | rerun=) return 1 ;;
+bin/lib/deletions.sh	continue
+bin/lib/deletions.sh	skip_hit=1
+bin/lib/playwright.sh	*/node_modules/*) continue ;;
+bin/lib/steps.sh	kill "$sp" 2>/dev/null || true
+bin/lib/steps.sh	local spin_label="$1" i=0 frames="|/-\\"
+bin/lib/steps.sh	printf '\rbin/ci: %s %s ' "$spin_label" "${frames:i++%4:1}"
+bin/lib/steps.sh	steps_spin "$label" &
+bin/lib/test-options.sh	*) return 1 ;;
+bin/lib/tmp.sh	*) return 1 ;;
+bin/lib/tmp.sh	*[!0-9]*) continue ;;
+bin/lib/tree-sentinel.sh	.venv/* | node_modules/* | target/* | .build/*) continue ;;
+bin/lib/tree-sentinel.sh	printf 'tool %s %s\n' "$tool" "$("$path" --help 2>&1 | sed -n 1p)"
+bin/lib/tree-sentinel.sh	python="$(command -v python3)" || {
+bin/lib/tree-sentinel.sh	sum="$(tree_fingerprint "${1:-}" | shasum -a 256)" || return
+bin/lib/vitest.sh	continue
+bin/lib/vitest.sh	echo "bin/test: $(no_coverage "$src"); check coverage.include ($include) in the app's Vitest config" >&2
+bin/lib/vitest.sh	echo "bin/test: $arg holds no source or test" >&2
+bin/lib/vitest.sh	echo "bin/test: $src is required at 100% but is missing" >&2
+bin/lib/vitest.sh	options+=("$arg")
+bin/lib/vitest.sh	orphans+=("$arg → $src")
+bin/lib/vitest.sh	strays+=("$arg")
+bin/lib/vitest.sh	unmeasured=$((unmeasured + 1))
+bin/merge	"" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
+bin/start	"" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
+bin/survey	echo "bin/survey: tests/guards names no $1" >&2
+bin/tune	echo "bin/tune: no setting passed every run, so nothing was saved" >&2
+tests/guards	*/bin/*.py) matching_lines "$TIMEOUT_FLAGS" "$1" ;;
+tests/guards	*/test-*.[cm]js | */test-*.js | */test-*.jsx) skip_pattern="$SKIP_JS" ;;
+tests/guards	case "$file" in
+tests/guards	governs=0
+tests/guards	governs=1
+tests/guards	scan_ended "sourced file"
+tests/guards	typescript | svelte) eslint_tops+="$top"$'\n' ;;
+tests/lib/python.sh	echo "error uv python find found no Python; install one with: uv python install"
+tests/lib/python.sh	python="$(command -v python3)"

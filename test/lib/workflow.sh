@@ -429,12 +429,12 @@ fi
 printf 'psql %s\n' "$*" >>"$STUB_LOG"
 EOF
   chmod +x "$stubs/psql"
-  run_log "$HERE/../bin/query"
+  run_log "$BIN_STUBS/bin/query"
   assert_rc 2 "bin/query with no statement"
-  run_log "$HERE/../bin/query" "select 1" "select 2"
+  run_log "$BIN_STUBS/bin/query" "select 1" "select 2"
   assert_rc 2 "bin/query with two statements"
   : >"$log"
-  run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" '\! touch pwned'
+  run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" '\! touch pwned'
   assert_rc 2 "bin/query with a psql backslash command"
   grep -q "takes SQL, not a psql backslash command" "${LAST_LOG}" || die "bin/query ran a psql backslash command"
   [ ! -s "$log" ] || die "bin/query handed a backslash command to psql"
@@ -444,7 +444,7 @@ EOF
     "select "$'\303\251'"\$y\$; commit; select "$'\303\251'"\$y\$" "select 1 /* /* */ ' */; commit; --'" \
     "select \$a1\$ ' \$a1\$; commit; --'" $'select 1 --x\r; commit' "select E'a'"$'\n'"'\\''; commit; --'" \
     "select 1a\$b\$; commit; select 1a\$b\$" $'select 1; -- a\ncommit' "select 1; /* a */ commit" "select 1; 'x'"; do
-    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
+    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "$want"
     assert_rc 2 "bin/query with: $want"
     grep -q "takes one statement that reads" "${LAST_LOG}" || die "bin/query ran: $want"
     [ ! -s "$log" ] || die "bin/query handed psql: $want"
@@ -453,28 +453,28 @@ EOF
     "-- note"$'\n'"select 1" "select \"a;b\" from t" "select E'a\\';b'" "select \$a1\$x;y\$a1\$" "select 1 /* /* */ ; */" \
     "select 1; -- every row" "select 1; /* every row; */" $'select 1; -- a\n-- b\n' "/* first */ select 1;"; do
     : >"$log"
-    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "$want"
+    run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "$want"
     assert_rc 0 "bin/query with: $want"
   done
   : >"$log"
-  run_log env QUERY_WRITES="app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env QUERY_WRITES="app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   assert_rc 1 "bin/query as a role that can write"
   grep -qx "app can change t" "${LAST_LOG}" || die "bin/query did not say what the role can change"
   grep -q "set PGUSER to a role that can only read" "${LAST_LOG}" || die "bin/query ran as a role that can write"
   [ ! -s "$log" ] || die "bin/query ran a statement as a role that can write"
   want="every role can create objects in schema public; have its owner run REVOKE CREATE ON SCHEMA public FROM PUBLIC"
-  run_log env QUERY_WRITES="$want" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env QUERY_WRITES="$want" PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   assert_rc 1 "bin/query where every role can create objects"
   grep -qxF "$want" "${LAST_LOG}" || die "bin/query did not name the schema every role can create objects in"
   if grep -q "set PGUSER" "${LAST_LOG}"; then
     die "bin/query asked for another role where every role can create objects"
   fi
-  run_log env QUERY_WRITES="$want"$'\n'"app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env QUERY_WRITES="$want"$'\n'"app can change t" PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   grep -q "set PGUSER to a role that can only read" "${LAST_LOG}" || die "bin/query hid that the role itself can write"
-  run_log env QUERY_WRITES= PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env QUERY_WRITES= PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   assert_rc 1 "bin/query with no answer on what the role can change"
   [ ! -s "$log" ] || die "bin/query ran a statement for a role it had to refuse"
-  run_log env -u PGOPTIONS QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env -u PGOPTIONS QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   assert_rc 0 "bin/query"
   conn="client_encoding=UTF8 options='-c default_transaction_read_only=on -c standard_conforming_strings=on'"
   grep -qxF "psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname=$conn --command select 1" "$log" ||
@@ -490,11 +490,11 @@ EOF
     grep -qF "$want" "$log.writes" || die "bin/query does not check: $want"
   done
   : >"$log"
-  run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   grep -qF "options='-c default_transaction_read_only=off -c default_transaction_read_only=on -c standard_conforming_strings=on'" "$log" ||
     die "a PGOPTIONS that turns writes on was not overridden"
   : >"$log"
-  run_log env PGOPTIONS="x' options='y\\" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$HERE/../bin/query" "select 1"
+  run_log env PGOPTIONS="x' options='y\\" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   grep -qF "options='x\\' options=\\'y\\\\ -c default_transaction_read_only=on" "$log" ||
     die "a PGOPTIONS holding a quote or backslash broke out of the options value"
 }

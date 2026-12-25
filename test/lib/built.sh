@@ -50,7 +50,7 @@ test_ios_version() {
 
 built_case() {
   local lang="$1" out="$2" repo app host
-  host="$("$HERE/../bin/_ci-timeout" --machine)"
+  host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"

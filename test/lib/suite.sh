@@ -6,6 +6,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$BIN_STUBS/bin/lib/cpus.sh"
 # shellcheck source=harness.sh
 . "$HERE/lib/harness.sh"
+# shellcheck source=coverage.sh
+. "$HERE/lib/coverage.sh"
 # shellcheck source=seeds.sh
 . "$HERE/lib/seeds.sh"
 # shellcheck source=seeds_node.sh
@@ -105,6 +107,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 # shellcheck source=open.sh
 . "$HERE/lib/open.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
+marked_scripts
+SHIPPED="$BIN_STUBS"
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
 export XDG_CACHE_HOME="$WORK/cache"

@@ -1190,7 +1190,7 @@ source_rules() {
       (
         export LC_ALL=C
         # shellcheck source=../../bin/_rails/lib/sources.sh
-        . "$HERE/../bin/_rails/lib/sources.sh"
+        . "$BIN_STUBS/bin/_rails/lib/sources.sh"
         minitest_file "$app/script/cafe_test.rb"
       ) || die "$lang missed a Minitest file with a non-ASCII byte under LC_ALL=C"
       expect_fail leaf "$app" "$lang" test --all

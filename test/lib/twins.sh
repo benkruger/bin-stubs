@@ -240,10 +240,17 @@ test_shell_shared_folder() {
       "printf '%s\n' \"\$BIN_TEST_SHARED\" >>\"$record\"" >"$app/test/${name}_test.sh"
     chmod +x "$app/$name" "$app/test/${name}_test.sh"
   done
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "[ ! -e \"\${BIN_TEST_SHARED:-/none}/every-test\" ] || echo whole >>\"$record.whole\"" \
+    >"$app/test/run"
+  chmod +x "$app/test/run"
   expect_ok leaf "$app" "$lang" test --all
   assert_eq "$(wc -l <"$record" | tr -d ' ')" 2 "the twins that saw a shared folder"
   assert_eq "$(sort -u "$record" | wc -l | tr -d ' ')" 1 "the shared folders the twins saw"
   [ ! -e "$(head -n 1 "$record")" ] || die "shell bin/test left the twins' shared folder behind"
+  assert_eq "$(cat "$record.whole")" whole "what test/run saw of a run of every test"
+  rm "$record.whole"
+  BIN_TEST_SHARED="" expect_ok leaf "$app" "$lang" test test/one_test.sh test/run
+  [ ! -e "$record.whole" ] || die "shell bin/test told test/run that a named test was every test"
 }
 
 fake_cpus() {

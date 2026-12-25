@@ -140,6 +140,7 @@ run_twins() {
   local dir i rc fail=0 order=()
   dir="$(tmp_dir bin-shell-test)"
   mkdir "$dir/shared"
+  [ "$record" -eq 0 ] || [ "$#" -gt 0 ] || : >"$dir/shared/every-test"
   mkfifo "$dir/slots"
   exec 3<>"$dir/slots"
   for ((i = 0; i < jobs; i++)); do
@@ -171,6 +172,7 @@ run_twins() {
       fail=1
     fi
   done
+  [ "$fail" -ne 0 ] || [ "$record" -eq 0 ] || export BIN_TEST_SHARED="$dir/shared"
   return "$fail"
 }
 
