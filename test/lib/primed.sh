@@ -108,6 +108,31 @@ test_language_alone() {
     "tests/guards names bin/_python/, which a repo with no python app does not hold")" "planted scripts"
 }
 
+test_check_scripts() {
+  say "a repo's own check passes with bin/ci and fails it"
+  local repo
+  repo="$(new_repo)"
+  keep "$repo"
+  prime_repo "$repo" shell
+  mkdir -p "$repo/checks"
+  cat >"$repo/checks/probe" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)
+[[ "\$(date +%F)" < "\$revisit" ]]
+[ ! -e "\${PROBE_FILE:?}" ]
+EOF
+  chmod +x "$repo/checks/probe"
+  export PROBE_FILE="$WORK/check-probe"
+  expect_ok "$repo/bin/ci"
+  assert_eq "$(row_of suite "$(summary)")" "PASS" "the guard suite through bin/ci, with a check"
+  in_run "$WORK/check-tmp" expect_ok "$repo/tests/run"
+  [ -z "$(left_in "$WORK/check-tmp")" ] || die "tests/run with a check left temp files: $(left_in "$WORK/check-tmp")"
+  touch "$PROBE_FILE"
+  expect_fail "$repo/bin/ci"
+  grep -q "checks/probe failed" "${LAST_LOG}" || die "a failing check did not fail bin/ci"
+}
+
 test_one_language() {
   say "a repo given one language's files passes bin/ci and holds no other language's"
   local repo other

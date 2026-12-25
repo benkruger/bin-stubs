@@ -26,6 +26,10 @@ covdir="$(tmp_dir bin-javascript-test)"
 . "$here/lib/mocha.sh"
 # shellcheck source=../lib/playwright.sh
 . "$here/../lib/playwright.sh"
+SETUP_FILES="$(
+  script_setup_files
+  playwright_setup_files
+)"
 
 # shellcheck source=../lib/apps.sh
 . "$here/../lib/apps.sh"
@@ -120,7 +124,7 @@ if [ "${#paths[@]}" -gt 0 ]; then
       src="$(source_for_test "$arg")"
       if [ -n "$src" ]; then
         already "$src" || required+=("$src")
-      else
+      elif ! tests_a_setting "$arg"; then
         orphans+=("$arg")
       fi
     else
@@ -155,7 +159,7 @@ else
       src="$(source_for_test "$path")"
       if [ -n "$src" ]; then
         already "$src" || required+=("$src")
-      else
+      elif ! tests_a_setting "$path"; then
         orphans+=("$path")
       fi
     fi
@@ -191,7 +195,6 @@ if [ "${#targets[@]}" -gt 0 ]; then
     --exclude='tests/**' --exclude='e2e/**' --exclude='**/node_modules/**' --exclude='dist/**' \
     --exclude='public/**' --exclude='coverage/**' --exclude='**/*.test.{js,mjs,cjs,jsx}' \
     --exclude='**/*.spec.{js,mjs,cjs,jsx}' --exclude='**/test-*.{js,mjs,cjs,jsx}' \
-    --exclude='**/*_test.{js,mjs,cjs,jsx}' --exclude='**/*-test.{js,mjs,cjs,jsx}' \
     npm run test -- ${options[@]+"${options[@]}"} "${run_targets[@]}" || rc=$?
 fi
 covjson="$covdir/coverage-summary.json"
@@ -262,7 +265,7 @@ for src in "${required[@]+"${required[@]}"}"; do
     continue
   fi
   if [ "$cov" = "missing" ]; then
-    echo "bin/test: $src has no coverage row (need 100%)" >&2
+    echo "bin/test: $(no_coverage "$src")" >&2
     ratchet=1
     continue
   fi

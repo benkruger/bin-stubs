@@ -2,4 +2,4 @@
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-language_sections shell sentinels changed changed_ci
+language_sections shell sentinels changed changed_files changed_ci

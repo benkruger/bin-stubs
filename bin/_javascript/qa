@@ -5,7 +5,10 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/warnings.sh
+. "$here/../lib/warnings.sh"
 
+unset NO_COLOR NODE_DISABLE_COLORS
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
 if [ -z "${CI:-}" ]; then
@@ -35,7 +38,7 @@ if [ "$rc" -ne 0 ]; then
   echo "bin/qa: an end-to-end test failed; Playwright's results and report are in $saved" >&2
   exit "$rc"
 fi
-if grep -qiE 'npm warn|DeprecationWarning|^Warning: ' "$out/qa.log"; then
+if printed_warning "$NODE_WARNINGS" "$out/qa.log"; then
   echo "bin/qa: the run printed a warning (above)" >&2
   exit 1
 fi

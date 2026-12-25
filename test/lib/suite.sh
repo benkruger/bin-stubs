@@ -96,6 +96,14 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/test_options.sh"
 # shellcheck source=node_helpers.sh
 . "$HERE/lib/node_helpers.sh"
+# shellcheck source=node_files.sh
+. "$HERE/lib/node_files.sh"
+# shellcheck source=node_gate.sh
+. "$HERE/lib/node_gate.sh"
+# shellcheck source=node_sources.sh
+. "$HERE/lib/node_sources.sh"
+# shellcheck source=open.sh
+. "$HERE/lib/open.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"

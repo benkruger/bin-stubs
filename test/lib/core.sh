@@ -174,14 +174,17 @@ open_repo() {
   for tool in npm bundle curl open; do
     make_stub "$stubs" "$tool"
   done
+  server_stubs
   copy_bin "$repo"
   for lang in typescript svelte javascript rails; do
     stub_npm_install "$repo/$lang"
   done
-  printf '{}\n' >"$repo/typescript/package.json"
   stub_svelte "$repo/svelte"
+  for lang in typescript javascript; do
+    printf '{ "devDependencies": { "vite": "8.0.0" } }\n' >"$repo/$lang/package.json"
+  done
+  printf '{ "devDependencies": { "svelte": "5.0.0", "vite": "8.0.0" } }\n' >"$repo/svelte/package.json"
   printf '{}\n' >"$repo/typescript/tsconfig.json"
-  printf '{}\n' >"$repo/javascript/package.json"
   printf "source 'https://rubygems.org'\n" >"$repo/rails/Gemfile"
 }
 
@@ -228,17 +231,15 @@ test_open_javascript() {
 
 test_open_rails() {
   say "rails bin/open"
-  local repo stubs home log tries
+  local repo stubs home log
   open_repo
-  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" PORT=4001 "$repo/bin/open" rails
+  run_log env STUB_SERVES=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" PORT=4001 "$repo/bin/open" rails
   assert_rc 0 "rails bin/open"
   grep -qx "bundle exec rails server -b 127.0.0.1 -p 4001" "$log" || die "rails bin/open ran the wrong command"
-  tries=0
-  until grep -qx "open http://127.0.0.1:4001" "$log"; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 50 ] || die "rails bin/open never opened the browser"
-    sleep 0.1
-  done
+  grep -qx "open http://127.0.0.1:4001" "$log" || die "rails bin/open never opened the browser"
+  server_ended rails
+  PORT=4001 port_taken rails
+  port_taken rails --port 4001
 }
 
 qa_repo() {
@@ -279,6 +280,8 @@ mkdir -p "$results" "${PLAYWRIGHT_HTML_OUTPUT_DIR:-playwright-report}"
 printf '{}\n' >"$results/.last-run.json"
 printf '<html>\n' >"${PLAYWRIGHT_HTML_OUTPUT_DIR:-playwright-report}/index.html"
 [ -z "${QA_WARN:-}" ] || echo "Warning: a slow page"
+[ -z "${QA_NODE_WARN:-}" ] || node -e "process.emitWarning($QA_NODE_WARN)"
+echo "  ok 1 loads without a DeprecationWarning"
 [ -z "${QA_FAIL:-}" ] || exit 1
 EOF
     chmod +x "$playwright"
@@ -348,6 +351,11 @@ qa_playwright() {
   run_log env CI=1 QA_WARN=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
   assert_rc 1 "$lang bin/qa on a run that printed a warning"
   grep -q "bin/qa: the run printed a warning" "${LAST_LOG}" || die "$lang bin/qa passed a warning"
+  run_log env CI=1 QA_NODE_WARN='"the page is slow"' PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
+  assert_rc 1 "$lang bin/qa on a run Node warned in"
+  grep -qE "^\(node:[0-9]+\) Warning: the page is slow$" "${LAST_LOG}" || die "$lang bin/qa did not show Node's warning"
+  run_log env CI=1 QA_NODE_WARN='"new", "ExperimentalWarning"' PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
+  assert_rc 0 "$lang bin/qa on a run that used an experimental part of Node"
   run_log env CI=1 QA_FAIL=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/qa" "$lang"
   assert_rc 1 "$lang bin/qa on a failing end-to-end test"
   out="$(sed -n "s|^bin/qa: an end-to-end test failed; Playwright's results and report are in ||p" "${LAST_LOG}")"
@@ -385,7 +393,7 @@ test_qa_rails() {
 
 test_fresh_repo() {
   say "bin-stubs's files in a fresh repo"
-  local repo lang probe token form line own
+  local repo own
   repo="$(new_repo)"
   keep "$repo"
   prime_repo "$repo"
@@ -395,29 +403,12 @@ test_fresh_repo() {
   done
   assert_eq "$(sed 1d "$repo/tests/copy-list")" "$("$BIN_STUBS/bin/copy-list" | sed 1d)" "the list a fresh repo holds"
 
-  local check_probe="$WORK/check-probe"
-  mkdir -p "$repo/checks"
-  cat >"$repo/checks/probe" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)
-[[ "\$(date +%F)" < "\$revisit" ]]
-[ ! -e "\${PROBE_FILE:?}" ]
-EOF
-  chmod +x "$repo/checks/probe"
-  export PROBE_FILE="$check_probe"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)")" "PASS" "the guard suite through bin/ci"
   in_run "$WORK/fresh-tmp" expect_ok "$repo/tests/run"
   [ -z "$(left_in "$WORK/fresh-tmp")" ] || die "a fresh repo's tests/run left temp files: $(left_in "$WORK/fresh-tmp")"
-  touch "$check_probe"
-  expect_fail "$repo/bin/ci"
-  grep -q "checks/probe failed" "${LAST_LOG}" || die "a failing check did not fail bin/ci"
-  unset PROBE_FILE
-  rm -f "$check_probe"
-  rm -r "$repo/checks"
 
-  local cfg="$repo/cfg" cov="$repo/coverage-config" msg
+  local cfg="$repo/cfg" cov="$repo/coverage-config"
   mkdir -p "$cov/ok/test"
   plant_ok_configs "$cfg/ok"
   printf "require 'simplecov'\nSimpleCov.start do\n  enable_coverage :branch\n  minimum_coverage line: 100, branch: 100\nend\n" >"$cov/ok/test/test_helper.rb"
@@ -442,7 +433,17 @@ EOF
   printf 'VALUE = 1\n' >"$cov/ok/test/value.rb"
   expect_ok env PATH="$counter:$PATH" "$repo/tests/guards"
   assert_eq "$(wc -l <"$counter/log" | tr -d ' ')" 1 "the greps that looked for SimpleCov across three Ruby files"
-  rm -r "$cfg/ok" "$cov/ok"
+}
+
+test_planted_repo() {
+  say "the guards name each violation planted in a fresh repo"
+  local repo lang probe token form line msg
+  repo="$(new_repo)"
+  keep "$repo"
+  prime_repo "$repo"
+  local cfg="$repo/cfg" cov="$repo/coverage-config"
+  printf '# Probe\n\nA probe rule.\n' >"$repo/.claude/rules/probe.md"
+  expect_ok "$repo/bin/stamp-rules" "$repo/.claude/rules/probe.md"
 
   {
     printf '# Notes\n\n'

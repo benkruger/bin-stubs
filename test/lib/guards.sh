@@ -214,8 +214,21 @@ EOF
   grep -qx "guards: the file list scan did not finish" "${LAST_LOG}" || missed+=" [file list]"
   grep -qx "guards: the ignored shellcheckrc scan did not finish" "${LAST_LOG}" || missed+=" [ignored shellcheckrc]"
   [ -z "$missed" ] || die "the guards passed a scan that did not finish:$missed"
+}
+
+scanned_repo() {
+  repo="$(bare_guards)"
+  keep "$repo"
+  printf 'fn main() {}\n' >"$repo/main.rs"
+  printf 'schema.sql linguist-generated\n' >>"$repo/.gitattributes"
   scan_plants "$repo"
   failing_tool_stubs "$WORK/failing"
+}
+
+test_guards_file_scans() {
+  say "guards fail a scan of files, Markdown, tests or Ruby that does not finish"
+  local repo
+  scanned_repo
   failing_scans "$repo" "$WORK/failing" perl "byte cap" "file size"
   failing_scans "$repo" "$WORK/failing" perl "sh|bash" "bash script"
   failing_scans "$repo" "$WORK/failing" perl "entry point is not executable" "entry point"
@@ -227,6 +240,12 @@ EOF
   failing_scans "$repo" "$WORK/failing" python3 "-I -" "Python test marks"
   failing_scans "$repo" "$WORK/failing" ruby "< Ripper" Ruby
   failing_scans "$repo" "$WORK/failing" perl "RUBY_FILES}/) {" "Ruby file"
+}
+
+test_guards_setting_scans() {
+  say "guards fail a scan of settings, installs or packages that does not finish"
+  local repo
+  scanned_repo
   failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
     "dependencies install" packages_check SimpleCov "uv run file"
   failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install" "pytest hook"

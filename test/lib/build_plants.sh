@@ -78,6 +78,7 @@ EOF
       expect_fail leaf "$app" "$lang" build
       grep -q "src/typed.ts([0-9,]*): error TS2322" "${LAST_LOG}" || die "$lang build let a type error through"
       rm "$app/src/typed.ts"
+      incremental_configs "$app" "$lang"
       ;;
     javascript)
       cp "$app/package.json" "$WORK/package.keep"
@@ -90,6 +91,7 @@ EOF
       mv "$WORK/package.keep" "$app/package.json"
       rm "$app/src/broken.js"
       expect_ok forgetting leaf "$app" "$lang" build src/index.js
+      jsx_scripts "$app"
       cp "$app/package.json" "$WORK/package.keep"
       (cd "$app" && npm pkg set "scripts.build=echo the-build-script-ran && false")
       expect_fail leaf "$app" "$lang" build src/index.js

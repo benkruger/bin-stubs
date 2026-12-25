@@ -65,7 +65,7 @@ committed_app() {
   fi
   copy="$(mktemp -d "$copy/copy.XXXXXX")"
   rmdir "$copy"
-  cp -cR "${TEMPLATE%/*}" "$copy" 2>/dev/null || cp -R "${TEMPLATE%/*}" "$copy"
+  clone_dir "${TEMPLATE%/*}" "$copy"
   [ "${copy#"$WORK"/}" != "$copy" ] || litter "$copy"
   repo="$copy/${TEMPLATE##*/}"
   keep "$repo"
@@ -189,9 +189,6 @@ section_changed() {
   PATH="$(listing_counter):$PATH" LISTING_LOG="$WORK/listings" expect_ok leaf "$app" "$lang" ci --changed
   assert_eq "$(sort "$WORK/listings" | tr '\n' ' ')" "diff others " "the times $lang ci --changed listed the changed files"
   formatted_edit "$app" "$lang"
-  changed_readers "$app" "$lang"
-  changed_checks "$app" "$lang"
-  twinless "$app" "$lang"
   unformat "$app" "$lang"
   git -C "$repo" commit -q -a -m "$lang unformatted"
   expect_fail leaf "$app" "$lang" ci --force
@@ -201,6 +198,23 @@ section_changed() {
   expect_fail leaf "$app" "$lang" ci --force
   grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci did not report its format step failing"
   grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci stopped at its first failing step"
+}
+
+section_changed_files() {
+  local repo app
+  committed_app
+  changed_readers "$app" "$lang"
+  changed_checks "$app" "$lang"
+  twinless "$app" "$lang"
+}
+
+test_sections_run() {
+  say "a test file runs every section"
+  local name unrun=""
+  while IFS= read -r name; do
+    grep -rqE "^language_sections .* ${name#section_}( |\$)" "$HERE/bin" || unrun+=" $name"
+  done < <(compgen -A function section_)
+  assert_eq "$unrun" "" "the sections no test file runs"
 }
 
 section_whole() {
@@ -242,6 +256,7 @@ section_toolchain() {
   fi
   case "$lang" in
     typescript | javascript | svelte)
+      node_pins "$app" "$lang"
       cp "$app/package.json" "$app/package.json.keep"
       (cd "$app" && npm pkg set packageManager=npm@1.0.0)
       expect_fail leaf "$app" "$lang" ci --force
@@ -387,12 +402,33 @@ EOF
   grep -qxF "Bundler retries 0 time(s)" "${LAST_LOG}" || die "bin/dependencies left Bundler its own long wait"
 }
 
+test_dependencies_no_git() {
+  say "bin/dependencies installs a Node app outside a git checkout, as in a Docker build"
+  local repo="$WORK/no git" stubs="$WORK/no-git-stubs" log="$WORK/no-git.log" lang
+  mkdir -p "$repo" "$stubs"
+  copy_bin "$repo"
+  make_stub "$stubs" npm
+  for lang in typescript svelte javascript; do
+    stub_npm_install "$repo/$lang"
+    mkdir -p "$repo/$lang/node_modules/.bin"
+    printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
+  done
+  make_stub "$repo/javascript/node_modules/.bin" biome
+  printf '{}\n' | tee "$repo/biome.json" >"$repo/typescript/tsconfig.json"
+  for lang in typescript svelte javascript; do
+    : >"$log"
+    expect_ok env CI=1 PATH="$stubs:$PATH" STUB_LOG="$log" APP_DIR="$repo/$lang" "$repo/bin/_$lang/dependencies"
+    grep -qx "npm update" "$log" || die "$lang bin/dependencies updated nothing outside a git checkout"
+  done
+  grep -qx "biome migrate --write" "$log" || die "javascript bin/dependencies left biome.json above the app as it was"
+}
+
 section_spaced() {
   local repo app
   ensure_template
   mkdir -p "$WORK/with space"
-  cp -cR "$TEMPLATE" "$WORK/with space/" 2>/dev/null || cp -R "$TEMPLATE" "$WORK/with space/"
   repo="$WORK/with space/${TEMPLATE##*/}"
+  clone_dir "$TEMPLATE" "$repo"
   keep "$repo"
   app="$repo/$lang"
   expect_ok leaf "$app" "$lang" test --all
@@ -511,6 +547,8 @@ run_section() {
   cd "$WORK" || return
   case "$lang:$1" in
     rails:*) own_advisory_db ;;
+    *:toolchain | *:sentinels | *:audit) ;;
+    typescript:* | javascript:* | svelte:*) export CHECKED_STEPS=1 ;;
   esac
   "section_$1" "$lang"
 }

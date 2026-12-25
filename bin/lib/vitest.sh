@@ -4,6 +4,8 @@
 . "${BASH_SOURCE[0]%/*}/workspace.sh"
 # shellcheck source=playwright.sh
 . "${BASH_SOURCE[0]%/*}/playwright.sh"
+# shellcheck source=setup-files.sh
+. "${BASH_SOURCE[0]%/*}/setup-files.sh"
 
 has_own_test() {
   local top="$1"
@@ -48,6 +50,10 @@ never_ran() {
 vitest_files() {
   local lang="$1" covdir
   shift
+  SETUP_FILES="$(
+    vitest_setup_files
+    playwright_setup_files
+  )"
   covdir="$(tmp_dir "bin-$lang-test")"
   split_arguments "$lang" "$@"
   all="$(split_all)"
@@ -143,9 +149,9 @@ vitest_files() {
         already "$arg" || required+=("$arg")
       elif is_test "$arg"; then
         src="$(source_for_test "$arg")"
-        if [ -f "$src" ]; then
+        if [ -f "$src" ] && is_source "$src"; then
           already "$src" || required+=("$src")
-        else
+        elif ! tests_a_setting "$arg"; then
           orphans+=("$arg → $src")
         fi
       elif is_stray_test "$arg"; then
@@ -175,9 +181,9 @@ vitest_files() {
       elif is_test "$path"; then
         tests+=("$path")
         src="$(source_for_test "$path")"
-        if [ -f "$src" ]; then
+        if [ -f "$src" ] && is_source "$src"; then
           already "$src" || required+=("$src")
-        else
+        elif ! tests_a_setting "$path"; then
           orphans+=("$path → $src")
         fi
       elif is_stray_test "$path"; then
@@ -246,6 +252,7 @@ vitest_files() {
   fi
 
   i=0
+  unmeasured=0
   for src in "${required[@]+"${required[@]}"}"; do
     cov="${covs[$i]:-}"
     i=$((i + 1))
@@ -254,8 +261,17 @@ vitest_files() {
       ratchet=1
       continue
     fi
+    if [ "$cov" = "missing" ] && is_setup_file "$src"; then
+      unmeasured=$((unmeasured + 1))
+      continue
+    fi
     if [ "$cov" = "missing" ]; then
-      echo "bin/test: $src has no coverage row (need 100%)" >&2
+      [ -n "${include+set}" ] || include="$(vitest_coverage_include)"
+      if [ -n "$include" ] && [ ! -L "$src" ]; then
+        echo "bin/test: $(no_coverage "$src"); check coverage.include ($include) in the app's Vitest config" >&2
+      else
+        echo "bin/test: $(no_coverage "$src")" >&2
+      fi
       ratchet=1
       continue
     fi
@@ -276,7 +292,7 @@ vitest_files() {
   if [ "$ratchet" -ne 0 ]; then
     exit 1
   fi
-  echo "bin/test: coverage bar held on ${#required[@]} source(s)"
+  echo "bin/test: coverage bar held on $((${#required[@]} - unmeasured)) source(s)"
   passed="$(jq -r '.numPassedTests // empty' "$covdir/results.json" 2>/dev/null)" || passed=""
   [ -z "$passed" ] || echo "bin/test: $passed passed"
 }

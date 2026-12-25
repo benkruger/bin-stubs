@@ -1,36 +1,76 @@
 #!/usr/bin/env bash
 
-mocha_read() {
-  node --input-type=module -e '
-    import { existsSync, readFileSync, writeSync } from "node:fs";
+# shellcheck source=../../lib/script-words.sh
+. "${BASH_SOURCE[0]%/*}/../../lib/script-words.sh"
+# shellcheck source=../../lib/workspace.sh
+. "${BASH_SOURCE[0]%/*}/../../lib/workspace.sh"
+
+SCRIPT_RUNS="$SCRIPT_WORDS"'
+    import { existsSync, readFileSync, realpathSync, writeSync } from "node:fs";
     import { createRequire } from "node:module";
-    import { basename, join } from "node:path";
-    const [before, when] = process.argv.slice(1);
+    import { basename, join, relative, resolve } from "node:path";
     const require = createRequire(join(process.cwd(), "package.json"));
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts ?? {};
-    const commands = (code) => {
-      const found = [[]];
-      for (const [, a, b, end, c] of code.matchAll(/"([^"]*)"|\x27([^\x27]*)\x27|([;&|]+)|([^\s;&|"\x27]+)/g)) {
-        if (end) found.push([]);
-        else found.at(-1).push(a ?? b ?? c);
-      }
-      return found;
-    };
-    const mochas = (code, passed, seen) => commands(code).flatMap((words, k, all) => {
+    const runs = (runner, code = scripts.test ?? "", passed = [], seen = ["test"]) => commands(code).flatMap((words, k, all) => {
       const given = k === all.length - 1 ? [...words, ...passed] : words;
-      const at = given.findIndex((word) => /^(?:_|ts-)?mocha(?:\.js)?$/.test(basename(word)));
-      if (at >= 0) return [given.slice(at + 1)];
+      const at = given.findIndex((word) => runner.test(word) || runner.test(basename(word)));
+      if (at >= 0) return [given.slice(at)];
       const tool = given.findIndex((word) => ["npm", "pnpm", "yarn", "bun"].includes(word));
       if (tool < 0) return [];
       const rest = given.slice(tool + 1).filter((word) => word !== "--silent" && word !== "-s");
       if (/^run(?:-script)?$/.test(rest[0])) rest.shift();
       const name = rest.shift();
       if (typeof scripts[name] !== "string" || seen.includes(name)) return [];
-      return mochas(scripts[name], rest.filter((word) => word !== "--"), [...seen, name]);
+      return runs(runner, scripts[name], rest.filter((word) => word !== "--"), [...seen, name]);
     });
-    const runs = mochas(scripts.test ?? "", [], ["test"]);
     const home = (require.resolve.paths("mocha") ?? []).map((folder) => join(folder, "mocha")).find((folder) => existsSync(folder));
     const file = home && ["cjs", "js"].map((ext) => join(home, "lib/cli/options." + ext)).find((path) => existsSync(path));
+    const mochas = file ? runs(/^(?:_|ts-)?mocha(?:\.js)?$/).map((words) => words.slice(1)) : [];
+'
+
+script_setup_files() {
+  [ -f package.json ] || return 0
+  node --input-type=module -e "$SCRIPT_RUNS"'
+    import { spawnSync } from "node:child_process";
+    const own = realpathSync(".");
+    const named = new Set();
+    const name = (value) => {
+      let path;
+      try {
+        path = realpathSync(require.resolve(resolve(value)));
+      } catch {
+        return;
+      }
+      if (!named.has(path)) writeSync(3, relative(own, path) + "\n");
+      named.add(path);
+    };
+    const flags = ["--import", "--require", "-r", "--test-global-setup"];
+    const preloads = (words) => words.forEach((word, i) => {
+      const at = word.indexOf("=");
+      if (flags.includes(word)) name(words[i + 1] ?? "");
+      else if (at > 0 && flags.includes(word.slice(0, at))) name(word.slice(at + 1));
+    });
+    runs(/^(?:node|tsx)$/).forEach(preloads);
+    runs(/^NODE_OPTIONS=/).forEach(([word]) => preloads(commands(word.slice(word.indexOf("=") + 1)).flat()));
+    const [jest] = process.argv.slice(1);
+    for (const [, ...words] of existsSync(jest) ? runs(/^jest(?:\.js)?$/) : []) {
+      const { configs = [], globalConfig = {} } = JSON.parse(spawnSync(jest, [...words, "--showConfig"], { encoding: "utf8" }).stdout);
+      for (const config of [globalConfig, ...configs]) {
+        const { setupFiles, setupFilesAfterEnv, globalSetup, globalTeardown } = config;
+        [setupFiles, setupFilesAfterEnv, globalSetup, globalTeardown].flat().filter(Boolean).forEach(name);
+      }
+    }
+    for (const words of mochas) {
+      const options = require(file).loadOptions(words);
+      [options.require, options.file].flat().filter(Boolean).forEach(name);
+    }
+    process.exit();
+  ' "$(node_bin jest)" 3>&1 >/dev/null 2>&1 || true
+}
+
+mocha_read() {
+  node --input-type=module -e "$SCRIPT_RUNS"'
+    const [before, when] = process.argv.slice(1);
     const said = new Set();
     const say = (setting, note) => {
       if (!said.has(setting) && !before.includes(setting + ",")) writeSync(3, setting + when + note + "\n");
@@ -45,7 +85,7 @@ mocha_read() {
       unread(heard.trim() || "its config ended the run with exit code " + code);
       process.exitCode = 0;
     });
-    for (const words of file ? runs : []) {
+    for (const words of mochas) {
       let options = {};
       reading = true;
       try {

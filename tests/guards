@@ -78,11 +78,12 @@ while IFS= read -r path; do
   text_files+=("$path")
 done < <(printf '%s\0' "${files[@]}" | LC_ALL=C xargs -0 bash -c "$SCAN_EACH" "text file" -lI . --)
 
-if grep -qs linguist-generated .gitattributes; then
+if grep -qsE 'linguist-(generated|vendored)' .gitattributes; then
   attrs="$(tmp_dir guards-attrs)"
   generated+="$(git init -q "$attrs" && cp .gitattributes "$attrs/" && printf '%s\0' "${text_files[@]+"${text_files[@]}"}" |
-    git -C "$attrs" check-attr -z --stdin linguist-generated |
-    perl -0ne 'chomp; push @f, $_; next if @f < 3; print "$f[0]\n" if $f[2] =~ /^(set|true)$/; @f = ()')"$'\n' ||
+    git -C "$attrs" check-attr -z --stdin linguist-generated linguist-vendored |
+    perl -0ne 'chomp; push @f, $_; next if @f < 3;
+      print "$f[0]\n" if $f[2] =~ /^(set|true)$/ && ($f[1] ne "linguist-vendored" || $f[0] =~ m{\A(?:[^/]+/)?(?:public|e2e/fixtures)/}); @f = ()')"$'\n' ||
     scan_ended "generated file"
 fi
 measured=()

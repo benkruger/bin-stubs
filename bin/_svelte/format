@@ -50,6 +50,8 @@ else
   listing="$(lang_changed_files)"
 fi
 
+# shellcheck source=../lib/gated.sh
+. "$here/../lib/gated.sh"
 files=()
 while IFS= read -r path; do
   [ -z "$path" ] && continue
@@ -67,12 +69,16 @@ while IFS= read -r path; do
   files+=("$path")
 done <<<"$listing"
 
-if [ "${#files[@]}" -eq 0 ]; then
+listing="$(authored_files ${files[@]+"${files[@]}"})"
+if [ -z "$listing" ]; then
   exit 0
 fi
+files=()
+while IFS= read -r path; do
+  files+=("$path")
+done <<<"$listing"
 
 prettier="$(node_bin prettier)"
-if [ "$check" -eq 1 ]; then
-  exec "$prettier" --check --ignore-unknown --log-level=warn "${files[@]}"
-fi
-exec "$prettier" --write --ignore-unknown --log-level=warn "${files[@]}"
+mode=--write
+[ "$check" -eq 0 ] || mode=--check
+"$prettier" "$mode" --ignore-unknown --log-level=warn "${files[@]}"

@@ -22,7 +22,8 @@ home_configs_hashed() {
 outside_inputs_hashed() {
   local repo="$1" lang before
   for lang in rust ios shell; do
-    cp "$repo/bin/_typescript/hashprobe" "$repo/bin/_$lang/hashprobe"
+    sed 's/^tree_hash$/tree_fingerprint/' "$repo/bin/_typescript/hashprobe" >"$repo/bin/_$lang/hashprobe"
+    chmod +x "$repo/bin/_$lang/hashprobe"
   done
   mkdir -p "$repo/api/src" "$repo/shared/src" "$repo/other/src" "$repo/tool/test" "$repo/lib" \
     "$repo/mob/Sources/App" "$repo/SharedKit/Sources/Kit"
@@ -55,15 +56,8 @@ outside_inputs_hashed() {
     >"$repo/qkey/Cargo.toml"
   printf 'mod util;\n' >"$repo/lib2/lib.rs"
   printf 'mod deeper;\n' >"$repo/far/away.rs"
-  for lang in qkey/src/lib.rs vend/ws/crates/bar/src/lib.rs notes.md far/away.rs far/away/deeper.rs common/build.rs \
-    lib2/lib.rs lib2/util.rs; do
-    printf 'one\n' >>"$repo/$lang"
-    before="$(cd "$repo/api" && ../bin/_rust/hashprobe)"
-    [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" = "$before" ] || die "a Rust app's hash changed with nothing changed"
-    printf 'two\n' >>"$repo/$lang"
-    [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" != "$before" ] ||
-      die "a Rust app's hash missed a change to $lang, which it reads from outside its folder"
-  done
+  reruns "$repo/api" rust "$repo"/{qkey/src/lib.rs,vend/ws/crates/bar/src/lib.rs,notes.md,far/away.rs,far/away/deeper.rs} \
+    "$repo"/{common/build.rs,lib2/lib.rs,lib2/util.rs}
   [ ! -e "$repo/api/Cargo.lock" ] || die "hashing a Rust app wrote its Cargo.lock"
   outside_locks_hashed "$repo"
   cat >"$repo/tool/test/run" <<'EOF'
@@ -87,12 +81,7 @@ EOF
   for lang in env more idiom real declared nested "my lib/spaced"; do
     printf 'one=1\n' >"$repo/lib/$lang.sh"
   done
-  for lang in env more idiom real sub declared nested "my lib/spaced"; do
-    before="$(cd "$repo/tool" && ../bin/_shell/hashprobe)"
-    printf 'three=3\n' >>"$repo/lib/$lang.sh"
-    [ "$(cd "$repo/tool" && ../bin/_shell/hashprobe)" != "$before" ] ||
-      die "a shell app's hash missed a change to lib/$lang.sh, which its test sources"
-  done
+  reruns "$repo/tool" shell "$repo"/lib/{env,more,idiom,real,sub,declared,nested,"my lib/spaced"}.sh
   cat >"$repo/mob/Package.swift" <<'EOF'
 // swift-tools-version:5.9
 import PackageDescription
@@ -108,12 +97,7 @@ EOF
     >"$repo/mob/Mob.xcodeproj/project.pbxproj"
   printf 'public let ws = 1\n' >"$repo/WsKit/Ws.swift"
   printf 'public let util = 1\n' >"$repo/Shared/Util.swift"
-  for lang in SharedKit/Sources/Kit/Kit.swift lib/Extra.swift WsKit/Ws.swift Shared/Util.swift; do
-    before="$(cd "$repo/mob" && ../bin/_ios/hashprobe)"
-    printf 'public let more = 2\n' >>"$repo/$lang"
-    [ "$(cd "$repo/mob" && ../bin/_ios/hashprobe)" != "$before" ] ||
-      die "an iOS app's hash missed a change to $lang, which it reads from outside its folder"
-  done
+  reruns "$repo/mob" ios "$repo"/{SharedKit/Sources/Kit/Kit.swift,lib/Extra.swift,WsKit/Ws.swift,Shared/Util.swift}
 }
 
 changes_hash() {
@@ -129,18 +113,62 @@ hash_probes() {
   local repo="$1" lang
   copy_bin "$repo"
   for lang in typescript svelte javascript python rails rust ios shell; do
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"\$(dirname \"\$0\")/../lib/tree-sentinel.sh\"" tree_hash \
-      >"$repo/bin/_$lang/hashprobe"
+    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"\$(dirname \"\$0\")/../lib/tree-sentinel.sh\"" \
+      tree_fingerprint >"$repo/bin/_$lang/hashprobe"
     chmod +x "$repo/bin/_$lang/hashprobe"
   done
 }
 
+fingerprint_of() {
+  (cd "$1" && "$(git rev-parse --show-toplevel)/bin/_$2/hashprobe")
+}
+
+MARKS=0
+mark_files() {
+  local file
+  for file in "$@"; do
+    MARKS=$((MARKS + 1))
+    printf '%*s\n' "$MARKS" '' >>"$file"
+  done
+}
+
+holds_file() {
+  [[ "$1"$'\n' == *" $(git hash-object --no-filters -- "$2")"$'\n'* ]]
+}
+
 reruns() {
-  changes_hash "$@" || die "a $2 app's hash missed a change to $3"
+  local app="$1" lang="$2" print file reads=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    reads+=("$1")
+    shift
+  done
+  [ "$#" -eq 0 ] || shift
+  mark_files "${reads[@]}"
+  print="$(fingerprint_of "$app" "$lang")"
+  [[ "$print" != *": unresolved at "* ]] || die "a $lang app's hash changed with nothing changed"
+  for file in "${reads[@]}"; do
+    holds_file "$print" "$file" || die "a $lang app's hash missed a change to $file"
+  done
+  [ "$#" -eq 0 ] || leaves_out "$app" "$lang" "$print" "$@"
+}
+
+leaves_out() {
+  local app="$1" lang="$2" before="$3" after file held=()
+  shift 3
+  mark_files "$@"
+  after="$(fingerprint_of "$app" "$lang")"
+  [ "$after" != "$before" ] || return 0
+  for file in "$@"; do
+    ! holds_file "$after" "$file" || held+=("$file")
+  done
+  die "a $lang app's hash took in ${held[*]:-one of $*}, which it does not read"
 }
 
 skips() {
-  ! changes_hash "$@" || die "a $2 app's hash took in $3, which it does not read"
+  local app="$1" lang="$2"
+  shift 2
+  leaves_out "$app" "$lang" "$(fingerprint_of "$app" "$lang")" "$@"
 }
 
 never_repeats() {
@@ -202,7 +230,7 @@ root_plants() {
 
 test_root_reads() {
   say "a root app's hash covers the docs and nested app folders its steps read, and no other"
-  local repo lang doc
+  local repo lang
   for lang in rust python rails ios typescript svelte javascript; do
     repo="$(new_repo)"
     keep "$repo"
@@ -212,18 +240,12 @@ test_root_reads() {
       "$repo/.claude/guide.md" "$repo/checks/notes.md" "$repo/member/.ci-timeout" >/dev/null
     root_plants "$repo" "$lang"
     export ROOT_APP=1
-    reruns "$repo" "$lang" "$repo/src/one"
-    reruns "$repo" "$lang" "$repo/member/src/one"
-    skips "$repo" "$lang" "$repo/stranger/src/one"
-    skips "$repo" "$lang" "$repo/member/.ci-timeout"
-    for doc in README.md CLAUDE.md .claude/guide.md checks/notes.md; do
-      skips "$repo" "$lang" "$repo/$doc"
-    done
+    changes_hash "$repo" "$lang" "$repo/src/one" || die "a $lang app's hash missed a change to its own src/one"
+    reruns "$repo" "$lang" "$repo/member/src/one" -- \
+      "$repo"/{stranger/src/one,member/.ci-timeout,README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
     if [ "$lang" = rust ]; then
       root_plants "$repo" rust docs
-      for doc in README.md CLAUDE.md .claude/guide.md checks/notes.md; do
-        reruns "$repo" rust "$repo/$doc"
-      done
+      reruns "$repo" rust "$repo"/{README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
     fi
     unset ROOT_APP
   done
@@ -251,9 +273,7 @@ pub const SHOWN: &str = "include_str!(\"../../shared/unread\")";
 pub fn quote<'a>(text: &'a str) -> bool { text.starts_with('"') }
 pub const LISTED: &str = "../../shared/listed";
 EOF
-  for file in unread listed; do
-    skips "$repo/api" rust "$repo/shared/$file"
-  done
+  skips "$repo/api" rust "$repo"/shared/{unread,listed}
   cat >>"$repo/api/src/lib.rs" <<'EOF'
 pub const A: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../shared/manifest"));
 pub const B: &[u8] = include_bytes!(concat!("../../", "shared/", "joined",));
@@ -262,12 +282,7 @@ include! { "../../shared/braces" }
 #[cfg_attr(unix, path = "../../shared/code.rs")]
 mod code;
 EOF
-  for file in manifest joined raw code.rs braces; do
-    reruns "$repo/api" rust "$repo/shared/$file"
-  done
-  for file in unread table listed; do
-    skips "$repo/api" rust "$repo/shared/$file"
-  done
+  reruns "$repo/api" rust "$repo"/shared/{manifest,joined,raw,code.rs,braces} -- "$repo"/shared/{unread,table,listed}
   printf "macro_rules! table { (\$name:literal) => { include_str!(\$name) }; }\n" >"$repo/api/src/macros.rs"
   printf 'pub const T: &str = table!("../../shared/table");\n' >"$repo/api/src/uses.rs"
   reruns "$repo/api" rust "$repo/shared/table"
@@ -279,14 +294,12 @@ macro_rules! far { ($name:literal) => { include_str!(concat!("../../shared/cases
 macro_rules! tests { ($name:ident) => { include_str!(concat!("cases/", stringify!($name), ".txt")) }; }
 pub const O: [&str; 3] = [near!("one"), far!("one"), tests!(one)];
 EOF
-  reruns "$repo/api" rust "$repo/shared/cases/one.txt"
-  skips "$repo/api" rust "$repo/shared/unread"
+  reruns "$repo/api" rust "$repo/shared/cases/one.txt" -- "$repo/shared/unread"
   cat >"$repo/api/src/cases.rs" <<'EOF'
 macro_rules! tests { ($name:ident) => { include_str!(concat!("../../shared/cases/", stringify!($name), ".txt")) }; }
 pub const O: &str = tests!(two);
 EOF
-  reruns "$repo/api" rust "$repo/shared/cases/two.txt"
-  skips "$repo/api" rust "$repo/shared/unread"
+  reruns "$repo/api" rust "$repo/shared/cases/two.txt" -- "$repo/shared/unread"
   cat >"$repo/api/src/cases.rs" <<'EOF'
 macro_rules! both { ($dir:literal, $name:literal) => { include_str!(concat!($dir, "/", $name)) }; }
 macro_rules! named { ($name:ident) => { include_str!(concat!(stringify!($name), ".txt")) }; }
@@ -298,17 +311,14 @@ EOF
     printf 'pub fn save() -> String {\n  let path = "%s";\n  #[cfg(unix)]\n' "$repo/shared/unread"
     printf '  let (one, path) = (1, "%s");\n  path.into()\n}\n' "$repo/shared/unread"
   } >"$repo/api/src/save.rs"
-  skips "$repo/api" rust "$repo/shared/unread"
-  skips "$repo/api" rust "$repo/shared/cases/two.txt"
+  skips "$repo/api" rust "$repo"/shared/{unread,cases/two.txt}
   printf 'pub const P: &str = both!("../../shared/cases", "two.txt");\n' >>"$repo/api/src/cases.rs"
-  reruns "$repo/api" rust "$repo/shared/cases/two.txt"
-  skips "$repo/api" rust "$repo/shared/unread"
+  reruns "$repo/api" rust "$repo/shared/cases/two.txt" -- "$repo/shared/unread"
   rm "$repo/api/src/cases.rs"
   printf 'pub const N: &str = include_str!(concat!("names/", env!("CARGO_PKG_NAME"), ".txt"));\n' >"$repo/api/src/name.rs"
   skips "$repo/api" rust "$repo/shared/cases/one.txt"
   printf 'pub const N: &str = include_str!(concat!("../../shared/cases/", env!("CARGO_PKG_NAME"), ".txt"));\n' >"$repo/api/src/name.rs"
-  reruns "$repo/api" rust "$repo/shared/cases/one.txt"
-  skips "$repo/api" rust "$repo/shared/unread"
+  reruns "$repo/api" rust "$repo/shared/cases/one.txt" -- "$repo/shared/unread"
   mkdir -p "$repo/api/tests/bad"
   printf '[package]\nname = = "bad"\n' >"$repo/api/tests/bad/Cargo.toml"
   skips "$repo/api" rust "$repo/shared/unread"
@@ -321,7 +331,7 @@ EOF
 
 test_env_files() {
   say "an app's hash covers the ignored .env files its steps load, and no other ignored file"
-  local repo lang
+  local repo lang above
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -342,16 +352,13 @@ test_env_files() {
   printf 'GEM\n  specs:\n    rake (1.0)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  rake\n' >"$repo/rails/Gemfile.lock"
   printf '%s\n' '#!/usr/bin/env bash' 'echo one >made/out' >"$repo/shell/tool"
   for lang in javascript svelte typescript python rust rails shell; do
-    skips "$repo/$lang" "$lang" "$repo/$lang/.env"
-    skips "$repo/$lang" "$lang" "$repo/.env.local"
+    skips "$repo/$lang" "$lang" "$repo/$lang/.env" "$repo/.env.local"
   done
 
   for lang in javascript svelte typescript; do
     printf '{ "scripts": { "test": "ONE=1 node --env-file=.env --env-file-if-exists \x27.env.late\x27 --test" } }\n' \
       >"$repo/$lang/package.json"
-    reruns "$repo/$lang" "$lang" "$repo/$lang/.env"
-    reruns "$repo/$lang" "$lang" "$repo/$lang/.env.late"
-    skips "$repo/$lang" "$lang" "$repo/$lang/.env.unread"
+    reruns "$repo/$lang" "$lang" "$repo/$lang/.env" "$repo/$lang/.env.late" -- "$repo/$lang/.env.unread"
     printf '{ "devDependencies": { "vitest": "latest" } }\n' >"$repo/$lang/package.json"
     reruns "$repo/$lang" "$lang" "$repo/$lang/.env.test"
     printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
@@ -363,12 +370,10 @@ test_env_files() {
   printf 'GEM\n  specs:\n    dotenv (3.1.0)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  dotenv\n' >"$repo/rails/Gemfile.lock"
   printf '%s\n' '#!/usr/bin/env bash' 'source .env' 'echo one >made/out' "cat \"\$(dirname \"\$0\")/made/out\"" >"$repo/shell/tool"
   for lang in javascript svelte typescript python rust rails shell; do
-    reruns "$repo/$lang" "$lang" "$repo/$lang/.env"
-    [ "$lang" = shell ] || reruns "$repo/$lang" "$lang" "$repo/.env.local"
-    skips "$repo/$lang" "$lang" "$repo/.DS_Store"
-    skips "$repo/$lang" "$lang" "$repo/$lang/.DS_Store"
-    skips "$repo/$lang" "$lang" "$repo/$lang/log/test.log"
-    skips "$repo/$lang" "$lang" "$repo/$lang/made/out"
+    above="$repo/.env.local"
+    [ "$lang" != shell ] || above=
+    reruns "$repo/$lang" "$lang" "$repo/$lang/.env" ${above:+"$above"} -- \
+      "$repo/.DS_Store" "$repo/$lang"/{.DS_Store,log/test.log,made/out}
   done
 }
 
@@ -404,13 +409,8 @@ test_xcode_groups() {
 	rootObject = A1;
 }
 EOF
-  for file in shared/Util.swift shared/Root.swift Kit/Sources/Kit.swift; do
-    reruns "$repo/apps/mob" ios "$repo/apps/$file"
-  done
-  for file in shared/Util.swift shared/Built.swift apps/shared/unread.swift; do
-    skips "$repo/apps/mob" ios "$repo/$file"
-  done
-  reruns "$repo/apps/mob" ios "$repo/apps/shared/Gone.swift"
+  skips "$repo/apps/mob" ios "$repo"/{shared/Util.swift,shared/Built.swift,apps/shared/unread.swift}
+  reruns "$repo/apps/mob" ios "$repo"/apps/{shared/Util.swift,shared/Root.swift,Kit/Sources/Kit.swift,shared/Gone.swift}
   mkdir -p "$repo/apps/deep/ios/App.xcodeproj"
   cat >"$repo/apps/deep/ios/App.xcodeproj/project.pbxproj" <<'EOF'
 {
@@ -423,17 +423,13 @@ EOF
 	rootObject = A1;
 }
 EOF
-  reruns "$repo/apps/deep/ios" ios "$repo/apps/shared/Util.swift"
-  skips "$repo/apps/deep/ios" ios "$repo/apps/shared/unread.swift"
+  reruns "$repo/apps/deep/ios" ios "$repo/apps/shared/Util.swift" -- "$repo/apps/shared/unread.swift"
   printf 'ONE = 1\n' | tee "$repo/shared/base.xcconfig" "$repo/shared/deep.xcconfig" "$repo/shared/unread.xcconfig" >/dev/null
   printf '// #include "../../shared/unread.xcconfig"\nTWO = 2\n' >"$repo/apps/mob/App.xcconfig"
   skips "$repo/apps/mob" ios "$repo/shared/base.xcconfig"
   printf '#include "../../shared/base.xcconfig"\n#include? "../../shared/late.xcconfig"\n' >>"$repo/apps/mob/App.xcconfig"
   printf '#include "deep.xcconfig"\n' >"$repo/shared/base.xcconfig"
-  for file in base deep late; do
-    reruns "$repo/apps/mob" ios "$repo/shared/$file.xcconfig"
-  done
-  skips "$repo/apps/mob" ios "$repo/shared/unread.xcconfig"
+  reruns "$repo/apps/mob" ios "$repo"/shared/{base,deep,late}.xcconfig -- "$repo/shared/unread.xcconfig"
   mkdir -p "$repo/apps/mob/Tests/Bad.xcodeproj"
   printf 'objects = {\n' >"$repo/apps/mob/Tests/Bad.xcodeproj/project.pbxproj"
   skips "$repo/apps/mob" ios "$repo/shared/unread.xcconfig"

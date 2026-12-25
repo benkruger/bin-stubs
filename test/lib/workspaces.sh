@@ -11,7 +11,7 @@ test_settings_root() {
   . "$HERE/../bin/lib/apps.sh"
   repo="$(new_repo)"
   keep "$repo"
-  survey_put "$repo" package.json pyproject.toml eslint.config.js conftest.py .github/scripts/x.js
+  survey_put "$repo" package.json pyproject.toml eslint.config.js vitest.setup.ts gulpfile.js conftest.py .github/scripts/x.js
   root_language python "with no other app"
   survey_put "$repo" api/pyproject.toml api/src/add.py web/package.json web/src/index.ts docs/notes.md
   root_language none "beside two apps and with settings alone"

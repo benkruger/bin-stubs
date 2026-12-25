@@ -31,19 +31,22 @@ data_kind() {
 }
 
 test_data_files() {
-  say "bin/lint counts a binary file and what sits in public/ or e2e/fixtures/ as data, and no source as data"
+  say "bin/lint counts a binary file, a plain file no tool reads and what sits in public/ or e2e/fixtures/ as data, and no source as data"
   local dir="$WORK/data" name
   mkdir -p "$dir/public" "$dir/e2e/fixtures" "$dir/src" "$dir/tests"
-  for name in public/robots.txt e2e/fixtures/a.csv public/app.js src/notes.txt tests/copy-list; do
+  for name in public/robots.txt e2e/fixtures/a.csv public/app.js src/notes.txt tests/copy-list LICENSE .env.example src/a.svg \
+    src/LICENSE.md .env.js Dockerfile.ts public/a.json e2e/fixtures/a.css e2e/fixtures.json src/a.json; do
     printf 'text\n' >"$dir/$name"
   done
   : >"$dir/src/empty"
   printf '\000\001' >"$dir/src/logo.png"
   printf '\000\001' >"$dir/src/odd.ts"
   assert_eq "$(data_kind "$dir" public/robots.txt e2e/fixtures/a.csv src/logo.png public/app.js src/notes.txt src/empty src/odd.ts \
-    tests/copy-list |
+    tests/copy-list LICENSE .env.example src/a.svg src/LICENSE.md .env.js Dockerfile.ts \
+    public/a.json e2e/fixtures/a.css e2e/fixtures.json src/a.json |
     tr '\n' ' ')" "public/robots.txt data e2e/fixtures/a.csv data src/logo.png data public/app.js code src/notes.txt code \
-src/empty code src/odd.ts code tests/copy-list data " "which files are data"
+src/empty code src/odd.ts code tests/copy-list data LICENSE data .env.example data src/a.svg data src/LICENSE.md code .env.js code \
+Dockerfile.ts code public/a.json data e2e/fixtures/a.css data e2e/fixtures.json code src/a.json code " "which files are data"
 }
 
 test_eslint_files() {

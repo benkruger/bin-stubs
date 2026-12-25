@@ -3,6 +3,9 @@
 leaf() {
   local app="$1" lang="$2" script="$3"
   shift 3
+  case "${CHECKED_STEPS:-} $script" in
+    "1 format" | "1 lint" | "1 build" | "1 test") local -x FLOW_CHECKED_APP="$app" ;;
+  esac
   (cd "$app" && APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/$script" "$@")
 }
 

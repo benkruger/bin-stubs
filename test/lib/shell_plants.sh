@@ -20,9 +20,7 @@ cd "$here/.."
 mkdir -p "$here/../shared"
 ls "$here/.." "$here"/../*
 EOF
-  for file in commented unread; do
-    skips "$repo/tool" shell "$repo/shared/$file"
-  done
+  skips "$repo/tool" shell "$repo"/shared/{commented,unread}
   cat >"$repo/tool/greet" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -43,12 +41,8 @@ for part in "$here"/../shared/parts/*.sh; do
 done
 source "$(git rev-parse --show-toplevel)/shared/sourced"
 EOF
-  for file in word chained argued tracked input defaulted assigned parts/one.sh sourced; do
-    reruns "$repo/tool" shell "$repo/shared/$file"
-  done
-  for file in unread named written; do
-    skips "$repo/tool" shell "$repo/shared/$file"
-  done
+  reruns "$repo/tool" shell "$repo"/shared/{word,chained,argued,tracked,input,defaulted,assigned,parts/one.sh,sourced} -- \
+    "$repo"/shared/{unread,named,written}
   printf '%s\n' '#!/usr/bin/env bash' "cat \"\$(dirname \"\$0\")/../../shared/named\"" >"$repo/tool/lib/show.sh"
   printf '%s\n' '#!/usr/bin/env bash' ". \"\$(dirname \"\$0\")/../lib/show.sh\"" >"$repo/tool/test/run"
   reruns "$repo/tool" shell "$repo/shared/named"
@@ -66,10 +60,7 @@ done
 NAME=set
 . "$ROOT/shared/names/$NAME.sh"
 EOF
-  for file in two three set; do
-    reruns "$repo/tool" shell "$repo/shared/names/$file.sh"
-  done
-  skips "$repo/tool" shell "$repo/shared/names/unread.sh"
+  reruns "$repo/tool" shell "$repo"/shared/names/{two,three,set}.sh -- "$repo/shared/names/unread.sh"
 
   printf '%s\n' logs/ made.sh .env >>"$repo/.gitignore"
   mkdir -p "$repo/logs"
@@ -83,12 +74,7 @@ date | tee "$ROOT/logs/last.log"
 . "$ROOT/shared/made.sh"
 cat "$ROOT/shared/.env"
 EOF
-  for file in last.log run; do
-    skips "$repo/tool" shell "$repo/logs/$file"
-  done
-  for file in made.sh .env; do
-    reruns "$repo/tool" shell "$repo/shared/$file"
-  done
+  reruns "$repo/tool" shell "$repo"/shared/{made.sh,.env} -- "$repo"/logs/{last.log,run}
 
   mkdir -p "$repo/shared/pages" "$repo/shared/lists" "$repo/shared/loads" "$repo/made"
   printf 'made/\n' >>"$repo/.gitignore"
@@ -107,12 +93,8 @@ load one
 cp -R "$ROOT/shared/pages" "$ROOT/made"
 cat "$ROOT"/shared/lists/*.txt
 EOF
-  for file in pages/one.txt lists/one.txt loads/one.sh; do
-    reruns "$repo/tool" shell "$repo/shared/$file"
-  done
-  for file in shared/lists/one.md shared/loads/unread.sh made/one.txt; do
-    skips "$repo/tool" shell "$repo/$file"
-  done
+  reruns "$repo/tool" shell "$repo"/shared/{pages/one.txt,lists/one.txt,loads/one.sh} -- \
+    "$repo"/{shared/lists/one.md,shared/loads/unread.sh,made/one.txt}
 
   for name in added loose; do
     git init -q -b main "$repo/shared/$name"
@@ -129,17 +111,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 "$ROOT/shared/loose/run" | tee "$ROOT/shared/loose/last.log"
 cat "$ROOT/shared/added/words.txt" "$ROOT/shared/loose/words.txt"
 EOF
-  for name in added loose; do
-    reruns "$repo/tool" shell "$repo/shared/$name/run"
-    reruns "$repo/tool" shell "$repo/shared/$name/words.txt"
-    skips "$repo/tool" shell "$repo/shared/$name/unread.txt"
-    skips "$repo/tool" shell "$repo/shared/$name/last.log"
-  done
+  reruns "$repo/tool" shell "$repo"/shared/{added,loose}/{run,words.txt} -- "$repo"/shared/{added,loose}/{unread.txt,last.log}
   printf '%s\n' "tar -cf \"\$ROOT/made/all.tar\" \"\$ROOT/shared\"" >>"$repo/tool/modules"
-  for name in added loose; do
-    reruns "$repo/tool" shell "$repo/shared/$name/unread.txt"
-    skips "$repo/tool" shell "$repo/shared/$name/last.log"
-  done
+  reruns "$repo/tool" shell "$repo"/shared/{added,loose}/unread.txt -- "$repo"/shared/{added,loose}/last.log
   rm "$repo/tool/modules"
 
   printf 'one\n' | tee "$repo/README.md" "$repo/CLAUDE.md" >/dev/null
@@ -147,9 +121,7 @@ EOF
   printf '%s\n' '#!/usr/bin/env bash' "grep -q one \"\$(dirname \"\$0\")/../README.md\"" >"$repo/test/run"
   chmod +x "$repo/tool/test/run"
   export ROOT_APP=1
-  reruns "$repo" shell "$repo/README.md"
-  skips "$repo" shell "$repo/CLAUDE.md"
-  skips "$repo" shell "$repo/tool/greet"
+  reruns "$repo" shell "$repo/README.md" -- "$repo/CLAUDE.md" "$repo/tool/greet"
   printf '%s\n' "\"\$(dirname \"\$0\")/../tool/greet\"" >>"$repo/test/run"
   reruns "$repo" shell "$repo/tool/greet"
   unset ROOT_APP

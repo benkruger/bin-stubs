@@ -123,6 +123,21 @@ EOF
       expect_fail leaf "$app" "$lang" lint src/warn.js
       grep -q "noUnusedVariables" "${LAST_LOG}" || die "$lang let a Biome warning through"
       rm "$app/src/warn.js"
+      printf 'export function shout() {\n  console.log("hi");\n}\n' >"$app/src/shout.js"
+      expect_ok leaf "$app" "$lang" lint src/shout.js
+      ! grep -qF "its \`all\` preset" "$BIN_STUBS/README.md" ||
+        die "the README says Biome runs every rule, yet $lang lint passes what only its all preset finds"
+      rm "$app/src/shout.js"
+      html_page "$app" "$lang"
+      printf '%s\n' '<!doctype html>' '<html>' '  <head>' '    <title>App</title>' '  </head>' '  <body><img src="a.png"></body>' '</html>' \
+        >"$app/index.html"
+      expect_fail leaf "$app" "$lang" lint index.html
+      grep -q "useHtmlLang" "${LAST_LOG}" || die "$lang lint read no HTML"
+      grep -q "useAltText" "${LAST_LOG}" || die "$lang lint let an image with no text through"
+      mkdir -p "$app/public"
+      mv "$app/index.html" "$app/public/index.html"
+      expect_ok leaf "$app" "$lang" lint --all
+      rm -r "$app/public"
       ;;
     ios)
       mkdir -p "$app/App"

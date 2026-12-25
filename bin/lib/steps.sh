@@ -4,6 +4,8 @@
 . "${BASH_SOURCE[0]%/*}/tmp.sh"
 # shellcheck source=cpus.sh
 . "${BASH_SOURCE[0]%/*}/cpus.sh"
+# shellcheck source=warnings.sh
+. "${BASH_SOURCE[0]%/*}/warnings.sh"
 
 STEP_NAMES=()
 STEP_PIDS=()
@@ -18,6 +20,7 @@ steps_init() {
   STEPS_LOG="$3"
   STEPS_BRANCH="$4"
   STEPS_WARNINGS="$5"
+  [ -z "$STEPS_WARNINGS" ] || unset NO_COLOR NODE_DISABLE_COLORS
   STEPS_NO_RECORD=0
   [ "${6:-}" != "--no-record" ] || STEPS_NO_RECORD=1
   trap 'tmp_stop 5; exit 130' INT TERM HUP
@@ -97,7 +100,7 @@ finish_steps() {
       printf '\r\033[K'
     fi
     cat "${STEP_LOGS[$i]}" >>"$STEPS_LOG"
-    if [ "$rc" -eq 0 ] && [ -n "$STEPS_WARNINGS" ] && grep -qiE "$STEPS_WARNINGS" "${STEP_LOGS[$i]}"; then
+    if [ "$rc" -eq 0 ] && [ -n "$STEPS_WARNINGS" ] && printed_warning "$STEPS_WARNINGS" "${STEP_LOGS[$i]}"; then
       echo "bin/ci: step '$name' printed a warning (above); a warning fails the gate" >>"$STEPS_LOG"
       rc=1
     fi

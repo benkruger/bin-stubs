@@ -75,9 +75,28 @@ check_every() {
     rc=0
     node --check "${files[$i]}" >"$checked/$i.out" 2>"$checked/$i.err" || rc=$?
     printf '%s\n' "$rc" >"$checked/$i.rc"
+    [ "$rc" -eq 0 ] || { cat "${files[$i]}" && printf '\n\n\n'; } | tee "$checked/refused/$i.js" >"$checked/refused/$i.jsx"
   done
   echo 0 >"$checked/job.$1"
 }
+
+format_refused() {
+  local biome
+  compgen -G "$checked/refused/*.js" >/dev/null || return 0
+  biome="$(node_bin biome)"
+  printf '{ "root": true, "javascript": { "parser": { "jsxEverywhere": false } } }\n' >"$checked/refused/biome.json"
+  (cd "$checked/refused" && "$biome" format --write . >/dev/null 2>&1) || true
+}
+
+is_formatted() {
+  [ -f "$1" ] && [ -n "$(tail -c 2 "$1" | tr -d '\n')" ]
+}
+
+holds_jsx() {
+  is_formatted "$checked/refused/$1.jsx" && ! is_formatted "$checked/refused/$1.js"
+}
+
+mkdir "$checked/refused"
 pids=()
 for ((j = 0; j < jobs && j < ${#files[@]}; j++)); do
   check_every "$j" &
@@ -86,8 +105,12 @@ done
 for j in "${!pids[@]}"; do
   job_passed "$checked/job.$j" "${pids[$j]}"
 done
+format_refused
 for i in "${!files[@]}"; do
   read -r rc <"$checked/$i.rc"
+  if [ "$rc" -ne 0 ] && holds_jsx "$i"; then
+    continue
+  fi
   [ ! -s "$checked/$i.out" ] || cat "$checked/$i.out"
   [ ! -s "$checked/$i.err" ] || cat "$checked/$i.err" >&2
   [ "$rc" -eq 0 ] || status=1

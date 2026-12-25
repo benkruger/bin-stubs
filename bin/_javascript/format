@@ -50,6 +50,8 @@ else
   listing="$(lang_changed_files)"
 fi
 
+# shellcheck source=../lib/gated.sh
+. "$here/../lib/gated.sh"
 files=()
 while IFS= read -r path; do
   [ -z "$path" ] && continue
@@ -58,7 +60,8 @@ while IFS= read -r path; do
     node_modules/* | dist/* | */node_modules/*)
       continue
       ;;
-    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css) ;;
+    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.yml | *.yaml | *.scss | *.graphql | *.gql | \
+      *.webmanifest) ;;
     *) continue ;;
   esac
   top="${path%%/*}"
@@ -68,12 +71,18 @@ while IFS= read -r path; do
   files+=("$path")
 done <<<"$listing"
 
-if [ "${#files[@]}" -eq 0 ]; then
+listing="$(authored_files ${files[@]+"${files[@]}"})"
+if [ -z "$listing" ]; then
   exit 0
 fi
+files=()
+while IFS= read -r path; do
+  files+=("$path")
+done <<<"$listing"
 
 biome="$(node_bin biome)"
 if [ "$check" -eq 1 ]; then
-  exec "$biome" check --linter-enabled=false "${files[@]}"
+  "$biome" check --linter-enabled=false "${files[@]}"
+else
+  "$biome" check --write --linter-enabled=false "${files[@]}"
 fi
-exec "$biome" check --write --linter-enabled=false "${files[@]}"

@@ -104,6 +104,29 @@ test_generated_suppressions() {
   assert_found gen/test_a.py "$SKIP_FOUND" "4"
 }
 
+test_vendored_files() {
+  say "guards leave alone a vendored file an app serves or gives its tests, and no other"
+  local repo name served=("web/public/my lib/chart.js" web/e2e/fixtures/chart.js public/chart.js)
+  forms_repo
+  for name in "${served[@]}" web/src/chart.js web/public/own.js web/src/public/chart.js; do
+    mkdir -p "$repo/${name%/*}"
+    {
+      printf '/* chart */\n/* eslint%s */\nvar chart = "' "-disable"
+      printf '%070000d";\n' 0
+    } >"$repo/$name"
+  done
+  printf 'chart.js linguist-vendored\n' >"$repo/.gitattributes"
+  run_log "$repo/tests/guards"
+  for name in "${served[@]}"; do
+    grep -qF "guards: $name:" "${LAST_LOG}" && die "the guards failed $name, which is vendored"
+  done
+  for name in web/src/chart.js web/public/own.js web/src/public/chart.js; do
+    grep -qE "^guards: $name: [0-9]+ bytes" "${LAST_LOG}" || die "the guards passed the size of $name"
+    [ -n "$(found_lines "$name" "suppression comment")" ] || die "the guards passed the suppression in $name"
+    [ -n "$(found_lines "$name" "a comment")" ] || die "the guards passed the comment in $name"
+  done
+}
+
 unignored() {
   run_log "$1/tests/guards"
   sed -n 's/^guards: \.gitignore does not ignore \([^ ]*\).*/\1/p' "${LAST_LOG}" | tr '\n' ' '

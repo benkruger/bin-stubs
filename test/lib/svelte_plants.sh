@@ -44,6 +44,7 @@ svelte_build_plants() {
     grep -q "tsconfig turns type checking down: $msg" "${LAST_LOG}" || die "svelte let tsconfig turn type checking down: $msg"
   done
   mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
+  incremental_configs "$app" svelte
   printf 'export type Version = string;\n' >"$app/src/version.d.ts"
   expect_fail leaf "$app" svelte build
   grep -q "skipLibCheck skips the app's own src/version.d.ts" "${LAST_LOG}" ||

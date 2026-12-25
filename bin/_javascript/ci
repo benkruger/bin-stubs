@@ -92,10 +92,20 @@ if [ "$changed" -eq 1 ]; then
   while IFS= read -r path; do
     [ -z "$path" ] || files+=("$path")
   done <<<"$listing"
-  gone="$(deleted_twin_findings)"
-  if [ "${#files[@]}" -eq 0 ] && [ -z "$gone" ]; then
+  deleted="$(deleted_paths)"
+  if [ "${#files[@]}" -eq 0 ] && [ -z "$deleted" ]; then
     exit 0
   fi
+  # shellcheck source=lib/mocha.sh
+  . "$here/lib/mocha.sh"
+  # shellcheck source=../lib/playwright.sh
+  . "$here/../lib/playwright.sh"
+  SETUP_FILES="$(
+    script_setup_files
+    playwright_setup_files
+  )"
+  export SETUP_FILES
+  gone="$(deleted_twin_findings)"
   tests=()
   missing_mirror=()
   for path in "${files[@]+"${files[@]}"}"; do
@@ -128,7 +138,7 @@ if [ "$changed" -eq 1 ]; then
   . "$here/../lib/steps.sh"
   recorded "$audit_log.rc" audit_packages >"$audit_log" 2>&1 &
   audit_pid=$!
-  steps_init 1 "" "$log" "$branch" 'npm warn|DeprecationWarning|^Warning: ' --no-record
+  steps_init 1 "" "$log" "$branch" "$NODE_WARNINGS" --no-record
   if [ "${#files[@]}" -gt 0 ]; then
     start_step format "$here/format" --check "${files[@]}"
     start_step lint "$here/lint" "${files[@]}"
@@ -137,7 +147,9 @@ if [ "$changed" -eq 1 ]; then
     start_step lint true
   fi
   start_step build "$here/build" --all
-  if [ "${#tests[@]}" -gt 0 ]; then
+  if [ -n "$deleted" ]; then
+    start_step test "$here/test" --all
+  elif [ "${#tests[@]}" -gt 0 ]; then
     start_step test "$here/test" "${tests[@]}"
   else
     start_step test true
@@ -188,7 +200,7 @@ audit_log="$(tmp_file bin-audit)"
 recorded "$audit_log.rc" audit_packages >"$audit_log" 2>&1 &
 audit_pid=$!
 
-steps_init "$force" "$pre_hash" "$log" "$branch" 'npm warn|DeprecationWarning|^Warning: '
+steps_init "$force" "$pre_hash" "$log" "$branch" "$NODE_WARNINGS"
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
 start_step build "$here/build" --all

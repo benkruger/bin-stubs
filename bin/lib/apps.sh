@@ -86,6 +86,74 @@ app_folders() {
   done
 }
 
+is_setup_file() {
+  [[ $'\n'"${SETUP_FILES:-}"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+in_app_folder() {
+  local dir="${1%/*}"
+  [ "$dir" = "${dir##*/}" ] || [ -f "${dir%/*}/package.json" ]
+}
+
+is_node_setting() {
+  case "$1" in
+    src/setupTests.* | */src/setupTests.* | config/*.config.js | config/*.config.[cm]js | config/*.config.ts | \
+      */config/*.config.js | */config/*.config.[cm]js | */config/*.config.ts)
+      ! in_app_folder "$1" || return 0
+      ;;
+  esac
+  case "$1" in
+    src/* | lib/* | app/* | */src/*) ;;
+    *) ! is_setup_file "$1" || return 0 ;;
+  esac
+  case "$1" in
+    .storybook/* | */.storybook/*) return 0 ;;
+    */*) [ -f "${1%/*}/package.json" ] || return 1 ;;
+  esac
+  case "${1##*/}" in
+    .* | *.config.* | *.conf.* | *.setup.* | *.workspace.* | *.d.ts | *.d.[cm]ts) return 0 ;;
+    vitest.* | vitest-* | jest.* | jest-* | setupTests.* | gulpfile.* | Gruntfile.* | plopfile.*) return 0 ;;
+    webpack.* | knexfile.* | newrelic.* | codegen.* | dangerfile.*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+tests_a_setting() {
+  local dir="" stem="${1##*/}" at ext
+  [ "$stem" = "$1" ] || dir="${1%/*}/"
+  stem="${stem%.*}"
+  stem="${stem%.test}"
+  stem="${stem%.spec}"
+  for at in "src/${dir#tests/}$stem" "${dir#tests/}$stem"; do
+    for ext in js ts mjs cjs mts cts jsx tsx; do
+      if [ -f "$at.$ext" ] && is_node_setting "$at.$ext"; then
+        return 0
+      fi
+    done
+  done
+  return 1
+}
+
+linked_source() {
+  local top real
+  [ -L "$1" ] || return 1
+  top="$(pwd -P)/"
+  real="$(realpath "$1" 2>/dev/null)" || return 1
+  [ "${real#"$top"}" != "$real" ] || return 1
+  real="${real#"$top"}"
+  ! in_nested_app "$real" || return 1
+  is_source "$real" || return 1
+  [ -n "$(git ls-files --cached --others --exclude-standard -- ":(literal)$real")" ]
+}
+
+no_coverage() {
+  if [ -L "$1" ]; then
+    printf '%s links to a file bin/test does not measure in this app; import that file or move it in\n' "$1"
+  else
+    printf '%s has no coverage row (need 100%%)\n' "$1"
+  fi
+}
+
 settings_only() {
   local d="$1" name path sources=('*.py') siblings=()
   [ -e "$d/.git" ] || return 1
@@ -99,7 +167,7 @@ settings_only() {
     case "$2/$path" in
       */.* | python/conftest.py) ;;
       node/*/*) return 1 ;;
-      node/*.config.* | node/vitest.workspace.*) ;;
+      node/*) is_node_setting "$path" || return 1 ;;
       *) return 1 ;;
     esac
   done < <(git -C "$d" ls-files -z --cached --others --exclude-standard -- "${sources[@]}" "${siblings[@]}")

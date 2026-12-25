@@ -2,7 +2,7 @@
 
 test_config_chains() {
   say "an app's hash covers the shared configs its own configs extend or import, and no other"
-  local repo file
+  local repo
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -14,10 +14,7 @@ test_config_chains() {
   skips "$repo/web" javascript "$repo/shared/biome.json"
   printf '{ "extends": ["../shared/base.jsonc", "pack/biome.json"] }\n' >"$repo/web/biome.json"
   printf '{ // one\n "extends": ["./biome.json"] }\n' >"$repo/shared/base.jsonc"
-  for file in base.jsonc biome.json; do
-    reruns "$repo/web" javascript "$repo/shared/$file"
-  done
-  skips "$repo/web" javascript "$repo/shared/unread.json"
+  reruns "$repo/web" javascript "$repo"/shared/{base.jsonc,biome.json} -- "$repo/shared/unread.json"
   printf '{}\n' >"$repo/web/biome.json"
   printf '{ "extends": ["./shared/biome.json"] }\n' >"$repo/biome.json"
   reruns "$repo/web" javascript "$repo/shared/biome.json"
@@ -27,19 +24,15 @@ test_config_chains() {
   chmod +x "$repo/ts/node_modules/.bin/tsc"
   printf 'export const rules = {};\n' | tee "$repo/shared/rules.js" "$repo/shared/unread.js" >/dev/null
   printf 'import { rules } from "./shared/rules.js";\nexport default [{ rules }];\n' >"$repo/eslint.config.js"
-  reruns "$repo/ts" typescript "$repo/shared/rules.js"
   reruns "$repo/ts" svelte "$repo/shared/rules.js"
-  skips "$repo/ts" typescript "$repo/shared/unread.js"
+  reruns "$repo/ts" typescript "$repo/shared/rules.js" -- "$repo/shared/unread.js"
 
   printf 'line-length = 100\n' | tee "$repo/shared/ruff.toml" "$repo/shared/deep.toml" "$repo/shared/unread.toml" >/dev/null
   printf '[project]\nname = "py"\ndescription = "extend"\n' >"$repo/py/pyproject.toml"
   skips "$repo/py" python "$repo/shared/ruff.toml"
   printf '[tool.ruff]\nextend = "../shared/ruff.toml"\n' >"$repo/py/pyproject.toml"
   printf 'extend = "deep.toml"\n' >"$repo/shared/ruff.toml"
-  for file in ruff.toml deep.toml; do
-    reruns "$repo/py" python "$repo/shared/$file"
-  done
-  skips "$repo/py" python "$repo/shared/unread.toml"
+  reruns "$repo/py" python "$repo"/shared/{ruff,deep}.toml -- "$repo/shared/unread.toml"
   printf '[tool.ruff]\nextend = "../shared/late.toml"\n' >"$repo/py/pyproject.toml"
   reruns "$repo/py" python "$repo/shared/late.toml"
   mkdir -p "$repo/py/tests/bad"
@@ -55,7 +48,7 @@ test_config_chains() {
 
 test_rubocop_chain() {
   say "a Rails app's hash covers the configs and cops RuboCop's own loader reads from outside it"
-  local repo file
+  local repo
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -73,15 +66,11 @@ test_rubocop_chain() {
   } >"$repo/rb/.rubocop.yml"
   printf 'inherit_from: deep.yml\n' >"$repo/shared/base.yml"
   printf '# frozen_string_literal: true\n' >"$repo/shared/cop.rb"
-  for file in base.yml deep.yml more/one.yml cop.rb; do
-    reruns "$repo/rb" rails "$repo/shared/$file"
-  done
-  skips "$repo/rb" rails "$repo/shared/unread.yml"
+  reruns "$repo/rb" rails "$repo"/shared/{base.yml,deep.yml,more/one.yml,cop.rb} -- "$repo/shared/unread.yml"
   mkdir -p "$repo/rb/test/bad" "$repo/rb/test/lost"
   printf 'inherit_from: gone.yml\n' >"$repo/rb/test/lost/.rubocop.yml"
   printf 'inherit_from: [\n' >"$repo/rb/test/bad/.rubocop.yml"
-  skips "$repo/rb" rails "$repo/shared/unread.yml"
-  reruns "$repo/rb" rails "$repo/shared/deep.yml"
+  reruns "$repo/rb" rails "$repo/shared/deep.yml" -- "$repo/shared/unread.yml"
   printf 'inherit_from: ../../../shared/gone.yml\n' >"$repo/rb/test/lost/.rubocop.yml"
   never_repeats "$repo/rb" rails "a fixture config that inherits a lost one outside the app"
   rm "$repo/rb/test/lost/.rubocop.yml"

@@ -11,4 +11,6 @@ if [ -z "${CI:-}" ]; then
 fi
 
 packages_check "$root" || exit 1
-exec npm run dev -- --host 127.0.0.1 --open "$@"
+# shellcheck source=../lib/open.sh
+. "$here/../lib/open.sh"
+open_dev_server "$root" "$@"

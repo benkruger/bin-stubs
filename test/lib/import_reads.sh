@@ -12,7 +12,7 @@ shared_modules() {
 
 test_imports_javascript() {
   say "a JavaScript app's hash covers the files outside it that its code imports, and no other"
-  local repo file
+  local repo
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -38,10 +38,8 @@ export const load = (name) => import(`../../shared/set/${name}.js`);
 export const all = import.meta.glob(["../../shared/more/*.js", "!../../shared/more/two.js"]);
 EOF
   printf 'const old = require("../../shared/old");\nmodule.exports = old;\n' >"$repo/web/src/old.cjs"
-  for file in price.js deep.js pack/package.json pack/entry.js set/one.js more/one.js old.cjs; do
-    reruns "$repo/web" javascript "$repo/shared/$file"
-  done
-  skips "$repo/web" javascript "$repo/shared/unread.js"
+  reruns "$repo/web" javascript "$repo"/shared/{price.js,deep.js,pack/package.json,pack/entry.js,set/one.js,more/one.js,old.cjs} -- \
+    "$repo/shared/unread.js"
   printf 'import "../../shared/late.js";\n' >"$repo/web/src/late.js"
   reruns "$repo/web" javascript "$repo/shared/late.js"
   printf '# Docs\n' >"$repo/README.md"
@@ -49,24 +47,19 @@ EOF
   mkdir -p "$repo/src"
   printf 'import doc from "../README.md?raw";\nimport "../web/src/clean.js";\nexport default doc;\n' >"$repo/src/doc.js"
   export ROOT_APP=1
-  reruns "$repo" javascript "$repo/README.md"
-  reruns "$repo" javascript "$repo/web/src/clean.js"
-  skips "$repo" javascript "$repo/web/src/old.cjs"
+  reruns "$repo" javascript "$repo/README.md" "$repo/web/src/clean.js" -- "$repo/web/src/old.cjs"
   unset ROOT_APP
   printf 'export const late = 1;\n' | tee "$repo/shared/spread.js" "$repo/shared/set/two.js" "$repo/shared/typed.ts" >/dev/null
   skips "$repo/web" javascript "$repo/shared/spread.js"
   printf 'import "../../shared/spread.js";\nimport "../../shared/none.js";\nconst broken = ;\n' >"$repo/web/src/broken.js"
   printf 'import { one } from "../../shared/typed";\nexport const all = (one: string): string => one;\n' >"$repo/web/src/server.ts"
   printf 'import "../../shared/view";\nexport const View = () => <b>one</b>;\n' >"$repo/web/src/View.jsx"
-  for file in spread.js typed.ts view.jsx; do
-    reruns "$repo/web" javascript "$repo/shared/$file"
-  done
-  skips "$repo/web" javascript "$repo/shared/unread.js"
+  reruns "$repo/web" javascript "$repo"/shared/{spread.js,typed.ts,view.jsx} -- "$repo/shared/unread.js"
 }
 
 test_imports_quoted() {
   say "a file outside the app that a quoted relative path leads to is in its hash, and one git ignores is not"
-  local repo lang file
+  local repo lang
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -86,20 +79,14 @@ export const up = "../../";
 export const theme = "../../shared/theme";
 export const out = new URL("../../logs/out.js", import.meta.url);
 EOF
-    for file in shared/setup.js shared/theme/one.js logs/out.js; do
-      skips "$repo/$lang" "$lang" "$repo/$file"
-    done
+    skips "$repo/$lang" "$lang" "$repo"/{shared/setup.js,shared/theme/one.js,logs/out.js}
     printf 'export const at = new URL("../../shared/worker.js", import.meta.url);\n' >"$repo/$lang/src/two.js"
     cat >"$repo/$lang/config/vitest.config.js" <<'EOF'
 const alias = { "@theme": "../../shared/theme" };
 export default { root: "..", resolve: { alias }, build: { outDir: "../../dist" }, test: { setupFiles: ["../shared/setup.js"] } };
 EOF
-    for file in setup.js worker.js theme/one.js; do
-      reruns "$repo/$lang" "$lang" "$repo/shared/$file"
-    done
-    for file in shared/unread.js logs/out.js dist/one.js; do
-      skips "$repo/$lang" "$lang" "$repo/$file"
-    done
+    reruns "$repo/$lang" "$lang" "$repo"/shared/{setup.js,worker.js,theme/one.js} -- \
+      "$repo"/{shared/unread.js,logs/out.js,dist/one.js}
     [ "$lang" != javascript ] || continue
     printf '{ "name": "app", "prettier": "../shared/prettier.js" }\n' >"$repo/$lang/package.json"
     reruns "$repo/$lang" "$lang" "$repo/shared/prettier.js"
@@ -112,7 +99,7 @@ EOF
 
 test_imports_styles() {
   say "a stylesheet's relative imports and Tailwind sources from outside the app are in its hash, and no other"
-  local repo lang file
+  local repo lang
   repo="$(new_repo)"
   keep "$repo"
   hash_probes "$repo"
@@ -148,8 +135,7 @@ test_imports_styles() {
 @source "../../module/**/*.html";
 a { background: url(../../shared/mark.svg) }
 EOF
-    reruns "$repo/$lang" "$lang" "$repo/module/deep/one.html"
-    skips "$repo/$lang" "$lang" "$repo/module/deep/two.txt"
+    reruns "$repo/$lang" "$lang" "$repo/module/deep/one.html" -- "$repo/module/deep/two.txt"
     printf '@use "../../shared/part";\n' >"$repo/$lang/src/own.scss"
     printf 'b { background: url("data:image/png;base64,%02000d") }\n' 0 >>"$repo/shared/theme.css"
     skips "$repo/$lang" "$lang" "$repo/shared/unread.css"
@@ -161,16 +147,12 @@ EOF
     skips "$repo/$lang" "$lang" "$WORK/apart/one.html"
     printf 'export default { resolve: { alias: { "@apart": "../../apart" } } };\n' >"$repo/$lang/vite.config.js"
     skips "$repo/$lang" "$lang" "$WORK/apart/one.html"
-    for file in theme.css deep.css bare.css ui/one.html parts/one.js parts/more/one.js mark.svg _part.scss plug.js plugged.js; do
-      reruns "$repo/$lang" "$lang" "$repo/shared/$file"
-    done
-    for file in shared/unread.css dist/made.css shared/ui/.ci-timeout shared/parts/two.html shared/named.js; do
-      skips "$repo/$lang" "$lang" "$repo/$file"
-    done
+    reruns "$repo/$lang" "$lang" "$repo"/shared/{theme.css,deep.css,bare.css,ui/one.html,parts/one.js,parts/more/one.js} \
+      "$repo"/shared/{mark.svg,_part.scss,plug.js,plugged.js} -- \
+      "$repo"/{shared/unread.css,dist/made.css,shared/ui/.ci-timeout,shared/parts/two.html,shared/named.js}
   done
   printf '<p>one</p>\n<style>\n  @import "../../shared/block.css";\n</style>\n' >"$repo/svelte/src/One.svelte"
-  reruns "$repo/svelte" svelte "$repo/shared/block.css"
-  skips "$repo/svelte" svelte "$repo/shared/unread.css"
+  reruns "$repo/svelte" svelte "$repo/shared/block.css" -- "$repo/shared/unread.css"
 }
 
 test_imports_compiled() {
@@ -198,10 +180,7 @@ test_imports_compiled() {
   p { b { width: $wide } }
 </style>
 EOF
-  for file in rate.ts types.ts deep.js; do
-    reruns "$repo/sv" svelte "$repo/shared/$file"
-  done
-  skips "$repo/sv" svelte "$repo/shared/unread.js"
+  reruns "$repo/sv" svelte "$repo"/shared/{rate.ts,types.ts,deep.js} -- "$repo/shared/unread.js"
   printf '{ "include": ["src/**/*.svelte"] }\n' >"$repo/sv/tsconfig.json"
   reruns "$repo/sv" svelte "$repo/shared/rate.ts"
   mkdir -p "$repo/ts/src" "$repo/js/src" "$repo/js/node_modules/@oxc-project" "$repo/js/node_modules/@rolldown"
@@ -216,8 +195,7 @@ EOF
   printf 'import "../../shared/view";\nexport const View = () => <b>one</b>;\n' |
     tee "$repo/ts/src/view.tsx" "$repo/js/src/view.jsx" >/dev/null
   printf 'import "../shared/deep.js";\nexport default {};\n' >"$repo/ts/vite.config.ts"
-  reruns "$repo/ts" typescript "$repo/shared/view.jsx"
-  reruns "$repo/ts" typescript "$repo/shared/deep.js"
+  reruns "$repo/ts" typescript "$repo"/shared/{view.jsx,deep.js}
   reruns "$repo/js" javascript "$repo/shared/view.jsx"
   printf 'declare function gtag(...args: unknown[]): void;\n' >"$repo/ts/globals.d.ts"
   printf 'import type { One } from "../../shared/typed";\ndeclare global { interface Window { one: One } }\n' >"$repo/ts/src/more.d.ts"
@@ -235,10 +213,7 @@ EOF
   mkdir -p "$repo/ts/fixtures"
   printf 'import "../../shared/more/one.js";\nconst broken = ;\n' >"$repo/ts/fixtures/broken.ts"
   for lang in typescript svelte; do
-    for file in typed.ts set/one.js more/one.js; do
-      reruns "$repo/ts" "$lang" "$repo/shared/$file"
-    done
-    skips "$repo/ts" "$lang" "$repo/shared/unread.js"
+    reruns "$repo/ts" "$lang" "$repo"/shared/{typed.ts,set/one.js,more/one.js} -- "$repo/shared/unread.js"
   done
   mkdir -p "$repo/shared/lib" "$repo/sv/set"
   printf 'export const one = 1;\n' | tee "$repo/shared/lib/one.ts" "$repo/shared/lib/deep.ts" "$repo/shared/lib/unread.ts" >/dev/null
@@ -249,10 +224,7 @@ EOF
   printf '{ "extends": "./set/base.json", "include": ["src/**/*.svelte"] }\n' >"$repo/sv/tsconfig.json"
   skips "$repo/sv" svelte "$repo/shared/lib/one.ts"
   printf '{ "compilerOptions": { "paths": { "@lib/*": ["../../shared/lib/*"] } } }\n' >"$repo/sv/set/base.json"
-  for file in one.ts Card.svelte deep.ts; do
-    reruns "$repo/sv" svelte "$repo/shared/lib/$file"
-  done
-  skips "$repo/sv" svelte "$repo/shared/lib/unread.ts"
+  reruns "$repo/sv" svelte "$repo"/shared/lib/{one.ts,Card.svelte,deep.ts} -- "$repo/shared/lib/unread.ts"
   mkdir -p "$repo/base/src" "$repo/base/node_modules/typescript" "$repo/base/node_modules/.bin"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/base/node_modules/.bin/tsc"
   chmod +x "$repo/base/node_modules/.bin/tsc"
@@ -279,17 +251,12 @@ EOF
   printf '{ "extends": ["../tsconfig.base.json"], "include": ["src"] }\n' >"$repo/base/tsconfig.json"
   printf '{ "compilerOptions": { "paths": { "@lib/*": ["./shared/lib/*"] } } }\n' >"$repo/tsconfig.base.json"
   for lang in typescript javascript; do
-    for file in one.ts deep.ts; do
-      reruns "$repo/base" "$lang" "$repo/shared/lib/$file"
-    done
-    skips "$repo/base" "$lang" "$repo/shared/lib/unread.ts"
+    reruns "$repo/base" "$lang" "$repo"/shared/lib/{one,deep}.ts -- "$repo/shared/lib/unread.ts"
   done
   assert_eq "$(grep -c compiled "$WORK/ts-used" || true)" 0 "files compiled only to find their aliases"
   printf 'import { one } from "shared/lib/one";\nexport const base = one;\n' >"$repo/base/src/one.ts"
   printf '{ "compilerOptions": { "baseUrl": ".." } }\n' >"$repo/base/tsconfig.json"
-  reruns "$repo/base" typescript "$repo/shared/lib/one.ts"
-  skips "$repo/base" typescript "$repo/shared/lib/unread.ts"
+  reruns "$repo/base" typescript "$repo/shared/lib/one.ts" -- "$repo/shared/lib/unread.ts"
   printf '<script>\n  import "../../shared/pack";\n  const broken = ;\n</script>\n' >"$repo/sv/src/Broken.svelte"
-  reruns "$repo/sv" svelte "$repo/shared/pack/entry.js"
-  skips "$repo/sv" svelte "$repo/shared/unread.js"
+  reruns "$repo/sv" svelte "$repo/shared/pack/entry.js" -- "$repo/shared/unread.js"
 }

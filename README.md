@@ -69,13 +69,14 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   will take, so a finding is fixed in the code, never silenced. The one
   exception is a rule only a comment could satisfy, such as RuboCop's
   `Style/Documentation`, since code carries no comments.
-  - Biome runs its `all` preset, ESLint every rule of its recommended sets,
+  - Biome and ESLint run every rule of their recommended sets,
     RuboCop with new cops enabled, and swift-format every rule.
   - Ruff, Clippy and ShellCheck run at their defaults or stricter.
   - The guards fail a config that turns a rule off and every suppression
     comment.
 - **Warnings fail.** Compiler, linter and test-run warnings count as
-  failures, so a warning fails the gate.
+  failures, so a warning fails the gate, all but Node's
+  `ExperimentalWarning`, which no code can answer.
 - **Small files.** No authored file passes 65,536 bytes. A file that would is
   split by responsibility, each part with its own twin test, so an agent can
   always read a whole file and its test.
@@ -98,10 +99,10 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   themselves which settings they run with and which tests they leave out.
 - **Pinned toolchains and packages.** Each app pins its toolchain:
   `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
-  `.xcode-version`. Only `bin/dependencies` installs packages, and every other
-  script fails when they do not match the lockfile. A dependency held back
-  or patched needs a check in `checks/` that fails on its revisit date, at
-  most 30 days out.
+  `.xcode-version`. An `.nvmrc` of `26` fits every Node 26. Only
+  `bin/dependencies` installs packages, and every other script fails when
+  they do not match the lockfile. A dependency held back or patched needs a
+  check in `checks/` that fails on its revisit date, at most 30 days out.
 
 ### Fast, so there is never a reason to skip it
 
@@ -341,8 +342,12 @@ apps below a top-level folder, and a default branch other than `main`.
 - `bin/build` compiles and type-checks.
 - `bin/test` runs the tests and fails any source below 100% coverage.
 - `bin/dependencies` is the only script that installs or updates packages.
-- `bin/open` starts a web app on 127.0.0.1; `bin/qa` runs its end-to-end tests
-  outside `bin/ci`.
+- `bin/open` starts a web app on 127.0.0.1 and opens its page in the browser:
+  Rails, Vite, VitePress, Next.js, Astro, Nuxt, Gatsby, Angular, Vue CLI,
+  webpack, Rspack, Rsbuild or Parcel. It refuses a dev server it does not
+  know, or one the dev script does not end with, which could listen on every
+  network, and a Rails or Next.js port already in use. `bin/qa` runs the
+  app's end-to-end tests outside `bin/ci`.
 - `bin/scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
   `files <pathspec>`. `grep` searches the repo, and reads piped text only when
   given `-` as its path.

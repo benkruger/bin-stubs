@@ -89,6 +89,34 @@ copy_dir() {
   cp -cR "$1/." "$2/" 2>/dev/null || cp -R "$1/." "$2/"
 }
 
+clone_dir() {
+  perl -e 'exit($^O eq "darwin" && syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)' "$1" "$2" 2>/dev/null ||
+    cp -cR "$1" "$2" 2>/dev/null || cp -R "$1" "$2"
+}
+
+test_clone_dir() {
+  say "a copy of a folder is whole, made in one call on a Mac and file by file elsewhere"
+  local from="$WORK/two words" stubs="$WORK/stubs" how
+  mkdir -p "$from/deep" "$stubs/clone" "$stubs/files"
+  printf '#!/usr/bin/env bash\n' >"$from/deep/tool"
+  chmod +x "$from/deep/tool"
+  ln -s deep/tool "$from/link"
+  for how in clone files; do
+    printf '%s\n' '#!/usr/bin/env bash' "echo ran >>\"$WORK/$how.ran\"" 'exit 1' >"$stubs/$how/tool"
+    chmod +x "$stubs/$how/tool"
+  done
+  mv "$stubs/clone/tool" "$stubs/clone/cp"
+  mv "$stubs/files/tool" "$stubs/files/perl"
+  ! on_mac || PATH="$stubs/clone:$PATH" clone_dir "$from" "$WORK/clone copy"
+  [ ! -e "$WORK/clone.ran" ] || die "a Mac copied a folder file by file"
+  PATH="$stubs/files:$PATH" clone_dir "$from" "$WORK/files copy"
+  [ -e "$WORK/files.ran" ] || die "the copy never tried one call"
+  for how in "$WORK"/*" copy"; do
+    diff -r "$from" "$how" >&2 || die "${how##*/} differs from its folder"
+    [ -x "$how/deep/tool" ] && [ -L "$how/link" ] || die "${how##*/} lost a mode or a link"
+  done
+}
+
 SHIPPED="${BASH_SOURCE[0]%/*}/../.."
 
 listed() {
@@ -127,7 +155,7 @@ copy_listed() {
   copy_files "$repo" "$repo/tests/copy-list"
 }
 
-copy_bin() { copy_files "$1" <(listed '^bin/' <"$LISTED"); }
+copy_bin() { copy_files "$1" <(listed '^bin/' "${@:2}" <"$LISTED"); }
 
 prime_settings() { "$SHIPPED/bin/copy-list" --settings "$@"; }
 
@@ -154,10 +182,12 @@ stub_npm_install() {
 }
 
 clean_audits() {
-  local real
+  local real package
   real="$(command -v npm)" || return 0
-  mkdir -p "$WORK/npm-bin"
-  cat >"$WORK/npm-bin/npm" <<EOF
+  mkdir -p "$WORK/npm/bin"
+  package="$(perl -MCwd=abs_path -MFile::Basename=dirname -e 'print dirname(dirname(abs_path($ARGV[0]))), "/package.json"' "$real")"
+  [ ! -f "$package" ] || cp "$package" "$WORK/npm/package.json"
+  cat >"$WORK/npm/bin/npm" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = audit ] && [ -z "\${REAL_AUDIT:-}" ]; then
   echo "found 0 vulnerabilities"
@@ -165,8 +195,19 @@ if [ "\${1:-}" = audit ] && [ -z "\${REAL_AUDIT:-}" ]; then
 fi
 exec "$real" "\$@"
 EOF
-  chmod +x "$WORK/npm-bin/npm"
-  PATH="$WORK/npm-bin:$PATH"
+  chmod +x "$WORK/npm/bin/npm"
+  PATH="$WORK/npm/bin:$PATH"
+}
+
+test_fake_npm_version() {
+  say "the fake npm holds the real one's package.json, so its version is read, not asked for"
+  local npm
+  npm="$(command -v npm)"
+  mkdir -p "$WORK/named"
+  cp -R "${npm%/npm}" "$WORK/named/bin"
+  jq '.version = "99.0.0"' "${npm%/bin/npm}/package.json" >"$WORK/named/package.json"
+  assert_eq "$(PATH="$WORK/named/bin:$PATH" bash -c '. "$1"; pm_version npm' _ "$BIN_STUBS/bin/_javascript/lib/toolchain.sh")" \
+    "99.0.0" "the version the gate reads from the fake npm"
 }
 
 passes_of() {

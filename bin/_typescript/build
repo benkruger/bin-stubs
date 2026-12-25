@@ -51,7 +51,8 @@ status=0
 if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
   npm run build || status=1
 fi
-[ "${#siblings[@]}" -gt 0 ] || "$tsc" --noEmit || status=1
+writes_nothing=(--noEmit --incremental --tsBuildInfoFile "$scratch/build.tsbuildinfo")
+[ "${#siblings[@]}" -gt 0 ] || "$tsc" "${writes_nothing[@]}" || status=1
 if [ -n "$shown" ]; then
   job_passed "$config.rc" "$shown" || shown_rc=$?
 fi
@@ -63,8 +64,9 @@ if [ "${#siblings[@]}" -gt 0 ]; then
   own="$(type_lookup_dir "$scratch")" || exit 1
   jq --arg base "$(pwd -P)/tsconfig.json" --arg root "$(pwd -P)" '{extends: $base, include: [],
     files: [.files[]? | sub("^\\./"; "") | select(. as $f | all($ARGS.positional[]; . as $s | $f | startswith($s + "/") | not))
-      | $root + "/" + .]}' "$config" --args "${siblings[@]}" >"$own/tsconfig.json"
-  "$tsc" --noEmit -p "$own/tsconfig.json" || status=1
+      | $root + "/" + .]}
+    + (.compilerOptions | if .composite and .rootDir == null then {compilerOptions: {rootDir: $root}} else {} end)' "$config" --args "${siblings[@]}" >"$own/tsconfig.json"
+  "$tsc" "${writes_nothing[@]}" -p "$own/tsconfig.json" || status=1
 fi
 
 loose="$(tsconfig_loose "$config")"

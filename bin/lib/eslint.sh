@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
 
-generated_sources() {
-  local top prefix probe
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
-  prefix="$(git rev-parse --show-prefix)" || return 1
-  [ -f "$top/.gitattributes" ] || return 0
-  probe="$(tmp_dir bin-lib-eslint-attrs)"
-  git init -q "$probe" || return 1
-  cp "$top/.gitattributes" "$probe/" || return 1
-  printf '%s\0' "$@" | P="$prefix" perl -0pe '$_ = "$ENV{P}$_"' | git -C "$probe" check-attr -z --stdin linguist-generated |
-    P="$prefix" perl -0ne 'chomp; push @f, $_; next if @f < 3; print substr($f[0], length $ENV{P}), "\n" if $f[2] =~ /^(set|true)$/; @f = ()'
-}
+# shellcheck source=gated.sh
+. "$(dirname "${BASH_SOURCE[0]}")/gated.sh"
 
 eslint_files() {
   local logs rc=0 generated
   logs="$(tmp_dir bin-lib-eslint)"
-  generated="$(generated_sources "$@")" || return 1
+  generated="$(marked_files linguist-generated "$@")" || return 1
   GENERATED="$generated" node --input-type=module -e '
     import { readFileSync, writeSync } from "node:fs";
     import { extname } from "node:path";
@@ -53,7 +44,8 @@ eslint_files() {
         .filter((kind) => kind.plugin)
         .flatMap((kind) => kind.configs(kind.plugin).map((config) => ({ ...config, files: kind.exts.map((ext) => "**/*." + ext) }))),
     })]));
-    const linted = files.filter((file) => extname(file) !== ".html");
+    const linted = new Set(files);
+    const formatted = new Set(["html", "yaml", "scss", "less", "graphql", "glimmer", "mdx", "json"]);
     const generated = new Set(process.env.GENERATED.split("\n"));
     const comments = {
       create: ({ sourceCode, report: found }) => ({
@@ -89,13 +81,16 @@ eslint_files() {
         if (info.ignored || info.inferredParser === null || options?.requirePragma || options?.checkIgnorePragma) {
           report(file + ": no formatter (Prettier)");
         }
-        if (extname(file) === ".html") continue;
-        const ignored = await eslint.isPathIgnored(file);
+        const ignored = info.inferredParser === "html" || await eslint.isPathIgnored(file);
         const config = ignored ? undefined : await eslint.calculateConfigForFile(file);
+        const set = kindsOf(file);
         if (Object.keys(config?.rules ?? {}).length === 0) {
+          if (formatted.has(info.inferredParser) && !set.some((kind) => kind.exts.includes(extname(file).slice(1)))) {
+            linted.delete(file);
+            continue;
+          }
           report(file + ": no linter (no ESLint rules apply)");
         }
-        const set = kindsOf(file);
         const own = set.flatMap((kind) => (kind.name === "eslint-plugin-svelte" ? Object.values(kind.plugin?.processors ?? {}) : []));
         if (config?.processor && !own.includes(config.processor)) {
           report(file + ": ESLint runs a processor on it");
@@ -131,7 +126,7 @@ eslint_files() {
     process.on("exit", () => {
       if (failed && !process.exitCode) process.exitCode = 1;
     });
-    if (linted.length > 0) {
+    if (linted.size > 0) {
       const manifest = new URL(import.meta.resolve("eslint/package.json"));
       const { bin } = JSON.parse(readFileSync(manifest, "utf8"));
       process.argv = [process.argv[0], "eslint", "--max-warnings=0", ...linted];

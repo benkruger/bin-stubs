@@ -111,7 +111,7 @@ test_pre_commit() {
 }
 
 check_case() {
-  local name="$1" stubs="$WORK/date-stubs"
+  local name="$1" stubs="$WORK/date-stubs" pin holder
   say "checks/$name passes before its revisit date and fails from it"
   grep -qE '^pins=[a-z0-9@/._-]+$' "$BIN_STUBS/checks/$name" || die "checks/$name names no pin"
   grep -qE '^revisit=[0-9]{4}-[0-9]{2}-[0-9]{2}$' "$BIN_STUBS/checks/$name" || die "checks/$name holds no revisit date"
@@ -123,6 +123,9 @@ check_case() {
   run_log env PATH="$stubs:$PATH" "$BIN_STUBS/checks/$name"
   assert_rc 1 "checks/$name past its revisit date"
   grep -q "^checks/$name: revisit date .* reached" "${LAST_LOG}" || die "checks/$name did not say its date was reached"
+  pin="$(sed -n 's/^pins=//p' "$BIN_STUBS/checks/$name")"
+  holder="$(grep -oE 'test/lib/[a-z_]+\.sh' "${LAST_LOG}" | head -n 1)"
+  grep -qF "\"$pin\": " "$BIN_STUBS/${holder:-no file}" || die "checks/$name sends the reader to ${holder:-no file}, which does not hold the $pin pin"
 }
 
 test_check_glob_latest() { check_case glob-latest; }
@@ -149,7 +152,9 @@ sources_case() {
 
 test_sources_typescript() {
   say "TypeScript pairs each source with its twin test"
-  sources_case "$BIN_STUBS/bin/_typescript/lib/sources.sh" "src/a/b.ts tests/a/b.test.ts" "src/c.tsx tests/c.test.tsx"
+  sources_case "$BIN_STUBS/bin/_typescript/lib/sources.sh" "src/a/b.ts tests/a/b.test.ts" "src/c.tsx tests/c.test.tsx" \
+    "src/d.js tests/d.test.js" "src/e.mjs tests/e.test.ts" "lib/f.cjs tests/lib/f.test.cjs" "src/g.jsx tests/g.test.tsx" \
+    "server.js tests/server.test.ts"
 }
 
 test_sources_svelte() {

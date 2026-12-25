@@ -72,7 +72,9 @@ deleted_twin_findings() {
   while IFS= read -r path; do
     if is_test "$path"; then
       src="$(source_for_test "$path")"
-      [ -n "$src" ] && [ -f "$src" ] || continue
+      if [ ! -f "$src" ] || ! is_source "$src"; then
+        continue
+      fi
       ! declare -F needs_twin >/dev/null || needs_twin "$src" || continue
       twin="$(test_for_source "$src")"
       [ -f "$twin" ] || printf 'bin/ci: no mirrored test for %s → %s\n' "$src" "$twin"

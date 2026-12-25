@@ -237,7 +237,7 @@ test_dispatch_path_args() {
   local repo app sum form want args step
   repo="$(new_repo)"
   keep "$repo"
-  copy_bin "$repo"
+  copy_bin "$repo" shell
   stub_suite "$repo"
   for app in a b; do
     mkdir -p "$repo/$app/test"

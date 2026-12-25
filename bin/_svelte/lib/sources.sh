@@ -36,10 +36,8 @@ is_stray_test() {
 }
 
 is_source() {
-  case "$1" in
-    */*) ;;
-    *) return 1 ;;
-  esac
+  ! is_node_setting "$1" || return 1
+  ! linked_source "$1" || return 1
   case "$1" in
     tests/* | e2e/* | node_modules/* | dist/* | public/* | coverage/* | */node_modules/*) return 1 ;;
     *.d.ts | *.d.mts | *.d.cts) return 1 ;;
@@ -52,16 +50,16 @@ is_source() {
 }
 
 twin_names() {
-  local dir="${1%/*}" stem="${1##*/}" own="${1##*.}" strip ext name names
+  local dir="" stem="${1##*/}" own="${1##*.}" strip ext name names
+  [ "$stem" = "$1" ] || dir="${1%/*}/"
   names=("${stem%.*}")
   [ "$own" != svelte ] || names=("$stem" "${stem%.*}")
-  strip="$dir/"
-  strip="${strip#src/}"
+  strip="${dir#src/}"
   for name in "${names[@]}"; do
     for ext in "$own" "${SCRIPT_EXTS[@]}"; do
       [ "$ext" != svelte ] || continue
       printf '%s\n' "tests/$strip$name.test.$ext" "tests/$strip$name.spec.$ext" \
-        "$dir/$name.test.$ext" "$dir/$name.spec.$ext"
+        "$dir$name.test.$ext" "$dir$name.spec.$ext"
     done
   done
 }

@@ -112,14 +112,28 @@ tool_inputs() {
   done <<<"$listing"
 }
 
+other_checkouts() {
+  local top path dir
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || return 0
+  while IFS= read -r path; do
+    path="$(cd "$path" 2>/dev/null && pwd -P)" || continue
+    [ "$path" = "$top" ] || printf '%s\n' "$path"
+  done < <(git worktree list --porcelain 2>/dev/null |
+    awk '/^worktree /{ path = substr($0, 10) } /^bare$/{ path = "" } /^$/{ if (path != "") print path; path = "" }')
+  dir="${top%/*}"
+  while [ -n "$dir" ] && [ "$dir" != "${HOME:-}" ]; do
+    [ ! -e "$dir/.git" ] || printf '%s\n' "$dir"
+    dir="${dir%/*}"
+  done
+}
+
 nested_configs() {
   local top="$1" main="$2" dir="${1%/*}" name sum
   while :; do
     for name in "${ANCESTOR_NAMES[@]}"; do
       [ -f "$dir/$name" ] || continue
+      [ ! -f "$top/$name" ] || continue
       sum="$(git hash-object --no-filters -- "$dir/$name")" || return 1
-      [ "$dir" != "$main" ] || [ ! -f "$top/$name" ] ||
-        [ "$sum" != "$(git hash-object --no-filters -- "$top/$name")" ] || continue
       printf '@%s/%s %s\n' "${dir#"$main"}" "$name" "$sum"
     done
     [ "$dir" != "$main" ] || return 0
@@ -232,7 +246,7 @@ extends_chain() {
       }
       for my $try (@tries) {
         for my $file ($try, "$try.json", "$try/tsconfig.json") {
-          return $file if -f $file;
+          return $file if -f $file && !foreign($file, $top);
         }
       }
       return;
@@ -495,13 +509,13 @@ outside_list() {
         close $git or @files = ();
       }
       open STDERR, ">&", $saved or die "stderr: $!\n";
-      return map { -e "$_/.git" ? git_files(s{/\z}{}r) : $_ } @files;
+      return map { !-e "$_/.git" ? $_ : foreign($_, $top) ? () : git_files(s{/\z}{}r) } @files;
     }
     sub note {
       my ($path) = @_;
       my $real = abs_path($path);
       return unless defined $real && -e $real;
-      return if hashed_already($real) || $seen{$real}++;
+      return if hashed_already($real) || foreign($real, $top) || $seen{$real}++;
       if (-d $real) {
         my @files = git_files($real);
         unless (@files) {
@@ -544,7 +558,7 @@ outside_list() {
     sub named {
       my ($path) = @_;
       my $real = abs_path($path);
-      if (!defined $real || !-f $real) {
+      if (!defined $real || !-f $real || foreign($real, $top)) {
         $missing{path_label($path, $app, $top)} = $path;
       } elsif (!$own{$real} && !$seen{$real}++) {
         push @found, $real;
@@ -562,7 +576,7 @@ outside_list() {
       } elsif ($kind eq "missing") {
         $missing{path_label($path, $app, $top)} = $path;
       } elsif ($kind eq "input") {
-        named($path);
+        named($path) unless foreign($path, $top);
       } else {
         note($path);
       }
@@ -606,7 +620,7 @@ outside_list() {
           $path =~ s/\$(?:\{(\w+)\}|(\w+))/$ENV{$1 \/\/ $2} \/\/ ""/ge;
           my $parent = resolve(dirname($real), $path);
           named($parent);
-          push @queue, $parent if -f $parent;
+          push @queue, $parent if -f $parent && !foreign($parent, $top);
         }
       }
     }
@@ -650,14 +664,14 @@ outside_list() {
         note("$workspace/$_") for qw(Cargo.toml Cargo.lock);
         for my $target (@{ $package->{targets} }) {
           my $source = abs_path($target->{src_path}) // next;
-          next if hashed_already($source);
+          next if hashed_already($source) || foreign($source, $top);
           note(dirname($source));
           push @roots, $source;
         }
         for my $dependency (@{ $package->{dependencies} }) {
           next unless defined $dependency->{path};
           note($dependency->{path});
-          push @queue, abs_path("$dependency->{path}/Cargo.toml") // next;
+          push @queue, abs_path("$dependency->{path}/Cargo.toml") // next unless foreign($dependency->{path}, $top);
         }
       }
       my @sources = (grep({ /\.rs\z/ } @own, @found), @roots);
@@ -669,13 +683,13 @@ outside_list() {
         my $text = slurp($real);
         next unless $text =~ /\binclude|\bpath\b/;
         my $home = $dir;
-        $home = dirname($home) until -f "$home/Cargo.toml" || $home eq "/";
+        $home = dirname($home) until -f "$home/Cargo.toml" && !foreign($home, $top) || $home eq "/";
         my ($unknown, $partial, @paths) = rust_reads($text, $home);
         $unresolved = $real if $unknown;
         $templates{$_} = 1 for @$partial;
         for my $path (@paths) {
           my $file = resolve($dir, $path);
-          next unless -f $file;
+          next unless -f $file && !foreign($file, $top);
           my $before = @found;
           note($file);
           if ($file =~ /\.rs\z/) {
@@ -698,7 +712,7 @@ outside_list() {
         my $text = slurp($space);
         while ($text =~ /\blocation\s*=\s*"(?:group|container|absolute):([^"]+)"/g) {
           my $ref = resolve($base, $1);
-          next unless -e $ref;
+          next unless -e $ref && !foreign($ref, $top);
           note($ref);
           push @queue, "$ref/Package.swift" if -f "$ref/Package.swift";
           push @projects, "$ref/project.pbxproj" if -f "$ref/project.pbxproj";
@@ -736,8 +750,9 @@ outside_list() {
             : ($object->{isa} // "") =~ /\APBXFile/ && length($object->{path} // "") ? $place->($id, 0) : undef;
           next unless defined $dep;
           1 while $dep =~ s{/(?!\.\.?/)[^/]+/\.\.(?=/|\z)}{};
-          $missing{path_label($dep, $app, $top)} = $dep unless -e $dep || inside($dep);
-          next unless -e $dep;
+          my $held = -e $dep && !foreign($dep, $top);
+          $missing{path_label($dep, $app, $top)} = $dep unless $held || inside($dep);
+          next unless $held;
           note($dep);
           push @queue, "$dep/Package.swift" if -f "$dep/Package.swift";
         }
@@ -750,7 +765,7 @@ outside_list() {
         while ($text =~ /^[ \t]*#include\??[ \t]*"([^"<]+)"/mg) {
           my $path = resolve(dirname($real), $1);
           named($path);
-          push @settings, $path if -f $path;
+          push @settings, $path if -f $path && !foreign($path, $top);
         }
       }
       while (defined(my $manifest = shift @queue)) {
@@ -760,7 +775,7 @@ outside_list() {
         my $text = slurp($real);
         while ($text =~ /\.package\s*\(\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?path\s*:\s*"([^"]+)"/g) {
           my $dep = resolve($dir, $1);
-          next unless -d $dep;
+          next unless -d $dep && !foreign($dep, $top);
           note($dep);
           push @queue, "$dep/Package.swift" if -f "$dep/Package.swift";
         }
@@ -799,7 +814,8 @@ outside_list() {
           }
           next if $start ne dirname($file) && !shell_names($tree, "0") && hashed_already($file);
           $texts{$file} //= slurp($file);
-          my ($sourced, $named, $given) = shell_reads($tree, $texts{$file}, $file, $start, $app, $top);
+          my ($sourced, $named, $given) = map { [grep { !foreign($_, $top) } @$_] }
+            shell_reads($tree, $texts{$file}, $file, $start, $app, $top);
           named($_) for grep { m{/\.env(?:\.[^/]*)?\z} } @$sourced, @$named;
           for my $path (map { abs_path($_) // () } @$sourced) {
             next if hashed_already($path);
@@ -893,6 +909,8 @@ tree_fingerprint() {
   ancestor_configs || return
   home_configs || return
   tool_inputs || return
+  local -x OTHER_CHECKOUTS
+  OTHER_CHECKOUTS="$(other_checkouts)" || return
   config_chains || return
   outside_inputs "${1:-}"
 }

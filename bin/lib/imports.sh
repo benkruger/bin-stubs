@@ -2,7 +2,7 @@
 
 imported_files() {
   node --expose-internals - "$@" <<'JS'
-const { execFileSync, spawnSync } =require("node:child_process");
+const { spawnSync } =require("node:child_process");
 const fs = require("node:fs");
 const { createRequire } = require("node:module");
 const path = require("node:path");
@@ -26,9 +26,16 @@ const outside = (file) => !within(file, app) || leftOut.some((left) => within(fi
 const isFile = (file) => stat(file)?.isFile() ?? false;
 const isFolder = (file) => stat(file)?.isDirectory() ?? false;
 
+const top = fs.realpathSync(spawnSync("git", ["rev-parse", "--show-toplevel"]).stdout?.toString().trim() || app);
+const others = (process.env.OTHER_CHECKOUTS ?? "").split("\n").filter(Boolean);
+const foreign = (file) => {
+  const [owner] = [top, ...others].filter((checkout) => within(file, checkout)).sort((a, b) => b.length - a.length);
+  return owner !== undefined && owner !== top;
+};
+
 function stat(file) {
   try {
-    return fs.statSync(file, { throwIfNoEntry: false });
+    return foreign(path.resolve(file)) ? undefined : fs.statSync(file, { throwIfNoEntry: false });
   } catch {
     return undefined;
   }
@@ -51,10 +58,7 @@ function listed(folder) {
 
 let tracked;
 function isTracked(file) {
-  if (!tracked) {
-    const top = execFileSync("git", ["rev-parse", "--show-toplevel"]).toString().trim();
-    tracked = new Set(listed(fs.realpathSync(top)));
-  }
+  tracked ??= new Set(listed(top));
   return tracked.has(fs.realpathSync(file));
 }
 
@@ -350,7 +354,7 @@ async function main() {
       for (const one of await specifiers(real, text)) {
         const { files = [], missing } = reached(real, one);
         if (missing && outside(missing)) say("missing", missing);
-        for (const hit of files.filter(outside)) {
+        for (const hit of files.filter((file) => outside(file) && !foreign(file))) {
           say("path", hit);
           if (!one.scanned) queue.push(hit);
         }

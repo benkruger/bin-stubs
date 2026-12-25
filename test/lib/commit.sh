@@ -81,7 +81,7 @@ real_ci() { cp "$HERE/../bin/ci" "$repo/bin/ci"; }
 commit_base() {
   local base="$WORK/commit-base" repo
   repo="$(new_repo)"
-  prime_repo "$repo"
+  prime_repo "$repo" shell
   stand_in_ci "$repo"
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A

@@ -21,22 +21,21 @@ in_nested_app() {
 }
 
 is_test() {
+  ! is_setup_file "$1" || return 1
   case "$1" in
     e2e/*) return 1 ;;
     *.test.js | *.test.mjs | *.test.cjs | *.test.jsx) return 0 ;;
     *.spec.js | *.spec.mjs | *.spec.cjs | *.spec.jsx) return 0 ;;
     test-*.js | test-*.mjs | test-*.cjs | test-*.jsx) return 0 ;;
     */test-*.js | */test-*.mjs | */test-*.cjs | */test-*.jsx) return 0 ;;
-    *_test.js | *_test.mjs | *_test.cjs | *_test.jsx | *-test.js | *-test.mjs | *-test.cjs | *-test.jsx) return 0 ;;
+    tests/*[_-]test.js | tests/*[_-]test.mjs | tests/*[_-]test.cjs | tests/*[_-]test.jsx) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 is_source() {
-  case "$1" in
-    */*) ;;
-    *) return 1 ;;
-  esac
+  ! is_node_setting "$1" || return 1
+  ! linked_source "$1" || return 1
   case "$1" in
     tests/* | e2e/* | node_modules/* | dist/* | public/* | coverage/* | */node_modules/*) return 1 ;;
   esac
@@ -48,15 +47,15 @@ is_source() {
 }
 
 twin_names() {
-  local rel="$1" dir stem strip ext
-  dir="${rel%/*}"
+  local rel="$1" dir="" stem strip ext
+  [ "${rel##*/}" = "$rel" ] || dir="${rel%/*}/"
   stem="${rel##*/}"
   stem="${stem%.*}"
   strip="${rel#src/}"
   strip="${strip%.*}"
   for ext in "${rel##*.}" js mjs cjs jsx; do
     printf '%s\n' "tests/$strip.test.$ext" "tests/$strip.spec.$ext" \
-      "$dir/$stem.test.$ext" "$dir/$stem.spec.$ext" "$dir/test-$stem.$ext"
+      "$dir$stem.test.$ext" "$dir$stem.spec.$ext" "${dir}test-$stem.$ext"
   done
 }
 
@@ -74,7 +73,7 @@ test_for_source() {
 
 source_candidates() {
   local t="$1" dir base stem rel ext
-  dir="."
+  dir=""
   [ "${t%/*}" = "$t" ] || dir="${t%/*}"
   base="${t##*/}"
   case "$base" in
@@ -91,7 +90,7 @@ source_candidates() {
   rel="${dir#tests}"
   rel="${rel#/}"
   for ext in js mjs cjs jsx; do
-    printf '%s\n' "$dir/$stem.$ext"
+    printf '%s\n' "${dir:+$dir/}$stem.$ext"
     if [ "$dir" = tests ] || [ "${dir#tests/}" != "$dir" ]; then
       printf '%s\n' "src/${rel:+$rel/}$stem.$ext" "${rel:+$rel/}$stem.$ext"
     fi

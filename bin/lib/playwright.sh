@@ -36,6 +36,41 @@ playwright_home() {
   [ -z "$wanted" ] || printf 'missing %s\n' "$wanted"
 }
 
+playwright_setup_files() {
+  local path home out top
+  top="$(git rev-parse --show-toplevel)"
+  while IFS= read -r path; do
+    if ! is_playwright_config "$path" || [ ! -f "$path" ] || in_sibling_app "$path"; then
+      continue
+    fi
+    path="$(pwd -P)/$path"
+    home="$(playwright_home "${path%/*}" "$top")"
+    [ -x "$home/node_modules/.bin/playwright" ] || continue
+    out="$(tmp_dir bin-lib-playwright-setup)"
+    node -e '
+      const [path, named, own] = process.argv.slice(1);
+      console.log([
+        "import * as loaded from " + JSON.stringify(require("node:url").pathToFileURL(path).href) + ";",
+        "import { existsSync, realpathSync, writeFileSync } from \"node:fs\";",
+        "import { createRequire } from \"node:module\";",
+        "import { dirname, relative, resolve } from \"node:path\";",
+        "const [path, named, own] = " + JSON.stringify([path, named, own]) + ";",
+        "let config = loaded;",
+        "while (config.default) config = config.default;",
+        "const files = [config.globalSetup, config.globalTeardown].flat().filter(Boolean).map((name) => {",
+        "  const file = resolve(dirname(path), name);",
+        "  return relative(own, realpathSync(existsSync(file) ? file : createRequire(path).resolve(name)));",
+        "});",
+        "writeFileSync(named, files.map((file) => file + \"\\n\").join(\"\"));",
+        "process.exit();",
+      ].join("\n"));
+    ' "$path" "$out/named" "$(pwd -P)" >"$out/playwright.config.mjs"
+    (cd "$home" && PWTEST_CACHE_DIR="$out/cache" PLAYWRIGHT_TRANSFORM_CACHE_DIR="$out/cache" \
+      node_modules/.bin/playwright test --list --config "$out/playwright.config.mjs" >/dev/null 2>&1) || true
+    [ ! -f "$out/named" ] || cat "$out/named"
+  done < <(git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')
+}
+
 playwright_findings() {
   local unit_tests="$1" path root top home out dir seen=""
   local configs=() specs=() homes=() own=()

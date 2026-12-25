@@ -353,7 +353,7 @@ test_complete() {
   repo="$(new_repo)"
   keep "$repo"
   origin="$WORK/complete-origin.git"
-  prime_repo "$repo"
+  prime_repo "$repo" shell
   printf '# Notes\n' >"$repo/notes.md"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m primed

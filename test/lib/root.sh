@@ -142,6 +142,7 @@ root_types() {
   expect_fail leaf "$app" typescript build --all
   grep -q "src/uses.ts.*missingGlobal" "${LAST_LOG}" || die "a root typescript app's build passed a name no type package declares"
   rm "$app/src/uses.ts"
+  incremental_configs "$app" typescript
   (cd "$app" && npm pkg set "scripts.build=find node_modules -maxdepth 2 -name 'bin-typescript-build.*'")
   expect_ok leaf "$app" typescript build --all
   grep -q "^node_modules/" "${LAST_LOG}" && die "a root typescript app's build made its scratch folder inside the app"
@@ -205,7 +206,7 @@ test_root_shell() {
   local repo
   repo="$(new_repo)"
   keep "$repo"
-  copy_bin "$repo"
+  copy_bin "$repo" shell javascript
   mkdir -p "$repo/test" "$repo/web"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo ok' >"$repo/test/run"
   chmod +x "$repo/test/run"

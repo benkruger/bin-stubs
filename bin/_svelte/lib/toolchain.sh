@@ -57,11 +57,15 @@ toolchain_check() {
     return 1
   fi
   pinned="$(tr -d '[:space:]' <"$pin")"
+  if ! [[ "$pinned" =~ ^v?[0-9]+(\.[0-9]+){0,2}$ ]]; then
+    echo "toolchain: .nvmrc holds \"$pinned\", not a version; pin Node with: node --version | sed 's/^v//' > .nvmrc" >&2
+    return 1
+  fi
   pinned="${pinned#v}"
 
   active="$(node --version 2>/dev/null || true)"
   nvm_script="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
-  if [ "${active#v}" != "$pinned" ] && [ -s "$nvm_script" ]; then
+  if [[ "${active#v}." != "$pinned".* ]] && [ -s "$nvm_script" ]; then
     options="$-"
     set +eu
     # shellcheck source=/dev/null
@@ -77,10 +81,11 @@ toolchain_check() {
     return 1
   fi
   active="${active#v}"
-  if [ "$active" != "$pinned" ]; then
+  if [[ "$active." != "$pinned".* ]]; then
     echo "toolchain: node $active is active but .nvmrc pins $pinned; install it with: nvm install $pinned" >&2
     return 1
   fi
+  export TOOLCHAIN_VERSION="$active"
 
   manager="$(jq -r '.packageManager // ""' "$root/package.json" 2>/dev/null || true)"
   [ -n "$manager" ] || manager="$(jq -r '.packageManager // ""' "$home/package.json" 2>/dev/null || true)"
