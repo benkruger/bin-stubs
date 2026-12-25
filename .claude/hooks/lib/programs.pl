@@ -12,7 +12,7 @@ our (%TOOLS, %RUNNERS, %RUNNER_DENY, %RUNNER_ALLOW);
   npm => { map { $_ => 1 } qw(access adduser add-user audit bugs issues cache completion config c deprecate diff
     dist-tag dist-tags docs home doctor exec x explain why find-dupes fund get help hlep help-search init create innit
     ll la login logout ls list org ogr outdated owner author pack ping pkg prefix profile query repo root sbom search
-    find s se set star stars team token undeprecate unstar version verison view info show v whoami) },
+    find s se set star stars team token undeprecate unstar version verison view info show v whoami trust hook) },
   pnpm => { map { $_ => 1 } qw(ls list ll la outdated why view info audit config exec dlx root bin help licenses) },
   yarn => { map { $_ => 1 } qw(why info list outdated config exec dlx bin help node licenses audit) },
 );
@@ -214,11 +214,17 @@ sub in_place {
   return 0;
 }
 
+sub found_path {
+  my ($w) = @_;
+  return { %{ unknown($w) }, found => index($w->{t}, "{}") == 0 };
+}
+
 sub check_python {
   my ($args, $i, $xargs) = @_;
   $i++;
   while ($i < @$args) {
     my $w = $args->[$i];
+    return if $w->{found};
     block("expansion") unless defined $w->{name};
     my $t = $w->{t};
     return if $t !~ /\A-/ || $t eq "--" || $t eq "-";
@@ -236,7 +242,7 @@ sub check_python {
         return unless $module;
         block("expansion") unless $module->{lit};
         my @rest = @$args[($cluster ne "" ? $i + 1 : $i + 2) .. $#$args];
-        block($module->{t}) if $TOOLS{ $module->{t} } && ($xargs || !asks_version($module->{t}, @rest));
+        block($module->{t}) if $TOOLS{ $module->{t} } && ($xargs || !only_tells($module->{t}, @rest));
         check_argv([{ %$module, name => $module->{t} }, @rest], undef) if $module->{t} =~ /\A(?:pip[0-9.]*|uv)\z/;
         return;
       }
@@ -330,7 +336,7 @@ sub check_fd {
   my @run;
   for my $w (@$args[$at + 1 .. $#$args]) {
     last if $w->{t} eq ";";
-    push @run, $w->{t} =~ m{\{(?:|/|//|\.|/\.)\}} ? unknown($w) : $w;
+    push @run, $w->{t} =~ m{\{(?:|/|//|\.|/\.)\}} ? found_path($w) : $w;
   }
   check_argv(\@run, undef) if @run;
 }
@@ -376,15 +382,17 @@ my %INSTALLER_VALUE = (
   pip => "--python --log --keyring-provider --proxy --retries --timeout --exists-action --trusted-host --cert
     --client-cert --cache-dir --use-feature --use-deprecated --resume-retries",
   gem => "-C --config-file",
+  pipx => "",
 );
 
 sub check_installer {
   my ($args, $i, $word) = @_;
-  my ($tool) = $word =~ /\A(pip|gem)[0-9.]*\z/ or return;
+  my ($tool) = $word =~ /\A(pipx?|gem)[0-9.]*\z/ or return;
   my $k = past_options($args, $i + 1, { named($INSTALLER_VALUE{$tool}) });
   return if $k >= @$args;
   my $verb = $args->[$k]{t};
   block("package-manager") if $verb =~ /\A(?:install|uninstall|update)\z/;
+  block("package-manager") if $tool eq "pipx" && $verb =~ /\A(?:(?:un)?in(?:stall|ject)|upgrade|reinstall)/;
   block("package-manager") if $tool eq "gem" && ($verb eq "i" || $verb =~ /\A(?:ins|uni|upd)/);
 }
 

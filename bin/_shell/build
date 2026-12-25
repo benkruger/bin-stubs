@@ -35,14 +35,15 @@ parse_every() {
     fi
     bash ${opts[@]+"${opts[@]}"} -n "${scripts[$i]}" 2>"$parsed/$i.err" || : >"$parsed/$i.fail"
   done
+  echo 0 >"$parsed/job.$1"
 }
 pids=()
 for ((j = 0; j < jobs && j < ${#scripts[@]}; j++)); do
   parse_every "$j" &
   pids+=("$!")
 done
-for pid in "${pids[@]}"; do
-  wait "$pid"
+for j in "${!pids[@]}"; do
+  job_passed "$parsed/job.$j" "${pids[$j]}"
 done
 for i in "${!scripts[@]}"; do
   path="${scripts[$i]}"

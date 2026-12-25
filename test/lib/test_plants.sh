@@ -18,7 +18,21 @@ section_test_plants() {
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
         die "$lang passed a run that left a test file out"
-      rm "$app/vitest.config.ts"
+      printf 'export default { test: { projects: ["./vitest.unit.config.ts", { test: { name: "later", include: ["tests/later.test.ts"] } }] } };\n' \
+        >"$app/vitest.config.ts"
+      printf 'export default { test: { name: "unit", include: ["tests/**"], exclude: ["tests/later.test.ts"], testNamePattern: /one/ } };\n' \
+        >"$app/vitest.unit.config.ts"
+      printf 'import { expect, test } from "vitest";\n\ntest("one", () => {\n  expect(1).toBe(1);\n});\ntest("two", () => {\n  expect(1).toBe(1);\n});\n' \
+        >"$app/tests/pair.test.ts"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qE "^bin/test: [0-9]+ test\(s\) skipped; make them run or delete them$" "${LAST_LOG}" ||
+        die "$lang passed a Vitest project that picks tests by name"
+      ! grep -q "Vitest never ran" "${LAST_LOG}" || die "$lang missed a test file only a second Vitest project runs"
+      printf 'export default { test: { projects: ["./vitest.unit.config.ts"] } };\n' >"$app/vitest.config.ts"
+      expect_fail leaf "$app" "$lang" test --all
+      grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
+        die "$lang passed a Vitest project that leaves a test file out"
+      rm "$app/vitest.config.ts" "$app/vitest.unit.config.ts" "$app/tests/pair.test.ts"
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: 1 test(s) marked todo or given no body; write or delete them" "${LAST_LOG}" ||
         die "$lang passed a test with no body"

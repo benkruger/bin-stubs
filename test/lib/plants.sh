@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 
 kit_plants() {
-  mkdir -p "$1/tests/lib"
+  local dir
   printf 'root = true\n' >"$1/.editorconfig"
   printf 'elsewhere files=2\n' >"$1/.ci-knobs"
-  printf 'use strict;\n' >"$1/tests/lib/check.pl"
+  for dir in tests/lib bin/lib .claude/hooks/lib; do
+    mkdir -p "$1/$dir"
+    printf 'use strict;\n' >"$1/$dir/check.pl"
+  done
   [ "$2" != javascript ] || printf '{}\n' | tee "$1/.c8rc" >"$1/.nycrc"
 }
 
@@ -18,12 +21,12 @@ green_tally() {
 
 kit_checked() {
   ! grep -qE "\.editorconfig|\.ci-knobs|check\.pl|\.c8rc|\.nycrc" "${LAST_LOG}" || die "$2 failed a kit file or tool config"
-  rm -rf "$1/.editorconfig" "$1/.ci-knobs" "$1/tests/lib" "$1/.c8rc" "$1/.nycrc"
+  rm -rf "$1/.editorconfig" "$1/.ci-knobs" "$1/tests/lib" "$1/bin/lib" "$1/.claude/hooks/lib" "$1/.c8rc" "$1/.nycrc"
 }
 
 lint_leaves_no_cache() {
   local app="$1" lang="$2"
-  in_run "$WORK/lint-tmp" run_log env -u NODE_COMPILE_CACHE APP_DIR="$app" \
+  in_run "$WORK/lint-tmp" run_log forgetting env -u NODE_COMPILE_CACHE APP_DIR="$app" \
     "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/lint" --all
   assert_rc 0 "$lang lint on a clean app"
   [ -z "$(left_in "$WORK/lint-tmp")" ] || die "$lang lint left temp files, a compile cache among them: $(left_in "$WORK/lint-tmp")"

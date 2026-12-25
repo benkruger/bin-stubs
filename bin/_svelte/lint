@@ -79,7 +79,7 @@ fi
 gated=()
 for path in "${files[@]}"; do
   case "$path" in
-    *.md | tests/lib/*.pl) continue ;;
+    *.md | tests/lib/*.pl | bin/lib/*.pl | .claude/hooks/lib/*.pl) continue ;;
   esac
   if [ -L "$path" ] || is_ungated "$path" || is_bash_script "$path" || is_data "$path"; then
     continue

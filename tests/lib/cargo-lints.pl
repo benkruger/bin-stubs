@@ -1,7 +1,7 @@
 use strict;
 use warnings;
 use FindBin;
-require "$FindBin::Bin/toml.pl";
+require "$FindBin::Bin/../../bin/lib/toml.pl";
 
 my ($levels, $file) = @ARGV;
 my @entries = eval { toml_file($file) };

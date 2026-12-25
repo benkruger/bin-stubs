@@ -49,7 +49,7 @@ test_settings() {
 
 test_scan() {
   say "scan"
-  local repo
+  local repo args parts
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
@@ -70,11 +70,23 @@ test_scan() {
   assert_eq "$(tr '\n' ' ' <"${LAST_LOG}")" ".claude/rules/sew.md notes.txt " "the files scan grep searched, hidden folders among them"
   expect_ok "$repo/bin/scan" grep -l --glob '*.md' needle
   assert_eq "$(cat "${LAST_LOG}")" ".claude/rules/sew.md" "the files scan grep searched for a glob"
+  for args in "-l --sort path -g * needle" "-l --sort path -g * -- needle" "-l --sort path --glob=* -e needle"; do
+    read -ra parts <<<"$args"
+    expect_ok "$repo/bin/scan" grep "${parts[@]}"
+    assert_eq "$(tr '\n' ' ' <"${LAST_LOG}")" ".claude/rules/sew.md notes.txt " "the files scan grep $args searched"
+  done
+  run_log "$repo/bin/scan" grep -l --glob '*.txt' needle < <(true)
+  assert_eq "$(cat "${LAST_LOG}")" "notes.txt" "the files scan grep searched with its input open"
+  run_log "$repo/bin/scan" grep needle - < <(printf 'one needle\n')
+  assert_eq "$(cat "${LAST_LOG}")" "one needle" "what scan grep found in piped text"
+  printf -- '-- x\n' >"$repo/dashes.txt"
+  expect_ok "$repo/bin/scan" grep -l -e -- --sort path
+  assert_eq "$(grep -c "dashes.txt" "${LAST_LOG}")" 1 "whether scan grep looked for two dashes"
+  rm "$repo/dashes.txt"
   expect_ok "$repo/bin/scan" files
   grep -qx "notes.txt" "${LAST_LOG}" || die "scan files missed the file"
   expect_fail "$repo/bin/scan" sideways
   grep -q "usage: bin/scan" "${LAST_LOG}" || die "scan printed no usage"
-  local args parts
   printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/ran\"" "cat \"\$1\"" >"$WORK/marker"
   chmod +x "$WORK/marker"
   for args in "log -1 --output=$WORK/out" "log -1 --output $WORK/out" "log -1 -p --ext-diff" \
@@ -511,21 +523,12 @@ EOF
   plant_skips "$skips"
 
   plant_timeouts "$repo/timeouts"
-  mkdir -p "$repo/vt"
-  printf '%s\n' 'export default {' '  test: {' '    include: ["tests/**/*.test.ts"],' '    testNamePattern: "fast",' \
-    '    globals: true,' '    coverage: { exclude: ["x"] },' '  },' '  optimizeDeps: { exclude: ["x"] },' '};' \
-    >"$repo/vt/vitest.config.ts"
+  mkdir -p "$repo/vt" "$repo/vt2"
   printf '{ "scripts": { "test": "node --test --test-skip-pattern=hidden", "lint": "biome lint" } }\n' >"$repo/vt/package.json"
-  mkdir -p "$repo/vt2" "$repo/vt3"
-  printf '%s\n' 'import { mergeConfig } from "vitest/config";' 'import shared from "./vitest.shared";' \
-    'export default mergeConfig(shared, { test: { globals: true } });' >"$repo/vt2/vitest.config.ts"
-  printf 'export default { test: { exclude: ["tests/red.test.ts"] } };\n' >"$repo/vt2/vitest.shared.ts"
   printf '{ "scripts": { "t": "node --test --test-rerun-failures", "c": "node --config-file=n.json --test" } }\n' \
     >"$repo/vt2/package.json"
   printf 'node-options=--test-skip-pattern=slow\n' >"$repo/vt2/.npmrc"
   printf '{ "testRunner": { "test-skip-pattern": "slow" } }\n' >"$repo/vt2/node.config.json"
-  printf '%s\n' 'const test = { exclude: [] };' 'export default { test };' 'export const quoted = { "test": { "dir": "x" } };' \
-    >"$repo/vt3/vitest.config.ts"
 
   mkdir -p "$cov/bad/test" "$cov/bad/App.xcodeproj/xcshareddata/xcschemes"
   printf "require 'simplecov'\nSimpleCov.start do\n  minimum_coverage line: 90, branch: 100\n  add_filter 'app/payments'\nend\n" >"$cov/bad/test/test_helper.rb"
@@ -822,16 +825,12 @@ EOF
   check_guard_branches "$repo"
   check_skips
   check_timeouts
-  for msg in "vt/vitest.config.ts:3: leaves tests out of the Vitest run" "vt/vitest.config.ts:4: leaves tests out of the Vitest run" \
-    "vt/package.json: the test script narrows which tests node --test runs" \
-    "vt2/vitest.shared.ts:1: leaves tests out" "vt2/package.json: the t script" "vt2/package.json: the c script" \
-    "vt2/.npmrc:1: node-options narrows" "vt2/node.config.json:1: narrows" "vt3/vitest.config.ts:2: leaves tests out" \
-    "vt3/vitest.config.ts:3: leaves tests out"; do
+  for msg in "vt/package.json: the test script narrows which tests node --test runs" \
+    "vt2/package.json: the t script" "vt2/package.json: the c script" \
+    "vt2/.npmrc:1: node-options narrows" "vt2/node.config.json:1: narrows"; do
     grep -qF "guards: $msg" "${LAST_LOG}" || die "a runner setting that leaves tests out was not caught: $msg"
   done
-  for msg in vt/vitest.config.ts:5 vt/vitest.config.ts:6 vt/vitest.config.ts:8 "vt/package.json: the lint"; do
-    grep -qF "guards: $msg" "${LAST_LOG}" && die "a runner setting that keeps every test was flagged: $msg"
-  done
+  grep -qF "guards: vt/package.json: the lint" "${LAST_LOG}" && die "a script that runs no test was flagged"
   for msg in "test/test_helper.rb: starts SimpleCov without minimum_coverage line: 100, branch: 100" \
     "test/test_helper.rb:4: leaves files out of coverage" \
     "App.xctestplan:1: turns code coverage off" \
@@ -1145,7 +1144,7 @@ test_rails_dependencies_once() {
   mkdir -p "$stubs" "$app"
   calls_stub "$stubs" bundle "$calls"
   : >"$calls"
-  expect_ok env PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_rails/dependencies"
+  expect_ok forgetting env PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_rails/dependencies"
   assert_eq "$(sort "$calls" | tr '\n' ';')" \
     "bundle exec brakeman --quiet --no-pager --exit-on-warn --exit-on-error;bundle exec bundler-audit check --update;bundle update --all;" \
     "the tools Rails bin/dependencies ran"

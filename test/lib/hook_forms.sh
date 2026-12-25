@@ -66,6 +66,8 @@ test_hook_subscripts() {
   hook_blocks "an array subscript holding" "set -- 'a[\$(cargo test)]'; echo \$((\$1))" \
     "read -r y <<<'a[\$(cargo test)]'; echo \$((y))" "f() { echo \$((\$1)); }; f 'a[\$(cargo test)]'" \
     "f 'a[\$(cargo test)]'; f() { echo \$((\$1)); }" "bash -c 'echo \$((\$1))' _ 'a[\$(cargo test)]'" \
+    "x=\$(echo 'a[\$(cargo test)]'); echo \$((x))" "x=\$(printf '%s' 'a[\$(cargo test)]'); echo \$((x))" \
+    "x='[\`a\`](b) a[\$(cargo test)]'; echo \$((x))" \
     "x='a[\$(cargo test)]'; echo \$((x))" "x='a[\$(cargo test)]'; [[ \$x -eq 1 ]]" "x='a[\$(cargo test)]'; echo \${!x}" \
     "declare -i y; x='a[\$(cargo test)]'; y=x" "x='a[\$(cargo test)]'; unset \"\$x\"" "test -v 'a[\$(id)]'" "[ -v 'a[\$(id)]' ]" \
     "unset 'a[\$(id)]'" "printf -v 'a[\$(id)]' x" "declare 'a[\$(id)]=1'" "read 'a[\$(id)]'" "wait -p 'a[\$(id)]'"
@@ -77,7 +79,10 @@ test_hook_subscripts() {
     "if grep -q '[\`]' f; then echo yes; fi" "sudo grep '[^\`]' f" "bin/commit --no-push x /tmp/m '[\`x\`]'" \
     "body='[\`x\`](y)'; [ -n \"\$body\" ]; gh pr comment 5 --body \"\$body\"" "body='[\`x\`]'; echo \"\${body:0:50}\"" \
     "export BODY='[\`x\`]'; [[ \$BODY == '[\`x\`]' ]]" "n=1; while ((n < 3)); do n=\$((n + 1)); done; grep '[\`]' f" \
-    "bash -c 'echo \"[\$(date)]\" >>log; n=\$((n + 1))'" "body='[\`x\`]'; wait \"\$pid\""
+    "bash -c 'echo \"[\$(date)]\" >>log; n=\$((n + 1))'" "body='[\`x\`]'; wait \"\$pid\"" \
+    "gh pr comment 1 --body \"\$(printf 'Done in [\`abc\`](u)\\n')\"; n=1; [[ \$n -gt 1 ]]" \
+    "body=\$(printf '%s' 'See [\`a\`](b)'); n=\$((n + 1))" \
+    "n=\$(grep -c 'a[\$(' f); echo \$((n + 1))" "n=\$(echo 'a[1]'); echo \$((n + 1))"
 }
 
 test_hook_find() {
@@ -101,15 +106,17 @@ test_hook_tools() {
   hook_blocks "call the bin/ script that wraps bundle-audit" "bundle-audit update"
   hook_blocks "call the bin/ script that wraps zeitwerk:check" "bin/rails zeitwerk:check" "bundle exec rails zeitwerk:check" \
     "rake zeitwerk:check" "bundle exec rake db:version zeitwerk:check"
-  hook_blocks "call the bin/ script that wraps rustfmt" "rustfmt src/main.rs"
+  hook_blocks "call the bin/ script that wraps rustfmt" "rustfmt src/main.rs" "rustfmt --check src/main.rs" "rustfmt --check --help"
   hook_blocks "call the bin/ script that wraps cargo-" "cargo-fmt" "cargo-clippy clippy" "cargo-llvm-cov llvm-cov"
-  hook_blocks "call the bin/ script that wraps node --test" "node --test" "node --test tests/add.test.js" "node --import tsx --test a.ts" \
+  hook_blocks "call the bin/ script that wraps node --test" "node --test" "node --test tests/add.test.js" "node --test-reporter spec --test" "node --test-name-pattern x --test""node --import tsx --test a.ts" \
     "npx node --test" "yarn node --test" "npx tsx --test src/a.test.ts" "pnpm exec tsx --tsconfig t.json --test a.ts" "tsx --test a.ts"
   hook_allows "npx tsx a.ts --test" "npx node a.js --test" "yarn node a.js" "npx tsx watch a.ts" "npx tsx \"\$f\""
-  hook_blocks "call the bin/ script that wraps coverage" "coverage run -m pytest" "python -m coverage run -m pytest"
+  hook_blocks "call the bin/ script that wraps coverage" "coverage run -m pytest" "python -m coverage run -m pytest" "coverage erase" \
+    "echo run | xargs coverage"
   hook_blocks "a command whose name or options" "npx playwright \$verb" "node_modules/.bin/playwright {test,a}"
   hook_allows "npx playwright show-report /tmp/x" "npx playwright show-trace t.zip" "npx playwright install chromium" \
-    "npx playwright --version" "bin/rails zeitwerk:other" "node app.js --test" "command -v rustfmt"
+    "coverage report" "coverage report -m --skip-covered" "uv run coverage report" "python -m coverage report" "rustfmt --help" \
+    "cargo --help" "npx eslint --help" "npx playwright --version""bin/rails zeitwerk:other" "node app.js --test" "command -v rustfmt"
 }
 
 test_hook_runners() {
@@ -161,6 +168,46 @@ test_hook_pull() {
     "git pull -Xrenormalize" "git pull -s recursive origin main" "git pull --all" "git pull --no-autostash" "git merge --no-autostash main"
 }
 
+test_hook_landing() {
+  say "require-bin refuses a pull or a fed merge that would land a branch on main"
+  local main branch
+  main="$(mktemp -d "$WORK/landing.XXXXXX")"
+  branch="$(mktemp -d "$WORK/landing.XXXXXX")"
+  git init -q -b main "$main"
+  git init -q -b work "$branch"
+  hook_blocks "git merge takes only main" "cd $main; git pull origin work" "cd $main && git pull --ff-only origin work" \
+    "git -C $main pull origin work" "cd $main; git pull origin main work" "cd $main; git switch main; git pull origin work" \
+    "cd $main; gh pr view 12; git pull origin work" "cd $main; git fetch; git pull origin work" "cd $main; ls | xargs git pull origin" "cd $main; cd .; git pull --depth 1 origin work" "cd $branch; git pull ./ x" \
+    "git pull . x" "git pull .// x" "cd $main; git switch -q main; git pull origin work" "cd $main; git switch --quiet main; git pull origin work" \
+    "cd $branch; git switch main; git pull origin work" "cd $main; git switch work; git switch main; git pull origin work" \
+    "git -C $main switch -q main; git -C $main pull origin work"
+  hook_allows "cd $main; git switch -q work; git pull origin work" "cd $main; git switch main; cd $branch; git pull origin work" \
+    "cd $branch; git -C $main switch main; git pull origin work" "cd $main; git switch -q main; git pull origin main" \
+    "cd $main; git switch -q --detach main; git pull origin work" "cd $main; git pull origin main" "cd $main; git pull" "cd $main; git pull --depth 1 -X ours origin main" \
+    "cd $main; git pull origin refs/heads/main" "cd $main; git pull origin main:refs/remotes/origin/main" "cd $branch; git pull origin work" \
+    "git -C $branch pull origin other" "cd $main; cd $branch; git pull origin work" "(cd $main; ls); cd $branch; git pull origin work" \
+    "cd $main; cd \"\$x\"; git pull origin work" "cd $main; git -C \"\$x\" pull origin work" "echo origin | xargs git pull" \
+    "cd $main; git switch work; git pull origin work" "cd $main && git switch -c work && git pull origin work" \
+    "cd $main; git switch -c work main; git pull origin work" "cd $main; git checkout -b work; git pull origin work" \
+    "cd $main; gh pr checkout 12; git pull origin work" "cd $main; gh -R a/b pr checkout 12; git pull origin work" \
+    "cd $main; (git switch work); git pull origin work" "cd $main; bash -c 'git switch work'; git pull origin work" \
+    "cd $main; b=main; git pull origin \$b" "cd $main; git pull origin \"\$b\""
+  hook_blocks "a command whose name or options" "ls | xargs git merge" "ls | xargs git merge main" "ls | xargs -I{} git merge {}"
+  hook_blocks "commit with bin/commit" "git push ./ x:main" "git fetch ./ x:main"
+  hook_allows "ls | xargs git add" "git fetch ../other x" "git branch -D x" "git rm -f x" "git apply -R x.patch"
+}
+
+test_hook_folder() {
+  say "require-bin reads a path from the folder the command has moved to"
+  hook_blocks "writing into .git/" "cd .git; echo x > config" "cd .git && cp /tmp/x config" "cd .git/hooks; cd ..; cp /tmp/x config" \
+    "cd .git; cp /tmp/config ." "cd \"\$ROOT/.git\"; echo x >config" "bash -c 'cd .git; echo x >config'" "pushd .git; rm hooks/pre-commit" \
+    "cd .git; echo x | tee hooks/pre-commit" "(cd .git; mv /tmp/x hooks/x)"
+  hook_allows "cd .git; ls" "cd .git; cat config 2>&1 2>/dev/null" "cd .git; ls >&2" "cd .git; cat config >/tmp/x" "(cd .git; ls); echo x > config" \
+    "cd .git/hooks; cd ../..; echo x > config" "cd .git; cd /tmp; echo x > config" "cd .git; cd -; echo x > config" \
+    "cd .git; cp config /tmp/x" "cd .git; rm index.lock" "cd .git; echo x >> info/exclude" "cd .github; echo x > config" \
+    "x=\"\$(cd .git; pwd)\"; echo x > config" "f() { cd .git; ls; }; echo x > config"
+}
+
 test_hook_node() {
   say "require-bin lets node evaluate code that holds a variable"
   hook_allows "node -e \"console.log('\$x')\"" "node -p \"process.env.\$name\"" "node -e \"\$(cat x.js)\"" \
@@ -200,7 +247,9 @@ test_hook_launchers() {
   hook_allows "gtimeout 60 bin/test a" "watch -n 5 git status" "watch ls \"\$dir\"" "watch 'ls | wc -l'" "rustup show" "rustup run nightly rustc -V" \
     "mise ls" "mise install" "mise exec node@20 -- node app.js" "rbenv versions" "poetry show" "pipx list" "pipx run cowsay hi" \
     "gawk '{ print }' f" "gsed -n 1p f" "ggrep x f" "gfind . -name x" "parallel gzip ::: *.log" "parallel -j4 grep x ::: a b" \
-    "fd -e rb -x ruby -c" "fd -e md" "fd . -x grep -l x {}"
+    "fd -e rb -x ruby -c" "fd -e md" "fd . -x grep -l x {}" \
+    "fd -e py -x python3 {}" "fd -e py -x python3 -u {} --all" "find . -name '*.py' -exec python3 {} \\;"
+  hook_blocks "a command whose name or options" "fd -e sh -x bash {}" "fd . -x {}" "fd . -x python3 {/}" "ls | xargs -I{} python3 {}"
 }
 
 test_hook_ruby() {
@@ -226,7 +275,7 @@ test_hook_installs() {
   hook_blocks "npm, pnpm, yarn, uv and bundle" "yarn --frozen-lockfile" "yarn --immutable" "yarn --silent" "yarn --cwd web" \
     "bundle --jobs 4" "bundle --path vendor" "bundle --quiet" "pip -q install x" "pip --log f install x" "pip3.12 install x" \
     "python3 -m pip -q install x" "python3 -m pip3.12 install x" "gem -q install rails" "gem -C web install rails" "gem i rails" \
-    "gem inst rails" "gem unin rails" "npm r lodash" "npm inst lodash" "npm instal lodash" "npm isntall lodash" "npm u" "npm udpate" \
+    "pipx install x" "pipx inject x y" "pipx upgrade-all" "pipx uninstall x" "pipx reinstall x" "gem inst rails""gem unin rails" "npm r lodash" "npm inst lodash" "npm instal lodash" "npm isntall lodash" "npm u" "npm udpate" \
     "npm unpublish x" "npm explore lodash -- npm test" "corepack yarn@1.22.0 install" "npx npm@11 test" \
     "bundle i" "bundle pack" "bundle package" "bundle inst" "bundle upd" "bundle --verbose i" "bundle pac"
   hook_blocks "call the bin/ script that wraps rspec" "bundle e rspec" "bundle ex rspec" "bundle exe rspec" "bundle ex -- rspec"
@@ -235,7 +284,8 @@ test_hook_installs() {
     "bundle --help" "bundle -h" "pip --version" "pip list" "pip -q list" "pip3.12 show x" "pip show install" "gem list" "gem info rails" \
     "npm root" "npm prefix" "npm view lodash" "npm v lodash" "npm install -g npm@11.2.0" "npm pkg get version" "npm ls --all" "npm la" \
     "npm outdated" "npm why lodash" "npm explain lodash" "npm config get registry" "npm c get registry" "npm search x" "npm whoami" \
-    "npm login" "npm pack --dry-run" "npm init -y" "npm help install" "npm -v" "npm x -- cowsay hi" "npm cache verify"
+    "npm login" "npm pack --dry-run" "npm init -y" "npm help install" "npm -v" "npm x -- cowsay hi" "npm cache verify" \
+    "npm trust list" "npm hook ls"
 }
 
 test_hook_git_reads() {
@@ -268,6 +318,7 @@ test_hook_git_writes() {
     "cp --target-directory=.git/hooks x" "cp x \"\$(git rev-parse --show-toplevel)/.git/hooks/pre-commit\"" "cp config .git/" \
     "mv .git/hooks/pre-commit /tmp/x" "mv x .git/config" "echo x | tee .git/config" "echo x | tee -a /tmp/a .git/hooks/x" \
     "ln -s ../../x .git/hooks/pre-commit" "install -m 755 x .git/hooks/pre-commit" "dd if=x of=.git/config" \
+    "gcp x .git/config" "gmv x .git/config" "gln -s x .git/hooks/x" "echo x | gtee .git/config" "grm -rf .git/hooks" \
     "rsync x .git/hooks/pre-commit" "rm .git/hooks/pre-commit" "rm -rf .git/ci-*" "sudo cp x .git/config" \
     "find . -name x -exec cp {} .git/hooks/ \\;" "rsync -a h/ .git/hooks/ --exclude x" "rsync -ave ssh h/ .git/hooks" \
     "rsync -t x .git/config" "rsync -a --delete h/ .git/hooks -- "

@@ -22,9 +22,9 @@ start_quiet() {
   shift
   log="$(tmp_file run-quiet)"
   if [ "$POOL" -gt 0 ]; then
-    pooled "$@" >"$log" 2>&1 </dev/null &
+    pooled recorded "$log.rc" "$@" >"$log" 2>&1 </dev/null &
   else
-    "$@" >"$log" 2>&1 </dev/null &
+    recorded "$log.rc" "$@" >"$log" 2>&1 </dev/null &
   fi
   QUIET_PIDS+=("$!")
   QUIET_LABELS+=("$label")
@@ -35,7 +35,7 @@ finish_quiet() {
   local i status rc=0
   for i in ${QUIET_PIDS[@]+"${!QUIET_PIDS[@]}"}; do
     status=0
-    wait "${QUIET_PIDS[$i]}" || status=$?
+    job_passed "${QUIET_LOGS[$i]}.rc" "${QUIET_PIDS[$i]}" || status=$?
     if [ "$status" -ne 0 ]; then
       echo "  ✗ ${QUIET_LABELS[$i]}"
       cat "${QUIET_LOGS[$i]}"

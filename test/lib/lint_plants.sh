@@ -13,6 +13,7 @@ EOF
       expect_fail leaf "$app" "$lang" ci --force
       grep -q "SC2086" "${LAST_LOG}" || die "shell let a shellcheck finding through"
       rm "$app/loose"
+      expect_ok forgetting leaf "$app" "$lang" lint --all
       ;;
     svelte) svelte_lint_plants "$app" ;;
     typescript)

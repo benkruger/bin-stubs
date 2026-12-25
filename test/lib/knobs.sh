@@ -404,16 +404,62 @@ if [ "$1" -eq 0 ]; then
 fi
 pids=()
 for n in 1 2 3 4 5; do
-  pooled job "$n" &
+  recorded "$2.$n" pooled job "$n" &
   pids+=("$!")
 done
 failed=0
-for pid in "${pids[@]}"; do
-  wait "$pid" || failed=$((failed + 1))
+for n in 1 2 3 4 5; do
+  job_passed "$2.$n" "${pids[$((n - 1))]}" || failed=$((failed + 1))
 done
 exit "$failed"
 EOF
   chmod +x "$1"
+}
+
+test_forgotten_job() {
+  say "a job's result stands after bash forgets the job, as it does when a later process gets its id"
+  local script="$WORK/forgets" log="$WORK/forgets.log" limit
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" \
+    ". \"$BIN_STUBS/bin/lib/steps.sh\"" >"$script"
+  cat >>"$script" <<'EOF'
+cat() {
+  command cat "$@"
+  disown -a
+}
+test_slow() { sleep 0.5; }
+test_quick() { echo quick-ran; }
+test_red() { false; }
+audit_ran() { return 3; }
+run_all "$WORK/logs" run_test test_slow test_quick
+if run_all "$WORK/logs" run_test test_slow test_red; then exit 9; fi
+recorded "$WORK/audit.rc" audit_ran &
+audit=$!
+steps_init 1 "" "$WORK/steps" main "" --no-record
+start_step format sleep 0.5
+start_step lint true
+finish_steps
+rc=0
+job_passed "$WORK/audit.rc" "$audit" || rc=$?
+[ "$rc" -eq 3 ]
+steps_init 1 "" "$WORK/steps" main "" --no-record
+start_step format sleep 0.5
+start_step lint false
+if finish_steps; then exit 8; fi
+rc=0
+recorded "$WORK/killed.rc" sleep 1 &
+kill "$!"
+job_passed "$WORK/killed.rc" "$!" || rc=$?
+[ "$rc" -eq 1 ]
+echo end-reached
+EOF
+  chmod +x "$script"
+  for limit in 0 2; do
+    BIN_KNOB_STEPS="$((limit == 0 ? 4 : limit))" BIN_KNOB_TESTS="$limit" "$script" >"$log" 2>&1 ||
+      die "a forgotten job lost its result with the tests knob at $limit: $(cat "$log")"
+    grep -q quick-ran "$log" || die "a forgotten job's output was not shown"
+    grep -qx end-reached "$log" || die "the script did not reach its end: $(cat "$log")"
+    if grep -q "not a child" "$log"; then die "bash was asked for a job it forgot"; fi
+  done
 }
 
 test_pool() {

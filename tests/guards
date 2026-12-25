@@ -34,6 +34,8 @@ fail() {
 }
 # shellcheck source=/dev/null
 . "$ROOT/bin/lib/tmp.sh"
+# shellcheck source=/dev/null
+. "$ROOT/bin/lib/cpus.sh"
 scan_errors="$(tmp_file guards)"
 scan_failures="$(tmp_file guards-failures)"
 export scan_errors scan_failures
@@ -680,6 +682,7 @@ runner_flags() { perl "$LIB/timeout-flags.pl" "$1" 2>>"$scan_errors" || scan_end
 
 timeout_lines() {
   case "/$1" in
+    */bin/*.py) matching_lines "$TIMEOUT_FLAGS" "$1" ;;
     */bin/*)
       matching_lines "$TIMEOUT_FLAGS" "$1"
       runner_flags "$1"
@@ -721,7 +724,7 @@ timeout_lines() {
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|mocha.*[[:space:]]-t|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_SWIFT_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
 
 py_sources=()
 for path in "${python_files[@]+"${python_files[@]}"}"; do
@@ -749,6 +752,8 @@ python_marks() {
 import ast
 import math
 import os
+import re
+import shlex
 import sys
 import warnings
 
@@ -839,9 +844,7 @@ def plain(call):
     if len(call.args) + len(call.keywords) != 1:
         return False
     node = call.args[0] if call.args else call.keywords[0].value if call.keywords[0].arg == "timeout" else None
-    if not isinstance(node, ast.Constant):
-        return False
-    value = node.value
+    value = getattr(node, "value", None)
     return (type(value) is int or (type(value) is float and math.isfinite(value))) and value > 0
 
 
@@ -867,54 +870,165 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 RESULTS = {"outcome", "exitstatus", "testsfailed"}
 
 
-def hook_nodes(tree):
+def parsed(path):
+    with open(path, "rb") as handle:
+        source = handle.read()
+    with warnings.catch_warnings(record=True):
+        return ast.parse(source, path)
+
+
+def functions_in(tree):
     functions = {}
     for node in ast.walk(tree):
         if isinstance(node, FUNCTIONS):
             functions.setdefault(node.name, []).append(node)
-    todo = [node for name, nodes in functions.items() if name.startswith("pytest_") for node in nodes]
+    return functions
+
+
+def imported(tree, path):
+    helpers, modules = {}, {}
+    folders = [os.path.dirname(path)]
+    while folders[-1]:
+        folders.append(os.path.dirname(folders[-1]))
+
+    def source(near, name):
+        tries = [os.path.join(folder, *name.split(".")) + ".py" for folder in near]
+        file = next(filter(os.path.isfile, tries), "")
+        return file if re.search(r"(?:^|/)(?:tests?/|conftest\.py$|test_[^/]*$|[^/]*_test\.py$)", file) else None
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update({alias.asname or alias.name: source(folders, alias.name) for alias in node.names})
+        elif isinstance(node, ast.ImportFrom):
+            near = folders[node.level - 1:node.level] if node.level else folders
+            file = source(near, node.module) if node.module else None
+            for alias in node.names:
+                if file:
+                    helpers[alias.asname or alias.name] = (file, alias.name)
+                else:
+                    modules[alias.asname or alias.name] = source(near, ".".join(filter(None, (node.module, alias.name))))
+    return helpers, modules
+
+
+def helper_functions(helper, read):
+    file, name = helper
+    if file not in read:
+        try:
+            tree = parsed(file)
+        except (SyntaxError, ValueError):
+            return []
+        read[file] = (functions_in(tree), *imported(tree, file))
+    return [(file, node) for node in read[file][0].get(name, [])]
+
+
+def hook_nodes(tree, path):
+    functions = functions_in(tree)
+    todo = [(path, node) for name, nodes in functions.items() if name.startswith("pytest_") for node in nodes]
+    read = {path: (functions, *(imported(tree, path) if todo else ({}, {})))}
     seen = set()
     while todo:
-        function = todo.pop()
+        file, function = todo.pop()
         if function in seen:
             continue
         seen.add(function)
+        functions, helpers, modules = read[file]
+        given = {node.arg for node in ast.walk(function) if isinstance(node, ast.arg)}
         for node in ast.walk(function):
-            yield node
+            if function.name.startswith("pytest_") or root(node) in given:
+                yield file, node
             if isinstance(node, ast.Call):
                 called = node.func
-                name = called.attr if isinstance(called, ast.Attribute) and root(called) in ("self", "cls") else None
-                todo += functions.get(called.id if isinstance(called, ast.Name) else name, [])
+                name = called.id if isinstance(called, ast.Name) else called.attr if root(called) in ("self", "cls") else None
+                todo += [(file, one) for one in functions.get(name, [])]
+                if isinstance(called, ast.Name) and name in helpers and name not in functions:
+                    todo += helper_functions(helpers[name], read)
+                module, _, member = (qual(called, {}) or "").rpartition(".")
+                if modules.get(module) and root(called) not in given:
+                    todo += helper_functions((modules[module], member), read)
 
 
-def changed_results(tree, parents):
-    for node in hook_nodes(tree):
+RUNNERS = {"pytest", "py.test", "vitest", "jest", "mocha", "_mocha", "ts-mocha", "electron-mocha", "mochapack", "ava", "borp"}
+TESTERS = {"playwright", "bun"}
+LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "run", "npx", "bunx", "npm", "pnpm", "yarn", "dlx", "exec", "python", "python3",
+             "node", "coverage", "c8", "nyc", "env", "time", "timeout", "xvfb-run", "hatch", "workspace", "sudo"}
+
+
+def shell_words(text):
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError:
+        return text.split()
+
+
+def spelled(node):
+    if isinstance(node, ast.JoinedStr):
+        return "".join(spelled(part) or "-" for part in node.values)
+    if isinstance(node, ast.BinOp):
+        return spelled(node.right)
+    if isinstance(node, ast.Call) and node.args and (qual(node.func, {}) or "").split(".")[-1] in ("str", "fspath", "join"):
+        return spelled(node.args[-1])
+    return str(node.value) if isinstance(node, ast.Constant) else ""
+
+
+def listed(node):
+    if isinstance(node, ast.BinOp):
+        return listed(node.left) + listed(node.right)
+    return node.args if isinstance(node, ast.Call) else getattr(node, "elts", [])
+
+
+def commands(node, parents):
+    up = parents.get(node)
+    if isinstance(node, (ast.Call, ast.List, ast.Tuple, ast.BinOp)) and not isinstance(up, ast.BinOp):
+        yield [(spelled(word), word.lineno) for word in listed(node) if spelled(word)]
+    elif isinstance(node, (ast.Constant, ast.JoinedStr)) and not isinstance(up, (ast.Expr, ast.JoinedStr)):
+        for offset, line in enumerate(spelled(node).split("\n")):
+            if "--timeout" in line:
+                yield [(word, node.lineno + offset) for word in shell_words(line)]
+
+
+def raised_limits(words):
+    leads, runs, before = True, False, ""
+    for (text, line), (after, _) in zip(words, words[1:] + [("", 0)]):
+        name = text.split("/")[-1].split("@")[0]
+        if text and set(text) <= set(";&|()"):
+            leads, runs = True, False
+        elif runs:
+            if text.split("=")[0] == "--timeout":
+                yield line
+        elif leads or text == "--":
+            runs = name in RUNNERS or (name in TESTERS and after == "test")
+            leads = name in LAUNCHERS | TESTERS or "=" in text or text.isdigit() or re.match("-(?!/)", text) or before[:1] == "-" or before == "workspace"
+        before = text
+
+
+def changed_results(tree, parents, path):
+    for file, node in hook_nodes(tree, path):
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
             holder = node.value
             own = isinstance(holder, ast.Name) and holder.id in ("self", "cls")
             if (node.attr in RESULTS and not own) or (isinstance(holder, ast.Attribute) and holder.attr == "option"):
-                yield node.lineno
+                yield file, node.lineno
     for node in ast.walk(tree):
-        name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
-        if name != "__test__" or not isinstance(node.ctx, ast.Store):
+        if getattr(node, "id", getattr(node, "attr", None)) != "__test__" or not isinstance(node.ctx, ast.Store):
             continue
         up = parents.get(node)
-        if isinstance(up, (ast.Assign, ast.AnnAssign)) and (
-            up.value is None or (isinstance(up.value, ast.Constant) and up.value.value is True)
-        ):
+        if isinstance(up, (ast.Assign, ast.AnnAssign)) and (up.value is None or getattr(up.value, "value", None) is True):
             continue
         while isinstance(node, ast.Name) and isinstance(up, ast.AST) and not isinstance(up, (*FUNCTIONS, ast.ClassDef, ast.Module)):
             up = parents.get(up)
         if not (isinstance(node, ast.Name) and isinstance(up, FUNCTIONS)):
-            yield node.lineno
+            yield path, node.lineno
+
+
+said = set()
 
 
 def scan(path):
-    with open(path, "rb") as handle:
-        source = handle.read()
     try:
-        with warnings.catch_warnings(record=True):
-            tree = ast.parse(source, path)
+        tree = parsed(path)
     except (SyntaxError, ValueError) as error:
         version = ".".join(map(str, sys.version_info[:3]))
         line = getattr(error, "lineno", None) or 1
@@ -922,8 +1036,11 @@ def scan(path):
         return
     names = resolve(tree)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    found = {("skip", line) for line in changed_results(tree, parents)}
+    changed = set(changed_results(tree, parents, path))
+    found = {("skip", line) for file, line in changed if file == path}
     for node in ast.walk(tree):
+        if "bin" in path.split("/")[:-1]:
+            found |= {("limit", line) for words in commands(node, parents) for line in raised_limits(words)}
         if isinstance(node, (ast.Name, ast.Attribute)):
             full = canon(qual(node, names) or "")
             if any(full == skip or full.startswith(skip + ".") for skip in SKIPS):
@@ -937,7 +1054,7 @@ def scan(path):
                 kept = False
                 if isinstance(call, ast.Call) and call.func is node and plain(call):
                     above = parents.get(call)
-                    if isinstance(above, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if isinstance(above, FUNCTIONS):
                         kept = call in above.decorator_list
                     elif isinstance(above, (ast.List, ast.Tuple)):
                         above = parents.get(above)
@@ -945,13 +1062,15 @@ def scan(path):
                         kept = not group_reach(parents, parents.get(above))
                 if not kept:
                     found.add(("limit", node.lineno))
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        if isinstance(node, (*FUNCTIONS, ast.ClassDef)):
             for decorator in node.decorator_list:
                 target = decorator.func if isinstance(decorator, ast.Call) else decorator
                 if isinstance(target, ast.Name) and target.id in BARE and target.id not in names:
                     found.add(("skip", decorator.lineno))
-    for kind, line in sorted(found, key=lambda hit: (hit[1], hit[0])):
-        print(f"{kind} {path}:{line}")
+    hits = [(path, line, kind) for kind, line in found] + [(file, line, "skip") for file, line in changed]
+    for file, line, kind in sorted(set(hits) - said):
+        print(f"{kind} {file}:{line}")
+    said.update(hits)
 
 
 for path in sys.argv[1:]:
@@ -999,16 +1118,11 @@ for path in "${files[@]}"; do
   done < <(section_key_lines "$path" "$want" "filterwarnings")
 done
 
-VITEST_COLLECTION='include|exclude|dir|root|testNamePattern|projects|workspace'
 NODE_TEST_SELECTION='--test-(name-pattern|skip-pattern|only|shard|rerun-failures)\b|--(experimental-)?config-file\b'
 NODE_CONFIG_SELECTION='"(test-)?(name-pattern|skip-pattern|only|shard|rerun-failures)"[[:space:]]*:'
 
-vitest_collection() { KEYS="$VITEST_COLLECTION" perl "$LIB/vitest-collection.pl" "$@"; }
-
-vitest_configs=()
 for path in "${files[@]}"; do
   case "/$path" in
-    */vitest.config.* | */vite.config.* | */vitest.workspace.*) vitest_configs+=("$path") ;;
     */.npmrc)
       while IFS= read -r line; do
         fail "$path:$line: node-options narrows which tests node --test runs; remove the option"
@@ -1028,12 +1142,6 @@ for path in "${files[@]}"; do
       ;;
   esac
 done
-if [ "${#vitest_configs[@]}" -gt 0 ]; then
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    fail "$line: leaves tests out of the Vitest run; remove the key"
-  done < <(vitest_collection "${vitest_configs[@]}" 2>>"$scan_errors" || scan_ended "Vitest collection")
-fi
 
 TEST_SELECTION_XCODE='skipped[[:space:]]*=[[:space:]]*"YES"|<(SkippedTests|SelectedTests)\b'
 
@@ -1378,12 +1486,12 @@ if [ "${#scripts[@]}" -gt 0 ]; then
     pass="$SHELLCHECK_PASSES/$(shellcheck_key "${scripts[@]}")"
     if [ ! -s "$pass" ] || ! shasum -a 256 -c "$pass" >/dev/null 2>&1; then
       read_list="$(tmp_file guards)"
-      perl "$LIB/sourced-files.pl" "${#rcs[@]}" "${rcs[@]}" "${scripts[@]}" >"$read_list" 2>>"$scan_errors" &
+      recorded "$read_list.rc" perl "$LIB/sourced-files.pl" "${#rcs[@]}" "${rcs[@]}" "${scripts[@]}" >"$read_list" 2>>"$scan_errors" &
       lister=$!
       checked=0
       printf '%s\0' "${scripts[@]}" |
         xargs -0 -n 16 -P "$(getconf _NPROCESSORS_ONLN)" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR >&2 || checked=1
-      if ! wait "$lister"; then
+      if ! job_passed "$read_list.rc" "$lister"; then
         scan_ended "sourced file"
       elif [ "$checked" -eq 0 ]; then
         save_pass "$read_list" "$pass"

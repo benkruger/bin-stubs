@@ -26,13 +26,13 @@ size=$(((${#files[@]} + jobs - 1) / jobs))
 reports="$(tmp_dir bin-shell-lint)"
 pids=()
 for ((i = 0; i < ${#files[@]}; i += size)); do
-  env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR "${files[@]:i:size}" >"$reports/${#pids[@]}" 2>&1 &
+  recorded "$reports/${#pids[@]}.rc" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR "${files[@]:i:size}" >"$reports/${#pids[@]}" 2>&1 &
   pids+=("$!")
 done
 rc=0
 for i in "${!pids[@]}"; do
   code=0
-  wait "${pids[$i]}" || code=$?
+  job_passed "$reports/$i.rc" "${pids[$i]}" || code=$?
   [ "$code" -le "$rc" ] || rc="$code"
   cat "$reports/$i"
 done

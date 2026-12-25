@@ -153,6 +153,22 @@ stub_npm_install() {
   cp "$1/package-lock.json" "$1/node_modules/.package-lock.json"
 }
 
+clean_audits() {
+  local real
+  real="$(command -v npm)" || return 0
+  mkdir -p "$WORK/npm-bin"
+  cat >"$WORK/npm-bin/npm" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = audit ] && [ -z "\${REAL_AUDIT:-}" ]; then
+  echo "found 0 vulnerabilities"
+  exit 0
+fi
+exec "$real" "\$@"
+EOF
+  chmod +x "$WORK/npm-bin/npm"
+  PATH="$WORK/npm-bin:$PATH"
+}
+
 passes_of() {
   local store
   store="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/ci-passes"
@@ -217,6 +233,19 @@ new_repo() {
   printf '%s\n' "$d"
 }
 
+forgetting() {
+  cat >"$WORK/forgets.sh" <<'EOF'
+wait() {
+  if [ "$BASH_SUBSHELL" -eq 0 ]; then
+    builtin wait
+    disown -a || true
+  fi
+  builtin wait "$@"
+}
+EOF
+  BASH_ENV="$WORK/forgets.sh" "$@"
+}
+
 expect_ok() {
   run_log "$@"
   assert_rc 0 "$*"
@@ -275,16 +304,17 @@ run_all() {
   rm -f "$logs/slots"
   pool_open "$KNOB" "$logs/slots"
   for name in "$@"; do
+    rm -f "$logs/$name.rc"
     if [ "$POOL" -gt 0 ]; then
-      pooled "$runner" "$name" >"$logs/$name" 2>&1 &
+      pooled recorded "$logs/$name.rc" "$runner" "$name" >"$logs/$name" 2>&1 &
     else
-      "$runner" "$name" >"$logs/$name" 2>&1 &
+      recorded "$logs/$name.rc" "$runner" "$name" >"$logs/$name" 2>&1 &
     fi
     pids+=("$!")
   done
   for name in "$@"; do
     rc=0
-    wait "${pids[$i]}" || rc=$?
+    job_passed "$logs/$name.rc" "${pids[$i]}" || rc=$?
     i=$((i + 1))
     cat "$logs/$name"
     [ "$rc" -eq 0 ] || failed=1

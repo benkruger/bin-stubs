@@ -8,6 +8,8 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/cpus.sh
+. "$here/../lib/cpus.sh"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
@@ -80,7 +82,7 @@ biome_files=()
 ungated=0
 for path in "${files[@]}"; do
   case "$path" in
-    *.md | tests/lib/*.pl) ;;
+    *.md | tests/lib/*.pl | bin/lib/*.pl | .claude/hooks/lib/*.pl) ;;
     *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css) biome_files+=("$path") ;;
     *)
       if [ -L "$path" ] || is_ungated "$path" || is_bash_script "$path" || is_data "$path"; then
@@ -96,7 +98,7 @@ pids=()
 
 in_background() {
   local log="$logs/${#pids[@]}"
-  "$@" >"$log.out" 2>"$log.err" &
+  recorded "$log.rc" "$@" >"$log.out" 2>"$log.err" &
   pids+=("$!")
 }
 
@@ -106,7 +108,7 @@ fi
 
 status="$ungated"
 for i in ${pids[@]+"${!pids[@]}"}; do
-  wait "${pids[$i]}" || status=1
+  job_passed "$logs/$i.rc" "${pids[$i]}" || status=1
   cat "$logs/$i.out"
   cat "$logs/$i.err" >&2
 done

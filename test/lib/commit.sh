@@ -700,7 +700,10 @@ test_commit_gate() {
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "\$1" = 1 ]; then
-  until [ -s "$pidfile" ]; do /bin/sleep 0.05; done
+  for _ in \$(seq 1 1200); do
+    [ ! -s "$pidfile" ] || break
+    /bin/sleep 0.05
+  done
 fi
 exec /bin/sleep "\$@"
 EOF

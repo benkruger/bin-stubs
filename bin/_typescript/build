@@ -44,7 +44,7 @@ shown_rc=0
 if [ "$KNOB" -eq 1 ]; then
   "$tsc" --showConfig >"$config" 2>&1 || shown_rc=$?
 else
-  "$tsc" --showConfig >"$config" 2>&1 &
+  recorded "$config.rc" "$tsc" --showConfig >"$config" 2>&1 &
   shown=$!
 fi
 status=0
@@ -53,7 +53,7 @@ if jq -e '(.scripts.build // "") != ""' package.json >/dev/null; then
 fi
 [ "${#siblings[@]}" -gt 0 ] || "$tsc" --noEmit || status=1
 if [ -n "$shown" ]; then
-  wait "$shown" || shown_rc=$?
+  job_passed "$config.rc" "$shown" || shown_rc=$?
 fi
 if [ "$shown_rc" -ne 0 ]; then
   cat "$config" >&2

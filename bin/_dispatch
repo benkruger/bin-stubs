@@ -574,6 +574,8 @@ read_report() {
 }
 
 SUITE_REPORT=""
+SUITE_RAN=0
+UNEVEN=0
 run_suite_leaf() {
   local rc=0 result args=() began only_checks
   if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
@@ -607,12 +609,15 @@ run_suite_leaf() {
   began="${EPOCHSECONDS:-$(date +%s)}"
   (cd "$REPO_ROOT" && PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"}) 3>&- &
   wait "$!" || rc=$?
+  SUITE_RAN=$((1 - pins_only))
   read_report "$SUITE_REPORT"
   if [ "$rc" -ne 0 ]; then
+    UNEVEN="$SUITE_RAN"
     result=FAIL
     EXIT=1
   elif [ "$RAN_STEPS" -eq 0 ] && [ "$HELD_STEPS" -gt 0 ]; then
     result=SKIP
+    SUITE_RAN=0
   else
     result=PASS
   fi
@@ -679,6 +684,9 @@ queue_one() {
 if [ "$PHASE" = dependencies ]; then
   FLOW_INSTALLS="$(tmp_dir installs)"
   export FLOW_INSTALLS
+  export npm_config_fetch_timeout="${npm_config_fetch_timeout:-120000}" npm_config_fetch_retries="${npm_config_fetch_retries:-1}"
+  export BUNDLE_RETRY="${BUNDLE_RETRY:-0}"
+  export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
 fi
 
 slots="$(tmp_dir slots)"
@@ -745,6 +753,7 @@ while [ "$i" -lt "${#BG_PID[@]}" ]; do
     echo "bin/ci: ${BG_DISPLAY[$i]} took ${secs}s, not timed: its packages had to be built first"
     full=0
   fi
+  [ "$result" = SKIP ] || [ "$full" -eq 1 ] || UNEVEN=1
   BG_RESULT+=("$result")
   BG_SECS+=("$secs")
   BG_FROM+=("$from")
@@ -773,12 +782,29 @@ load_of() {
   echo "$load"
 }
 
+company_of() {
+  local i="$1" j limited="" names=()
+  for j in "${!BG_PID[@]}"; do
+    [ "$j" -ne "$i" ] && [ "${BG_RESULT[$j]}" != SKIP ] || continue
+    names+=("${BG_DISPLAY[$j]//[[:space:]]/_}")
+  done
+  [ "$jobs" -gt "${#names[@]}" ] || limited="@$jobs"
+  [ "$SUITE_RAN" -eq 0 ] || names+=(suite)
+  if [ "${#names[@]}" -eq 0 ]; then
+    echo alone
+    return
+  fi
+  printf '%s%s\n' "$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | paste -sd + -)" "$limited"
+}
+
 i=0
 while [ "$i" -lt "${#BG_PID[@]}" ]; do
   result="${BG_RESULT[$i]}"
   folder="${BG_FOLDER[$i]}"
-  if [ "${BG_FULL[$i]}" -eq 1 ] &&
-    ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "${BG_SECS[$i]}" "$(load_of "$i")"; then
+  if [ "${BG_FULL[$i]}" -eq 1 ] && [ "$UNEVEN" -eq 1 ]; then
+    echo "bin/ci: ${BG_DISPLAY[$i]} took ${BG_SECS[$i]}s, not timed: something beside it did not run in full"
+  elif [ "${BG_FULL[$i]}" -eq 1 ] &&
+    ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "${BG_SECS[$i]}" "$(load_of "$i")" "$(company_of "$i")"; then
     result=FAIL
     EXIT=1
     while read -r kind pass; do

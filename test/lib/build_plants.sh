@@ -19,7 +19,7 @@ EOF
       printf '%s\n' '#!/usr/bin/env bash' 'quiet() { echo quiet; }' >"$app/_run_quiet"
       mkdir -p "$app/tests"
       printf '%s\n' '#!/usr/bin/env bash' 'helper() { echo hi; }' >"$app/tests/lib.sh"
-      expect_ok leaf "$app" "$lang" build
+      expect_ok forgetting leaf "$app" "$lang" build
       rm -r "${app:?}/lib" "$app/_run_quiet" "$app/tests"
       printf '%s\n' '#!/usr/bin/env bash' 'if true; then' '  echo x' >"$app/broken"
       chmod +x "$app/broken"
@@ -50,7 +50,7 @@ EOF
       ;;
     svelte) svelte_build_plants "$app" ;;
     typescript)
-      expect_ok leaf "$app" "$lang" build
+      expect_ok forgetting leaf "$app" "$lang" build
       assert_eq "$(find "$app" -mindepth 1 -maxdepth 1 -type d -empty)" "" "the empty folders $lang build left in the app"
       cp "$app/tsconfig.json" "$app/tsconfig.app.json"
       cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
@@ -89,7 +89,7 @@ EOF
       grep -q "SyntaxError" "${LAST_LOG}" || die "$lang build let a build script stand in for node --check"
       mv "$WORK/package.keep" "$app/package.json"
       rm "$app/src/broken.js"
-      expect_ok leaf "$app" "$lang" build src/index.js
+      expect_ok forgetting leaf "$app" "$lang" build src/index.js
       cp "$app/package.json" "$WORK/package.keep"
       (cd "$app" && npm pkg set "scripts.build=echo the-build-script-ran && false")
       expect_fail leaf "$app" "$lang" build src/index.js

@@ -76,14 +76,15 @@ check_every() {
     node --check "${files[$i]}" >"$checked/$i.out" 2>"$checked/$i.err" || rc=$?
     printf '%s\n' "$rc" >"$checked/$i.rc"
   done
+  echo 0 >"$checked/job.$1"
 }
 pids=()
 for ((j = 0; j < jobs && j < ${#files[@]}; j++)); do
   check_every "$j" &
   pids+=("$!")
 done
-for pid in "${pids[@]}"; do
-  wait "$pid"
+for j in "${!pids[@]}"; do
+  job_passed "$checked/job.$j" "${pids[$j]}"
 done
 for i in "${!files[@]}"; do
   read -r rc <"$checked/$i.rc"

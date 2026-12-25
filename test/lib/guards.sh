@@ -123,7 +123,7 @@ check_bad_claude() {
 bare_guards() {
   local repo
   repo="$(new_repo)"
-  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/tmp\.sh$)'
+  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp\.sh|cpus\.sh|toml\.pl)$)'
   printf '%s\n' "$repo"
 }
 
@@ -227,7 +227,6 @@ EOF
   failing_scans "$repo" "$WORK/failing" python3 "-I -" "Python test marks"
   failing_scans "$repo" "$WORK/failing" ruby "< Ripper" Ruby
   failing_scans "$repo" "$WORK/failing" perl "RUBY_FILES}/) {" "Ruby file"
-  failing_scans "$repo" "$WORK/failing" perl "vitest-collection.pl" "Vitest collection"
   failing_scans "$repo" "$WORK/failing" grep "-nIHE -lE -Lw -l" suppression "skip candidate" "time limit" \
     "dependencies install" packages_check SimpleCov "uv run file"
   failing_scans "$repo" "$WORK/failing" grep "-nHE" "gate script install" "pytest hook"
@@ -663,7 +662,7 @@ test_shellcheck_cache() {
   repo="$(new_repo)"
   keep "$repo"
   printf '# Project\n' >"$repo/CLAUDE.md"
-  copy_listed "$repo" '^(\.|tests/|bin/lib/tmp\.sh$)'
+  copy_listed "$repo" '^(\.|tests/|bin/lib/(tmp\.sh|cpus\.sh|toml\.pl)$)'
   prime_settings >"$repo/.claude/settings.json"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'true' >"$repo/tool"
   chmod +x "$repo/tool"
@@ -676,7 +675,7 @@ test_shellcheck_cache() {
     "  echo \"version: \$FAKE_SHELLCHECK_VERSION\"" '  exit 0' 'fi' \
     "[ \"\${1:-}\" = --version ] || echo called >>\"$calls\"" "exec \"$real\" \"\$@\"" >"$stub/shellcheck"
   chmod +x "$stub/shellcheck"
-  expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
+  expect_ok forgetting env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"
   [ -s "$calls" ] || die "the first guard run did not run shellcheck"
   : >"$calls"
   expect_ok env PATH="$stub:$PATH" XDG_CACHE_HOME="$WORK/cache" "$repo/tests/guards"

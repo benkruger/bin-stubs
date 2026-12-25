@@ -65,6 +65,9 @@ test_run_quiet() {
   assert_rc 3 "run_quiet on a failing step"
   grep -qx "  ✗ breaks" "${LAST_LOG}" || die "run_quiet did not report a failing step"
   grep -qx "shown" "${LAST_LOG}" || die "run_quiet hid a failing step's output"
+  expect_ok forgetting quiet passes true
+  run_log forgetting quiet breaks sh -c "exit 3"
+  assert_rc 3 "run_quiet on a failing step bash forgot"
 }
 
 test_shell_scripts() {

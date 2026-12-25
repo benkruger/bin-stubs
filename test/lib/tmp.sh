@@ -319,7 +319,7 @@ EOF
 }
 
 stopped_clean() {
-  local what="$1" sig="$2" home="$3" started="$4" pid rc=0 left
+  local what="$1" sig="$2" home="$3" started="$4" pid rc=0 left tries=0
   shift 4
   litter "${home%/*}"
   export PIDS="$WORK/stopped.pids"
@@ -328,6 +328,8 @@ stopped_clean() {
   pid=$!
   until [ -f "$PIDS" ] && [ "$(wc -l <"$PIDS")" -ge "$started" ]; do
     kill -0 "$pid" 2>/dev/null || die "$what exited before its work started"
+    tries=$((tries + 1))
+    [ "$tries" -le 600 ] || die "$what did not start its work in 60s"
     sleep 0.1
   done
   [ -d "$home" ] || die "$what made no temp home at $home"

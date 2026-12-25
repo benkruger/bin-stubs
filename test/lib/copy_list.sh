@@ -39,7 +39,7 @@ test_guards_copy_list() {
   local repo again="prime this repo again" stray="not in tests/copy-list; bin/_<language>/ holds only bin-stubs's files"
   repo="$(new_repo)"
   keep "$repo"
-  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/tmp\.sh$|bin/ci$|bin/_shell/(ci|lint)$)'
+  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp|cpus)\.sh$|bin/ci$|bin/_shell/(ci|lint)$)'
   assert_eq "$(copy_list_guard "$repo")" "" "a repo holding bin-stubs's files as shipped"
 
   printf 'echo changed\n' >>"$repo/bin/ci"

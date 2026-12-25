@@ -604,7 +604,7 @@ test_interrupt() {
 }
 
 slow_git_interrupt() {
-  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git" home pid rc=0
+  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git" home pid rc=0 tries=0
   home="$(tmp_home "$repo")"
   litter "${home%/*}"
   mkdir -p "$stubs"
@@ -624,6 +624,8 @@ EOF
   pid=$!
   until [ -f "$WORK/slow-$phase" ]; do
     kill -0 "$pid" 2>/dev/null || die "bin/$phase exited before git was slow $when"
+    tries=$((tries + 1))
+    [ "$tries" -le 600 ] || die "bin/$phase never reached the slow git $when"
     sleep 0.1
   done
   kill -INT -- "-$pid"
@@ -731,9 +733,9 @@ test_ci_time() {
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "app"
   git -C "$repo" switch -q -c work
-  expect_ok "$repo/bin/ci"
+  expect_ok "$repo/bin/ci" python
   file="$repo/python/.ci-timeout"
-  grep -qE "^$host 1 [0-9]+$" "$file" || die "a full pass did not record the app's time with its apps at once"
+  grep -qE "^$host alone [0-9]+$" "$file" || die "a full pass did not record the app's time with what ran beside it"
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "SKIP" "a new time file left python unchanged"
@@ -742,11 +744,11 @@ test_ci_time() {
   chmod +x "$repo/shell/test/run"
   expect_ok "$repo/bin/ci"
   printf '# Notes\n' >"$repo/python/notes.md"
-  expect_ok "$repo/bin/ci" --jobs 2
-  grep -qE "^bin/ci: python took [0-9]+s \(limit [0-9]+ for $host with 1 app\(s\) at once\)$" "${LAST_LOG}" ||
-    die "a run whose sibling skipped was not timed as one app at once"
+  expect_ok "$repo/bin/ci" python shell --jobs 2
+  grep -qE "^bin/ci: python took [0-9]+s \(limit [0-9]+ for $host when it runs alone\)$" "${LAST_LOG}" ||
+    die "a run whose sibling skipped was not timed as one that ran alone"
   assert_eq "$(row_of shell "$(summary)")" "SKIP" "a sibling app nothing changed"
-  grep -qE "^$host 2 " "$file" && die "a run whose sibling skipped was recorded as two apps at once"
+  grep -q " shell" "$file" && die "a run whose sibling skipped was recorded as beside it"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/_ci-timeout"
   expect_fail "$repo/bin/ci" --force
   sum="$(summary)"
@@ -764,18 +766,9 @@ test_ci_time() {
     printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/$name/test/run"
     chmod +x "$repo/$name/test/run"
   done
-  printf 'sleep 6\n' >>"$repo/slow/test/run"
-  expect_ok "$repo/bin/ci" --jobs 2
-  grep -qE "^$host 1 [0-9]+$" "$repo/slow/.ci-timeout" ||
-    die "an app that ran alone beside a short sibling was not recorded as one app at once"
-  for name in slow fast; do
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'sleep 3' >"$repo/$name/test/run"
-  done
-  expect_ok "$repo/bin/ci" --jobs 2
-  for name in slow fast; do
-    grep -qE "^$host 2 [0-9]+$" "$repo/$name/.ci-timeout" ||
-      die "$name ran beside a sibling the whole time but was not recorded as two apps at once"
-  done
+  expect_ok "$repo/bin/ci" slow fast --jobs 2
+  grep -qE "^$host fast [0-9]+$" "$repo/slow/.ci-timeout" || die "slow ran beside fast but was not recorded as beside it"
+  grep -qE "^$host slow [0-9]+$" "$repo/fast/.ci-timeout" || die "fast ran beside slow but was not recorded as beside it"
 }
 
 test_root_app() {

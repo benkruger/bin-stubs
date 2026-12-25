@@ -38,10 +38,11 @@ start_step() {
     return 0
   fi
   step_log="$STEPS_LOG.$name"
+  rm -f "$step_log.rc"
   if [ "$POOL" -gt 0 ]; then
-    pooled "$@" >"$step_log" 2>&1 &
+    pooled recorded "$step_log.rc" "$@" >"$step_log" 2>&1 &
   else
-    "$@" >"$step_log" 2>&1 &
+    recorded "$step_log.rc" "$@" >"$step_log" 2>&1 &
   fi
   STEP_PIDS+=("$!")
   STEP_LOGS+=("$step_log")
@@ -70,7 +71,7 @@ finish_steps() {
       sp=$!
     fi
     rc=0
-    wait "${STEP_PIDS[$i]}" || rc=$?
+    job_passed "${STEP_LOGS[$i]}.rc" "${STEP_PIDS[$i]}" || rc=$?
     if [ -n "$sp" ]; then
       kill "$sp" 2>/dev/null || true
       wait "$sp" 2>/dev/null || true

@@ -60,6 +60,34 @@ test_settings_root_ci() {
     "stop root: poetry.lock: a package manager the python scripts do not use" "the root's lockfile"
 }
 
+test_cargo_workspace() {
+  say "a Cargo workspace is read past its comments and dotted keys"
+  local dir crate
+  # shellcheck source=../../bin/lib/apps.sh
+  . "$HERE/../bin/lib/apps.sh"
+  dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
+  for crate in one two dotted named multi was; do
+    mkdir "$dir/$crate"
+    printf '[package]\nname = "%s"\n' "$crate" >"$dir/$crate/Cargo.toml"
+  done
+  printf '%s\n' '[workspace] # every crate' 'members = [' '  "one", # the [first] one' '  "two",' '  # "was",' ']' \
+    'dependencies.dotted.path = "dotted"' >"$dir/Cargo.toml"
+  printf '%s\n' 'dependencies.dotted.workspace = true' 'dependencies.named = { version = "1", path = "../named" }' \
+    '# was = { path = "../was" }' '[package]' 'name = "two"' 'description = """' '[workspace]' 'path = "../was"' '"""' \
+    '[dependencies.multi] # near' 'path = "../multi"' >"$dir/two/Cargo.toml"
+  for crate in one two dotted named multi; do
+    is_app_dir "$dir/$crate" && die "a crate of a commented Cargo workspace counts as its own app: $crate"
+  done
+  is_app_dir "$dir/was" || die "a crate only a comment or a description names is not an app"
+  printf '%s\n' 'workspace.members = ["one"] # "two"' 'package.name = "root"' 'dependencies.two.path = "two"' \
+    'workspace.exclude = ["named"]' >"$dir/Cargo.toml"
+  for crate in one two multi; do
+    is_app_dir "$dir/$crate" && die "a crate of a Cargo workspace with dotted keys counts as its own app: $crate"
+  done
+  is_app_dir "$dir/named" || die "a crate a dotted key excludes is not an app"
+  (cd "$dir" && PATH="/usr/bin:/bin" workspace_member one) || die "the workspace check needs more than perl"
+}
+
 home_of() {
   (
     # shellcheck source=../../bin/lib/workspace.sh
@@ -115,12 +143,12 @@ test_install_once() {
     install_once same count_install 0
     install_once same count_install 0
     assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 3 "installs with one shared folder"
-    install_once broken count_install 3 &
+    recorded "$WORK/other.rc" install_once broken count_install 3 &
     pid=$!
     install_once broken count_install 3 2>/dev/null || rc=$?
     assert_eq "$rc" 3 "one app's result of a shared install that failed"
     rc=0
-    wait "$pid" || rc=$?
+    job_passed "$WORK/other.rc" "$pid" || rc=$?
     assert_eq "$rc" 3 "the other app's result of a shared install that failed"
     assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 4 "installs after one that failed"
   )

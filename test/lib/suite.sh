@@ -18,6 +18,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/configs.sh"
 # shellcheck source=dispatch.sh
 . "$HERE/lib/dispatch.sh"
+# shellcheck source=ci_time.sh
+. "$HERE/lib/ci_time.sh"
 # shellcheck source=fingerprints.sh
 . "$HERE/lib/fingerprints.sh"
 # shellcheck source=root.sh
@@ -90,6 +92,7 @@ unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
 export XDG_CACHE_HOME="$WORK/cache"
+clean_audits
 
 run_test() {
   WORK="$WORK/$1"

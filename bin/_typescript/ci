@@ -54,10 +54,16 @@ if [ -z "${CI:-}" ] && ! toolchain_check "$root"; then
   exit 1
 fi
 
+audit_packages() {
+  npm audit --audit-level=moderate --fetch-timeout=20000 --fetch-retries=0
+}
+
 audit_red() {
   cat "$1" >&2
   if grep -qi 'vulnerabilit' "$1"; then
     echo "bin/ci: gate RED ($branch) — npm audit found a moderate or worse advisory (above)." >&2
+  elif grep -qE 'network timeout at:|Response timeout while|Idle timeout reached|ETIMEDOUT|ENOTFOUND|EAI_AGAIN' "$1"; then
+    echo "bin/ci: gate RED ($branch) — the network did not answer npm audit (above)." >&2
   else
     echo "bin/ci: gate RED ($branch) — npm audit could not run (above)." >&2
   fi
@@ -118,10 +124,10 @@ if [ "$changed" -eq 1 ]; then
   echo "═══ $label ════════════════════════════════════"
   log="$(tmp_file bin-ci)"
   audit_log="$(tmp_file bin-audit)"
-  npm audit --audit-level=moderate >"$audit_log" 2>&1 &
-  audit=$!
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
+  recorded "$audit_log.rc" audit_packages >"$audit_log" 2>&1 &
+  audit=$!
   steps_init 1 "" "$log" "$branch" 'npm warn|DeprecationWarning|^Warning: ' --no-record
   if [ "${#files[@]}" -gt 0 ]; then
     start_step format "$here/format" --check "${files[@]}"
@@ -138,7 +144,7 @@ if [ "$changed" -eq 1 ]; then
   fi
   red=0
   finish_steps || red=1
-  if ! wait "$audit"; then
+  if ! job_passed "$audit_log.rc" "$audit"; then
     audit_red "$audit_log"
     red=1
   fi
@@ -158,7 +164,7 @@ pre_hash="$(tree_hash)"
 
 if [[ "$force" -eq 0 ]] && passes_held "$pre_hash" format lint build test; then
   audit_log="$(tmp_file bin-audit)"
-  if ! npm audit --audit-level=moderate >"$audit_log" 2>&1; then
+  if ! audit_packages >"$audit_log" 2>&1; then
     audit_red "$audit_log"
     exit 1
   fi
@@ -177,11 +183,11 @@ fi
 export FLOW_CHECKED_APP="$root"
 
 audit_log="$(tmp_file bin-audit)"
-npm audit --audit-level=moderate >"$audit_log" 2>&1 &
-audit=$!
-
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
+recorded "$audit_log.rc" audit_packages >"$audit_log" 2>&1 &
+audit=$!
+
 steps_init "$force" "$pre_hash" "$log" "$branch" 'npm warn|DeprecationWarning|^Warning: '
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
@@ -189,7 +195,7 @@ start_step build "$here/build"
 start_step test "$here/test" --all
 red=0
 finish_steps || red=1
-if ! wait "$audit"; then
+if ! job_passed "$audit_log.rc" "$audit"; then
   audit_red "$audit_log"
   red=1
 fi

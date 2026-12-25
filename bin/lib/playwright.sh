@@ -163,6 +163,9 @@ playwright_run() {
       const path = relative(cwd, resolve(config));
       const [here, inCi] = await Promise.all([list(path), process.env.CI ? undefined : list(path, { CI: "true" })]);
       for (const { message } of here.errors) say(config + ": Playwright cannot list its tests: " + brief(message));
+      if (here.errors.length === 0 && inCi?.errors.length > 0) {
+        console.error("bin/test: " + config + ": Playwright cannot list its tests when CI is set: " + brief(inCi.errors[0].message) + "; its limits there are not checked");
+      }
       const said = new Set();
       for (const [run, when] of [[here, ""], [inCi, " when CI is set"]]) {
         if (!run?.config || (run === inCi && run.errors.length > 0)) continue;

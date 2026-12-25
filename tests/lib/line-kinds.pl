@@ -67,21 +67,39 @@ sub docker_lines {
   return @found;
 }
 
+sub make_comment {
+  my ($text) = @_;
+  my ($rule, $set) = (0, 0);
+  while ($text =~ /\G(?:(\\+)(#?)|\$\$|\$(\((?:[^()]++|(?3))*+\)|(\{(?:[^{}]++|(?4))*+\}))|(\$[({])|([#;:=])|.)/gs) {
+    my ($slashes, $escaped, $open, $mark) = ($1, $2, $5, $6 // '');
+    return if defined $open || ($mark eq ';' && $rule);
+    return $+[0] - 1 if $mark eq '#' || ($escaped && length($slashes) % 2 == 0);
+    $rule = 1 if $mark eq ':' && !$set && $text !~ /\G:*=/gc;
+    $set = 1 if $mark eq '=';
+  }
+  return;
+}
+
 sub make_lines {
   my @lines = split /\n/, $_[0], -1;
+  my ($prefix) = $_[0] =~ /^\.RECIPEPREFIX\s*[:?]*=\s*(\S)/m;
+  my $recipe = defined $prefix ? qr/\A[\t\Q$prefix\E]/ : qr/\A\t/;
   my @found;
-  my ($define, $joined) = (0, 0);
-  for my $k (0 .. $#lines) {
+  my ($define, $next) = (0, 0);
+  while ($next < @lines) {
+    my $k = $next++;
     my $line = $lines[$k];
-    my $inside = $joined;
-    $joined = $line =~ /(?<!\\)(?:\\\\)*\\\z/;
-    next if $inside;
+    $line .= "\n" . $lines[$next++] while $line =~ /(?<!\\)(?:\\\\)*\\\z/ && $next < @lines;
+    my $inside = $define;
     $define++ if $line =~ /\A *(?:override +|export +)*define\b/;
-    if ($define) {
-      $define-- if $line =~ /\A *endef\b/;
-      next;
+    $define-- if $inside && $line =~ /\A *endef\b/;
+    next if $inside && $define;
+    if ($line =~ /\A\s*@?#/) {
+      push @found, $k + 1 if $k || $line !~ /\A#!/;
+    } elsif ($line !~ $recipe) {
+      my $at = make_comment($line) // next;
+      push @found, $k + 1 + (substr($line, 0, $at) =~ tr/\n//);
     }
-    push @found, $k + 1 if $line =~ /\A\s*@?#/ && ($k || $line !~ /\A#!/);
   }
   return @found;
 }

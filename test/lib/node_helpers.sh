@@ -247,6 +247,14 @@ test_playwright_held() {
 true cache-ci" "the compile caches of two listings that run at once"
   assert_eq "$(jq .projects[0].respectGitIgnore "$app/client/node_modules/pw-whole.json")" true \
     "whether git-ignored copies stay out where the config names no test folder"
+  jq '.errors = [{message: "Error: BASE_URL is required"}] | .suites = [] | del(.config)' "$app/client/node_modules/pw-own.json" \
+    >"$app/client/node_modules/pw-ci.json"
+  CI="" run_log held_probe "$app"
+  assert_rc 0 "a Playwright config that fails only when CI is set"
+  assert_eq "$(cat "${LAST_LOG}")" \
+    "bin/test: client/playwright.config.ts: Playwright cannot list its tests when CI is set: Error: BASE_URL is required; its limits there are not checked" \
+    "what a Playwright config that fails only when CI is set says"
+  rm "$app/client/node_modules/pw-ci.json"
   mkdir "$app/client/e2e/support"
   printf 'import { test } from "./support/index.js";\n' >"$app/client/e2e/cart.spec.js"
   printf 'export * from "./base";\n' >"$app/client/e2e/support/index.ts"

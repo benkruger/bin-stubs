@@ -34,6 +34,7 @@ app="${1:?app name required}"
 file="${2:?time file required}"
 took="${3:?seconds required}"
 load="${4:?apps run at once required}"
+company="${5:-$load}"
 for value in "$took" "$load"; do
   case "$value" in
     "" | *[!0-9]*)
@@ -48,41 +49,59 @@ if [ -z "$host" ]; then
   exit 0
 fi
 
+case "$company" in
+  "$load") when="with $load app(s) at once" ;;
+  alone) when="when it runs alone" ;;
+  *) when="beside $company" ;;
+esac
+
 line=""
 if [ -f "$file" ]; then
-  line="$(awk -v h="$host" -v n="$load" 'NF == 3 && $1 == h && $2 == n { print "@" $3; exit }' "$file")"
+  line="$(awk -v h="$host" -v n="$load" -v c="$company" '
+    function wider(names,   i, count, own) {
+      if (names c ~ /@/ || names ~ /^([0-9]+|alone)$/) return 0
+      count = c == "alone" ? 0 : split(c, own, "+")
+      for (i = 1; i <= count; i++) if (!index("+" names "+", "+" own[i] "+")) return 0
+      return 1
+    }
+    NF != 3 || $1 != h { next }
+    $2 == c && own == "" { own = "@" $3 }
+    $2 == n && old == "" { old = "@" $3 }
+    $3 ~ /^[0-9]+$/ && wider($2) && (low == "" || $3 + 0 < low) { low = $3 + 0 }
+    END { print (own != "" ? own : old != "" ? old : low != "" ? "+" low : "") }' "$file")"
 fi
-limit="${line#@}"
+limit="${line#[@+]}"
+[ "${line:0:1}" != + ] || when="$when, or with more beside it,"
 if [ -n "$line" ] && ! [[ "$limit" =~ ^[0-9]+$ ]]; then
-  echo "bin/_ci-timeout: $file line for $host with $load app(s) at once is not a whole number of seconds: '$limit'" >&2
+  echo "bin/_ci-timeout: $file line for $host $when is not a whole number of seconds: '$limit'" >&2
   exit 2
 fi
 
 if [ -n "$limit" ] && [ $((took * 5)) -gt $((limit * 6)) ] && [ $((took - limit)) -ge 5 ]; then
-  echo "bin/ci: $app took ${took}s, more than 20% and at least 5s over its ${limit}s for $host with $load app(s) at once in $file" >&2
+  echo "bin/ci: $app took ${took}s, more than 20% and at least 5s over its ${limit}s for $host $when in $file" >&2
   exit 1
 fi
 
 branch="$(git -C "$(dirname "$file")" branch --show-current 2>/dev/null || true)"
 if [ "$branch" = main ]; then
-  echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host with $load app(s) at once, kept on main)"
+  echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when, kept on main)"
   exit 0
 fi
 
 keep="$took"
-[ "${limit:-0}" -le "$keep" ] || keep="$limit"
+[ "${line:0:1}" = + ] || [ "${limit:-0}" -le "$keep" ] || keep="$limit"
 
 # shellcheck source=lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
 next="$(tmp_file bin-ci-timeout)"
 if [ -f "$file" ]; then
-  awk -v h="$host" -v n="$load" -v s="$keep" '
+  awk -v h="$host" -v n="$company" -v s="$keep" '
     $1 == h && (NF != 3 || $2 == n) { if (!done) print h " " n " " s; done = 1; next }
     $1 !~ /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ { next }
     { print }
     END { if (!done) print h " " n " " s }' "$file" >"$next"
 else
-  printf '%s %s %s\n' "$host" "$load" "$keep" >"$next"
+  printf '%s %s %s\n' "$host" "$company" "$keep" >"$next"
 fi
 cat "$next" >"$file"
-echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host with $load app(s) at once)"
+echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when)"

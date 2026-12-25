@@ -86,14 +86,16 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   `bin/lint` where ESLint reads the file. They read Bash, CSS, SCSS, Less,
   Dockerfiles, `.env` files, HTML, INI, `setup.cfg`, JavaScript, TypeScript,
   Svelte, JSON, Makefiles, notebooks, Python, Ruby, Rust, Swift, `.xcconfig`,
-  TOML and YAML. In INI, `setup.cfg` and Makefiles a `#` can be part of a
-  value or a command, so only a line that is all comment counts.
+  TOML and YAML. In INI, `setup.cfg` and a Makefile's recipes a `#` can be
+  part of a value or a command, so only a line that is all comment counts.
+  Elsewhere in a Makefile a comment at a line's end fails too, `target: ## help`
+  included.
 - **Every test runs.** The guards fail a test marked skipped, focused, todo
   or expected to fail. They also fail a setting that leaves tests out of the
   run and a time limit set on a whole suite, higher or lower, in a config or
-  with a test command's `--timeout`; only one test may have its own, as a
-  fixed number. `bin/test` asks Vitest, Mocha and Playwright themselves
-  which settings they run with and which tests they leave out.
+  with a test command's `--timeout` or Mocha's `-t`; only one test may have
+  its own, as a fixed number. `bin/test` asks Vitest, Mocha and Playwright
+  themselves which settings they run with and which tests they leave out.
 - **Pinned toolchains and packages.** Each app pins its toolchain:
   `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
   `.xcode-version`. Only `bin/dependencies` installs packages, and every other
@@ -128,10 +130,14 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   and with no download, so its tests run the branch's code. It names the
   files git ignores that the worktree lacks, such as `.env`, and copies none.
 - `bin/ci --changed` works only on the files changed since the last commit.
-- `.ci-timeout` records each app's full-run time per machine and load. A run
-  more than 20% and 5 seconds slower fails, so the gate stays fast. A faster
-  run never lowers the recorded time. A Rust or iOS run that had to build its
-  packages first, as in a new worktree or after an update, is not timed.
+- `.ci-timeout` records each app's full-run time per machine and per what ran
+  with it: the other apps, the repo's suite, or nothing. A run more than 20%
+  and 5 seconds over the time recorded for the same company fails, so the gate
+  stays fast. Company with no time of its own is held to the lowest time
+  recorded with all of it and more, if there is one. A faster run never lowers
+  the recorded time. A Rust or iOS run that had to build its packages first, as
+  in a new worktree or after an update, is not timed, and neither is an app
+  when another one, or the suite, ran beside it without a full pass.
 
 ### Tuned to the computer it runs on
 
@@ -312,7 +318,8 @@ apps below a top-level folder, and a default branch other than `main`.
 ## Scripts
 
 - `bin/ci` runs the four steps for every app and prints PASS, FAIL or SKIP
-  per app. One FAIL fails the gate.
+  per app. One FAIL fails the gate. Its one trip to the network is
+  `npm audit`, which fails after 20 seconds without an answer.
 - `bin/ci --changed` runs the four steps on what changed since the last commit;
   `--files` prints the list.
 - `bin/format` rewrites unformatted code; `--check` reports it and rewrites
@@ -324,7 +331,8 @@ apps below a top-level folder, and a default branch other than `main`.
 - `bin/open` starts a web app on 127.0.0.1; `bin/qa` runs its end-to-end tests
   outside `bin/ci`.
 - `bin/scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
-  `files <pathspec>`.
+  `files <pathspec>`. `grep` searches the repo, and reads piped text only when
+  given `-` as its path.
 - `bin/query "<sql>"` runs a read-only database query. It refuses a role that
   can change anything, and says what that role can change.
 - `bin/tune` times `bin/ci` at each setting on this computer and saves the

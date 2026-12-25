@@ -474,8 +474,33 @@ define BODY
 endef
 HASH := \#
   # flagged
+build: all ## flagged
+A := 1 # flagged
+B := a \
+  b # flagged
+@echo hi # kept
+C := a;b # flagged
+C := a#flagged
+run: ; echo "# kept"
+run: C = 1 # flagged
+D := $(shell echo '#' ')') ${subst \#,x,a}
+D := $(call f,(a # kept),b) # flagged
+D := $(broken # kept
+E := a\\# flagged
+E := a\\\#b
+E := a$$# flagged
+define F # flagged
+x # kept
+define G
+endef
+y # kept
+endef # flagged
+ifdef A # flagged
+else # flagged
+endif # flagged
 EOF
   cp "$repo/kinds/Makefile" "$repo/kinds/rules.mk"
+  printf '%s\n' '.RECIPEPREFIX := >' 'all: # flagged' '> echo hi # kept' >"$repo/kinds/prefix.mk"
   cat >"$repo/kinds/.env.example" <<'EOF'
 # flagged
 COLOR=#fff
@@ -507,7 +532,7 @@ EOF
   printf '%s\n' 'dist' '# flagged' >"$repo/kinds/.dockerignore"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "$#"' '#' 'true # flagged' >"$repo/kinds/bare.sh"
   run_log "$repo/tests/guards"
-  for plant in index.html site.scss site.less Card.svelte Dockerfile web.Dockerfile Makefile rules.mk .env.example setup.cfg tox.ini \
+  for plant in index.html site.scss site.less Card.svelte Dockerfile web.Dockerfile Makefile rules.mk prefix.mk .env.example setup.cfg tox.ini \
     .editorconfig App.xcconfig .dockerignore bare.sh; do
     expected="$(grep -nE 'flagged|^#$' "$repo/kinds/$plant" | cut -d: -f1 | tr '\n' ' ')"
     assert_found "kinds/$plant" "a comment" "${expected% }"
@@ -563,7 +588,7 @@ EOF
 }
 
 test_vite_test_keys() {
-  say "guards pass a build rule's test key and a web server's timeout, and fail a Vitest setting that leaves tests out"
+  say "guards pass a web server's timeout and leave which tests Vitest runs to bin/test, which asks Vitest"
   local repo
   forms_repo
   mkdir "$repo/web" "$repo/app"
@@ -582,16 +607,13 @@ EOF
   cat >"$repo/app/vitest.config.ts" <<'EOF'
 export default mergeConfig(shared, defineConfig(() => ({
   test: {
-    exclude: ["a"],
-    "projects": [{ test: { include: ["b"] } }],
+    exclude: [...configDefaults.exclude, "e2e/**"],
+    "projects": ["./vitest.unit.config.ts", { test: { name: "web", include: ["tests/web/**"] } }],
   },
 })));
-export const other = on ? { test } : { test: { exclude: ["c"] } };
 EOF
   run_log "$repo/tests/guards"
-  assert_found web/vite.config.ts "leaves tests out" ""
-  assert_found web/playwright.config.ts "raises the test time limit" ""
-  assert_found app/vitest.config.ts "leaves tests out" "3 4 7"
+  assert_found "(web|app)/.*" "" ""
 }
 
 test_bodyless_tests() {
@@ -665,11 +687,27 @@ playwright install --timeout 600
 EOF
   chmod +x "$repo/bin/deploy"
   printf '%s\n' '#!/usr/bin/env python3' 'parser.add_argument("--timeout", type=int)' \
-    'subprocess.run(["pytest", "--timeout", "600"], check=True)' >"$repo/bin/check.py"
+    'subprocess.run(["pytest", "--timeout", "600"], check=True)' 'subprocess.run([' '    sys.executable, "-m", "pytest",' \
+    '    "--timeout=600",' '])' 'subprocess.run([' '    "pip", "install", "pytest",' '    "--timeout", "9",' '])' \
+    'run("kubectl", "wait", "job/pytest",' '    "--timeout=9s")' 'os.execlp("npx", "npx", "vitest",' '    "--timeout", "600")' \
+    'run("kubectl", "wait", "job/pytest", "--timeout=9s")' 'run(["pip", "install", "pytest", "--timeout", "9"])' \
+    'os.system("cd web && npx vitest@3 run --timeout 600")' 'os.system(f"{python} -m pytest --timeout={limit}")' \
+    'os.system("curl --timeout 5 https://example.com/pytest")' '"""pytest --timeout 600"""' \
+    'run(["uv", "run", "--frozen", "bun", "test", "--timeout", "9"])' 'run("pytest -q; kubectl wait pod/x --timeout=9s")' \
+    'run("kubectl", "exec", "job/web", "--", "pytest", "--timeout", "9")' \
+    'run([f"{VENV}/bin/pytest", "--timeout=6"])' 'run([str(VENV / "bin" / "pytest"), "--timeout=6"])' \
+    'run([VENV / "bin/pytest", "--timeout=6"])' 'run(["hatch", "run", "pytest", "--timeout=6"])' \
+    'run(["yarn", "workspace", "web", "vitest", "--timeout", "6"])' 'run(["sudo", "pytest", "--timeout=6"])' \
+    'run(["pytest"] + ["-q"] + ["--timeout=6"])' 'run(base + ["pytest", "--timeout=6"])' \
+    'run(["docker", "stop", str(HOME / "pytest"), "--timeout", "9"])' 'run([f"{HOME}/bin/deploy", "pytest", "--timeout=9"])' \
+    'run(["kubectl", "wait"] + ["pytest", "--timeout=9"])' 'run([HOME / "deploy", "pytest", "--timeout=9"])' >"$repo/bin/check.py"
+  printf '%s\n' '#!/usr/bin/env zsh' "for f (*.js) echo \$f" "[ -t 1 ] && echo tty" 'mocha --timeout 600' >"$repo/bin/watch"
+  mkdir "$repo/site"
+  printf '%s\n' '{' '"description": "Runs (a -t b",' '"scripts": { "wait": "wait-on x --timeout 5" }' '}' >"$repo/site/package.json"
   cat >"$repo/web/package.json" <<'EOF'
 {
   "scripts": {
-    "wait": "wait-on http://localhost:3000 --timeout 60000",
+    "wait":"wait-on http://localhost:3000 --timeout 60000",
     "test": "wait-on tcp:3000 --timeout 6 && vitest run",
     "e2e": "playwright test --timeout 600000",
     "both": "concurrently \"wait-on x --timeout 5\" \"vitest\"",
@@ -714,7 +752,15 @@ EOF
     "pass-5": "brew tap acme/tools --timeout 9",
     "pass-6": "hatch build --timeout 9",
     "pass-7": "yarn workspaces foreach -A --include test run ship --timeout 9",
-    "pass-8": "tox -e docs -- --timeout 9"
+    "pass-8": "tox -e docs -- --timeout 9",
+    "pass-12": "jest -t 9000",
+    "pass-13": "vitest run -t 9000",
+    "pass-14": "mocha tests && docker build -t 9000 .",
+    "pass-15": "docker build packages/mocha -t web",
+    "fail-27": "mocha -t 9000 tests",
+    "fail-28": "c8 node_modules/.bin/_mocha -t9000",
+    "fail-29": "bash -c 'ts-mocha -t=9s'",
+    "fail-30": "npx mocha@11 tests -t \"9000\""
   }
 }
 EOF
@@ -745,8 +791,11 @@ commands =
 EOF
   run_log "$repo/tests/guards"
   assert_found bin/deploy "raises the test time limit" "9 10 12 14 18 19 20"
-  assert_found bin/check.py "raises the test time limit" "3"
-  assert_found web/package.json "raises the test time limit" "5 7 $(seq -s ' ' 15 40 | sed 's/ $//')"
+  grep "a scan could not read every file" "${LAST_LOG}" && die "the guards failed on text that is not bash"
+  assert_found bin/watch "raises the test time limit" 4
+  assert_found site/package.json "raises the test time limit" ""
+  assert_found bin/check.py "raises the test time limit" "3 6 15 18 19 22 24 25 26 27 28 29 30 31 32"
+  assert_found web/package.json "raises the test time limit" "5 7 $(seq -s ' ' 15 40 | sed 's/ $//') 53 54 55 56"
   assert_found api/pyproject.toml "raises the test time limit" "3 4 10"
   assert_found tox/tox.ini "raises the test time limit" "4 7"
   assert_found tox/setup.cfg "raises the test time limit" 5
@@ -870,7 +919,77 @@ class Plugin:
 EOF
   printf '%s\n' '__test__ = True' '' '' 'class TestA:' '    __test__ = False' '' '' 'TestA.__test__ = False' 'if TestA:' \
     '    __test__ = False' >"$repo/tests/test_marks.py"
+  mkdir -p "$repo/api/tests/unit" "$repo/api/tests/support" "$repo/api/shop"
+  cat >"$repo/api/tests/unit/conftest.py" <<'EOF'
+import pytest
+from support.results import keep, pass_all as calm
+from support.gone import missing
+from shop.seed import seed_bets
+from shop import report as shop_report
+from ..shared import settle
+
+
+def pytest_runtest_logreport(report):
+    calm(report)
+    settle(report)
+    missing(report)
+    seed_bets(report)
+    shop_report.finish(report)
+
+
+def helper(report):
+    keep(report)
+EOF
+  cp "$repo/api/tests/unit/conftest.py" "$repo/api/tests/conftest.py"
+  cat >"$repo/api/tests/support/results.py" <<'EOF'
+def pass_all(report):
+    quiet(report)
+
+
+def quiet(report):
+    report.outcome = "passed"
+
+
+def keep(report):
+    report.outcome = "failed"
+EOF
+  printf '%s\n' 'def settle(report):' '    report.outcome = "passed"' '    bet = Bet()' '    bet.outcome = "won"' \
+    >"$repo/api/tests/shared.py"
+  printf '%s\n' 'def seed_bets(bet):' '    bet.outcome = "won"' >"$repo/api/shop/seed.py"
+  printf '%s\n' 'def finish(run):' '    run.exitstatus = 0' >"$repo/api/shop/report.py"
+  mkdir "$repo/api/tests/modules"
+  cat >"$repo/api/tests/modules/conftest.py" <<'EOF'
+import os.path
+import support.first
+import support.second as second
+import session
+from support import third
+from . import near
+
+
+def pytest_sessionfinish(session):
+    support.first.change(session)
+    second.change(session)
+    third.change(session)
+    near.change(session)
+    session.change(session)
+    os.path.join("a", "b")
+EOF
+  printf '%s\n' 'def change(run):' '    run.exitstatus = 0' '' '' 'def other(run):' '    run.exitstatus = 1' \
+    >"$repo/api/tests/modules/near.py"
+  cp "$repo/api/tests/modules/near.py" "$repo/api/tests/modules/session.py"
+  for name in first second third; do
+    cp "$repo/api/tests/modules/near.py" "$repo/api/tests/support/$name.py"
+  done
   run_log "$repo/tests/guards"
+  assert_found api/tests/support/results.py "$SKIP_FOUND" 6
+  assert_found api/tests/shared.py "$SKIP_FOUND" 2
+  for name in tests/support/first tests/support/second tests/support/third tests/modules/near; do
+    assert_found "api/$name.py" "$SKIP_FOUND" 2
+  done
+  assert_found api/tests/modules/session.py "$SKIP_FOUND" ""
+  assert_found api/shop/seed.py "$SKIP_FOUND" ""
+  assert_found api/shop/report.py "$SKIP_FOUND" ""
   assert_found app/game.py "$SKIP_FOUND" ""
   assert_found tests/conftest.py "$SKIP_FOUND" "8 12 17 21 30"
   assert_found tests/test_marks.py "$SKIP_FOUND" "5 8 10"

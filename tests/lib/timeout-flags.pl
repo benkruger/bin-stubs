@@ -1,12 +1,14 @@
 use strict;
 use warnings;
 use FindBin;
-use IPC::Open2;
+use IPC::Open3;
 use JSON::PP;
-require "$FindBin::Bin/toml.pl";
+require "$FindBin::Bin/../../bin/lib/toml.pl";
 
 my $flag = qr/\A--timeout(?:=|\z)/;
-my $runner = qr/py\.test|pytest|vitest|jest|_?mocha(?:\.js)?|ts-mocha|ava|borp|electron-mocha|mochapack/;
+my $hint = qr/--timeout\b|\s-t[\s=\d]/;
+my $mocha = qr/_?mocha(?:\.js)?|ts-mocha|electron-mocha|mochapack/;
+my $runner = qr/py\.test|pytest|vitest|jest|ava|borp|$mocha/;
 my $named = qr/(?<![\w.-])(?:$runner|playwright|bun)(?![\w-])/;
 my $manager = qr/npm|yarn|pnpm|bun|turbo|lerna|nx|hatch/;
 my $valued = qr/\A(?:-w|--workspace|--prefix|-C|--dir|--cwd|--filter|-F|-e|--env|--include|--exclude|--from|-j|--jobs)\z/;
@@ -14,7 +16,8 @@ my (%found, %scripts, %tests);
 
 sub shell_tree {
   my ($code) = @_;
-  my $pid = open2(my $out, my $in, 'shfmt', '-ln', 'bash', '--to-json');
+  open my $unread, '>', '/dev/null' or die "/dev/null: $!\n";
+  my $pid = open3(my $in, my $out, '>&' . fileno $unread, 'shfmt', '-ln', 'bash', '--to-json');
   local $SIG{PIPE} = 'IGNORE';
   binmode $in, ':utf8';
   print $in $code;
@@ -114,6 +117,12 @@ sub runs_tests {
   return 0;
 }
 
+sub mocha_limit {
+  my ($value, @before) = @_;
+  return 0 unless $value =~ /\A-t[ =]?\d+(?:ms|s|m|h)?\z/;
+  return grep { $_->[0] =~ m{(?:\A|/)$mocha(?:\@.*)?\z} } @before;
+}
+
 sub command_lines {
   my ($code, $first, $level) = @_;
   my $tree = shell_tree($code);
@@ -138,9 +147,11 @@ sub command_lines {
     my @words = map { words($_, \%vars, 0) } @{ $node->{Args} // [] };
     for my $k (0 .. $#words) {
       my ($text, $line) = @{ $words[$k] };
-      if ($text =~ /\s/ && $text =~ /--timeout\b/ && $level < 3) {
+      if ($text =~ /\s/ && $text =~ $hint && $level < 3) {
         command_lines($text, $first + $line - 1, $level + 1);
       } elsif ($text =~ $flag && runs_tests(@words[0 .. $k])) {
+        $found{ $first + $line - 1 } = 1;
+      } elsif (mocha_limit($text eq '-t' && $k < $#words ? "-t $words[$k + 1][0]" : $text, @words[0 .. $k])) {
         $found{ $first + $line - 1 } = 1;
       }
     }
@@ -153,7 +164,7 @@ sub package_lines {
   %scripts = %{ $package->{scripts} } if ref $package eq 'HASH' && ref $package->{scripts} eq 'HASH';
   while ($text =~ /"((?:[^"\\]|\\.)*)"/gs) {
     my ($raw, $at) = ($1, $-[0]);
-    next unless $raw =~ /--timeout\b/;
+    next unless $raw =~ $hint;
     my $code = eval { JSON::PP->new->allow_nonref->decode(qq("$raw")) } // next;
     my $line = (substr($text, 0, $at) =~ tr/\n//) + 1;
     my %kept = %found;
@@ -215,7 +226,7 @@ my ($file) = @ARGV;
 open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!\n";
 my $text = do { local $/; <$fh> } // '';
 close $fh;
-exit unless $text =~ /--timeout\b/;
+exit unless $text =~ $hint;
 if ($file =~ /(?:\A|\/)package\.json\z/) {
   package_lines($text);
 } elsif ($file =~ /\.toml\z/) {

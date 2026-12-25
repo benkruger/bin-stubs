@@ -1,26 +1,31 @@
 #!/usr/bin/env bash
 
+APPS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 workspace_member() {
   local d="${1%/}" parent
   [ -f "$d/Cargo.toml" ] && [ -f "$d/../Cargo.toml" ] || return 1
   parent="$(cd "$d/.." && pwd)"
   perl -MCwd=abs_path -MFile::Glob=bsd_glob -e '
-    my ($root, $name) = @ARGV;
+    my ($root, $name, $lib) = @ARGV;
+    require "$lib/toml.pl";
     $root = abs_path($root);
     sub manifest {
-      open my $fh, "<", "$_[0]/Cargo.toml" or return "";
-      local $/;
-      my $text = <$fh>;
-      return defined $text ? $text : "";
+      my @found = eval { toml_file("$_[0]/Cargo.toml") };
+      for my $entry (@found) {
+        utf8::encode($_) for $entry->{value}, @{ $entry->{path} };
+      }
+      return @found;
     }
-    my $text = manifest($root);
-    $text =~ /^\[workspace\][ \t]*$/m or exit 1;
-    my ($table) = $text =~ /^\[workspace\][ \t]*\n(.*?)(?=^\[|\z)/ms;
-    $table = "" unless defined $table;
+    my @top = manifest($root);
+    exit 1 unless grep { $_->{path}[0] eq "workspace" } @top;
+    our %shared;
     my %list;
-    for my $key (qw(members exclude)) {
-      my ($items) = $table =~ /^[ \t]*\Q$key\E[ \t]*=[ \t]*\[(.*?)\]/ms;
-      $list{$key} = [defined $items ? $items =~ /["\x27]([^"\x27]*)["\x27]/g : ()];
+    for my $entry (grep { $_->{type} eq "string" } @top) {
+      my ($table, $key, @rest) = @{ $entry->{path} };
+      next unless $table eq "workspace" && @rest;
+      push @{ $list{$key} }, $entry->{value} if $rest[0] eq "[]";
+      $shared{ $rest[0] } = $entry->{value} if $key eq "dependencies" && @rest == 2 && $rest[1] eq "path";
     }
     my $matches = sub {
       my ($path, $glob) = @_;
@@ -32,56 +37,29 @@ workspace_member() {
     my $excluded = sub { my $p = shift; grep { $matches->($p, $_) } @{ $list{exclude} } };
     exit 1 if $excluded->($name);
     exit 0 if grep { $matches->($name, $_) } @{ $list{members} };
-    my @queue = $text =~ /^\[package\][ \t]*$/m ? (".") : ();
+    my @queue = (grep { $_->{path}[0] eq "package" } @top) ? (".") : ();
     chdir $root or exit 1;
     for my $glob (@{ $list{members} }) {
       for my $dir (bsd_glob($glob)) {
         push @queue, $dir if -f "$dir/Cargo.toml";
       }
     }
-    our $key = qr/(?:\bpath|"path"|\x27path\x27)/;
-    my %shared;
-    my $owner = "";
-    for my $line (split /\n/, $text) {
-      if ($line =~ /^\s*\[\s*workspace\.dependencies\s*\]/) {
-        $owner = "*";
-      } elsif ($line =~ /^\s*\[\s*workspace\.dependencies\.([\w-]+)\s*\]/) {
-        $owner = $1;
-      } elsif ($line =~ /^\s*\[/) {
-        $owner = "";
-      } elsif ($owner eq "*" && $line =~ /^\s*([\w-]+)\s*(?:\.\s*$key\s*=|=\s*\{[^}]*$key\s*=)\s*["\x27]([^"\x27]+)/) {
-        $shared{$1} = $2;
-      } elsif ($owner ne "" && $owner ne "*" && $line =~ /^\s*$key\s*=\s*["\x27]([^"\x27]+)/) {
-        $shared{$owner} = $1;
-      }
-    }
     sub dependencies {
-      my ($dir, $shared) = @_;
-      my ($table, @paths) = ("");
-      for my $line (split /\n/, manifest($dir)) {
-        if ($line =~ /^\s*\[\[?\s*([^\]]+?)\s*\]\]?/) {
-          $table = $1;
-          next;
-        }
-        next if $table =~ /\Aworkspace(?:\.|\z)/;
-        while ($line =~ /$key\s*=\s*["\x27]([^"\x27]+)["\x27]/g) {
-          push @paths, "$dir/$1";
-        }
-        my $kind = qr/(?:target\..+\.)?(?:dev-|build-)?dependencies/;
-        my $name;
-        if ($table =~ /\A$kind\z/) {
-          ($name) = $line =~ /^\s*([\w-]+)\s*(?:\.\s*workspace\s*=|=\s*\{[^}]*\bworkspace\s*=)\s*true\b/;
-        } elsif ($table =~ /\A$kind\.([\w-]+)\z/) {
-          my $sub = $1;
-          $name = $sub if $line =~ /^\s*workspace\s*=\s*true\b/;
-        }
-        push @paths, "$root/$shared->{$name}" if defined $name && defined $shared->{$name};
+      my ($dir) = @_;
+      my @paths;
+      for my $entry (manifest($dir)) {
+        my ($type, $value, @path) = (@$entry{qw(type value)}, @{ $entry->{path} });
+        next if $path[0] eq "workspace";
+        push @paths, "$dir/$value" if $type eq "string" && $path[-1] eq "path";
+        next unless @path > 2 && $path[-1] eq "workspace" && $value eq "true";
+        next unless $path[-3] =~ /\A(?:dev-|build-)?dependencies\z/ && defined $shared{ $path[-2] };
+        push @paths, "$root/$shared{ $path[-2] }";
       }
       return @paths;
     }
     my %seen = map { $_ => 1 } @queue;
     while (defined(my $dir = shift @queue)) {
-      for my $path (dependencies("$root/$dir", \%shared)) {
+      for my $path (dependencies("$root/$dir")) {
         my $real = abs_path($path);
         next unless defined $real && -f "$real/Cargo.toml" && index($real, "$root/") == 0;
         my $rel = substr($real, length("$root/"));
@@ -91,7 +69,7 @@ workspace_member() {
       }
     }
     exit 1;
-  ' "$parent" "${d##*/}"
+  ' "$parent" "${d##*/}" "$APPS_LIB"
 }
 
 app_folders() {

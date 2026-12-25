@@ -5,22 +5,24 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${APP_DIR:-$here/../..}"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/cpus.sh
+. "$here/../lib/cpus.sh"
 
 echo "  → updating gems (bundle update --all)"
 bundle update --all
 
 logs="$(tmp_dir bin-rails-dependencies)"
-bundle exec bundler-audit check --update >"$logs/audit" 2>&1 &
+recorded "$logs/audit.rc" bundle exec bundler-audit check --update >"$logs/audit" 2>&1 &
 audit=$!
-bundle exec brakeman --quiet --no-pager --exit-on-warn --exit-on-error >"$logs/brakeman" 2>&1 &
+recorded "$logs/brakeman.rc" bundle exec brakeman --quiet --no-pager --exit-on-warn --exit-on-error >"$logs/brakeman" 2>&1 &
 brakeman=$!
 status=0
 
 echo "  → rails (bundler-audit)"
-wait "$audit" || status=$?
+job_passed "$logs/audit.rc" "$audit" || status=$?
 cat "$logs/audit"
 
 echo "  → rails (brakeman)"
-wait "$brakeman" || status=$?
+job_passed "$logs/brakeman.rc" "$brakeman" || status=$?
 cat "$logs/brakeman"
 exit "$status"

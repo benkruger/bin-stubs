@@ -2,7 +2,7 @@ use strict;
 use warnings;
 
 my %escape = (b => "\b", t => "\t", n => "\n", f => "\f", r => "\r", e => "\e", '"' => '"', '\\' => '\\');
-my $gap = qr/(?:[ \t\r\n]|#[^\n]*)*/;
+my $gap = qr/(?:[ \t\r\n]|#[^\n]*+)*+/;
 
 sub toml_basic {
   my ($text, $many) = @_;

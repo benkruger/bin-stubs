@@ -60,7 +60,62 @@ sub forces_branch {
   return 0;
 }
 
-my %GIT_WRITERS = map { $_ => 1 } qw(cp mv ln install rsync tee rm dd);
+our %GIT_WRITERS = map { $_ => 1 } qw(cp mv ln install rsync tee rm dd);
+our ($folder, $folder_known, $branch_known) = ("", 1, 1);
+my %PULL_VALUE = map { $_ => 1 } qw(-s -X -o -j --strategy --strategy-option --server-option --jobs --depth --deepen
+  --shallow-since --shallow-exclude --upload-pack --refmap --negotiation-tip --cleanup);
+
+sub this_repo {
+  my ($text) = @_;
+  return defined $text && $text =~ m{\A\.(?:/+\.?)*\z};
+}
+
+sub from_folder {
+  my ($text) = @_;
+  my $path = $text =~ m{\A[/~\$]} ? $text : "$folder$text";
+  $path =~ s{/(?:\.?/)+}{/}g;
+  $path =~ s{\A\./|/\.\z}{}g;
+  1 while $path =~ s{(\A|/)(?!\.\./)[^/\$]+/\.\.(?:/|\z)}{$1};
+  return $path;
+}
+
+sub change_folder {
+  my ($word, @rest) = @_;
+  my ($to) = grep { $_->{t} !~ /\A-./s } @rest;
+  $to = { t => "~", lit => 0 } if !$to || $word eq "popd" || $to->{t} eq "-";
+  $folder_known = $to->{lit} && ($folder_known || $to->{t} =~ m{\A/});
+  $folder = from_folder("$to->{t}/");
+}
+
+sub in_folder {
+  my ($text) = @_;
+  return $folder =~ m{(?:\A|/)\.git/} ? from_folder($text) : $text;
+}
+
+sub change_branch {
+  my ($elsewhere, @texts) = @_;
+  @texts = grep { !/\A(?:-q|--quiet)\z/ } @texts;
+  my $main = @texts == 1 && $texts[0] eq "main";
+  $branch_known = $main ? "main $folder" : 0 unless $main && $elsewhere;
+}
+
+sub check_pull {
+  my ($dirs, @rest) = @_;
+  my ($k, @named) = (0);
+  while ($k < @rest) {
+    if ($rest[$k]{t} =~ /\A-/) {
+      $k = read_options(\@rest, $k, \%PULL_VALUE, {}, sub { });
+    } else {
+      push @named, $rest[$k++];
+    }
+  }
+  shift @named;
+  return unless $folder_known && $branch_known;
+  return unless grep { $_->{t} !~ m{\$|\A\+?(?:(?:refs/)?heads/)?(?:main|HEAD)(?::|\z)} } @named;
+  my @at = $folder eq "" ? () : ("-C", $folder);
+  block("merge") if $branch_known eq "main $folder" && !@$dirs;
+  block("merge") if quietly("git", @at, @$dirs, "symbolic-ref", "--short", "HEAD") eq "main";
+}
 
 sub braces {
   my ($text) = @_;
@@ -108,6 +163,7 @@ sub rsync_to {
 sub writes_git {
   my ($word, @rest) = @_;
   return 0 unless $GIT_WRITERS{$word};
+  @rest = map { $_->{t} =~ /\A-/ ? $_ : { %$_, t => in_folder($_->{t}) } } @rest;
   return grep { $_->{t} =~ /\Aof=(.*)\z/s && git_held($1) } @rest if $word eq "dd";
   my @operands = grep { $_->{t} !~ /\A-/ } @rest;
   return 1 if $word =~ /\A(?:mv|tee|rm)\z/ && grep { git_held($_->{t}) } @operands;

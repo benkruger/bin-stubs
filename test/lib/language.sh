@@ -23,7 +23,7 @@ build_template() {
 }
 
 shared_template() {
-  local dir="$BIN_TEST_SHARED/template-$lang"
+  local dir="$BIN_TEST_SHARED/template-$lang" tries=0
   if mkdir "$dir" 2>/dev/null; then
     if (
       build_template "$dir"
@@ -37,6 +37,8 @@ shared_template() {
   fi
   while [ ! -f "$dir/repo" ]; do
     [ ! -f "$dir/failed" ] || die "the shared $lang app did not build: $(cat "$dir/build.log")"
+    tries=$((tries + 1))
+    [ "$tries" -le 300 ] || die "the shared $lang app was not built after 300s: $(cat "$dir/build.log")"
     sleep 1
   done
   TEMPLATE="$(cat "$dir/repo")"
@@ -110,7 +112,7 @@ section_sentinels() {
   saved="$(passes_of "$repo")"
   assert_eq "$(sed -E 's/-[0-9a-f]{64}$//' <<<"$saved" | sort -u | tr '\n' ' ')" "./build ./format ./lint ./test " \
     "the passes $lang saved, each named by its step and hash"
-  expect_ok leaf "$app" "$lang" ci
+  npm_config_registry=http://127.0.0.1:1/ expect_ok leaf "$app" "$lang" ci
   grep -q "sentinel written" "${LAST_LOG}" && die "$lang second run rewrote the sentinel"
   assert_eq "$(passes_of "$repo")" "$saved" "$lang skip changed the hash"
   echo "sibling" >"$repo/NOTES.txt"
@@ -290,6 +292,7 @@ section_audit() {
   fi
   committed_app
   audit_on_skip "$app" "$lang"
+  export REAL_AUDIT=1
   (cd "$app" && npm pkg set dependencies.lodash=4.17.20)
   rm "$app/package-lock.json"
   expect_fail leaf "$app" "$lang" ci --force
@@ -299,6 +302,89 @@ section_audit() {
   grep -q "npm audit found a moderate or worse advisory" "${LAST_LOG}" ||
     die "$lang let a package with an advisory through"
   grep -qE "^lodash +" "${LAST_LOG}" || die "$lang audit failed without naming lodash's advisory"
+}
+
+silent_server() {
+  local tries=0
+  perl -MIO::Socket::INET -e '
+    my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 50) or die "listen: $!\n";
+    open my $out, ">", "$ARGV[0].new" or die "$ARGV[0]: $!\n";
+    print $out $server->sockport;
+    close $out;
+    rename "$ARGV[0].new", $ARGV[0];
+    alarm 300;
+    my @held;
+    while (my $client = $server->accept) { push @held, $client }' "$WORK/silent-port" >/dev/null 2>&1 &
+  SILENT_PID=$!
+  until [ -s "$WORK/silent-port" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 300 ] || die "the silent server did not start"
+    sleep 0.1
+  done
+  SILENT_URL="http://127.0.0.1:$(<"$WORK/silent-port")/"
+}
+
+section_silent_ci() {
+  local repo app held how args pids=()
+  committed_app
+  held="$app"
+  expect_ok leaf "$held" "$lang" ci
+  silent_server
+  export REAL_AUDIT=1
+  for how in held full changed; do
+    args=()
+    case "$how" in
+      held) app="$held" ;;
+      full) committed_app ;;
+      changed)
+        committed_app
+        formatted_edit "$app" "$lang"
+        args=(--changed)
+        ;;
+    esac
+    repo="$(git -C "$app" rev-parse --show-toplevel)"
+    (
+      rc=0
+      within 120 env APP_DIR="$app" npm_config_registry="$SILENT_URL" \
+        "$repo/bin/_$lang/ci" ${args[@]+"${args[@]}"} >"$WORK/silent-$how" 2>&1 || rc=$?
+      printf '%s\n' "$rc" >"$WORK/silent-$how.rc"
+    ) &
+    pids+=("$!")
+  done
+  wait "${pids[@]}"
+  kill "$SILENT_PID"
+  for how in held full changed; do
+    LAST_LOG="$WORK/silent-$how"
+    assert_eq "$(<"$WORK/silent-$how.rc")" 1 "$lang ci ($how) with a registry that never answers"
+    assert_eq "$(tail -n 1 "${LAST_LOG}")" "bin/ci: gate RED (main) — the network did not answer npm audit (above)." \
+      "the last line of $lang ci ($how) with a registry that never answers"
+  done
+  grep -qF "[4/4] test ✓" "$WORK/silent-full" || die "$lang ci lost its steps to a registry that never answers"
+}
+
+test_dependencies_silent() {
+  say "bin/dependencies stops waiting on a server that never answers"
+  local repo rc=0 stubs="$WORK/silent-stubs"
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_bin "$repo"
+  mkdir -p "$repo/api" "$stubs"
+  printf '[package]\nname = "api"\nversion = "0.1.0"\nedition = "2021"\n' >"$repo/api/Cargo.toml"
+  silent_server
+  cat >"$stubs/cargo" <<EOF
+#!/usr/bin/env bash
+echo "npm waits \$(npm config get fetch-timeout)ms, then retries \$(npm config get fetch-retries) time(s)"
+echo "Bundler retries \$BUNDLE_RETRY time(s)"
+git ls-remote "${SILENT_URL}pack.git"
+EOF
+  chmod +x "$stubs/cargo"
+  LAST_LOG="$WORK/silent-dependencies"
+  within 100 env PATH="$stubs:$PATH" "$repo/bin/dependencies" >"${LAST_LOG}" 2>&1 || rc=$?
+  kill "$SILENT_PID"
+  assert_eq "$rc" 1 "bin/dependencies with a git server that never answers"
+  grep -q "Operation too slow" "${LAST_LOG}" || die "bin/dependencies did not say git's server was too slow"
+  grep -qxF "npm waits 120000ms, then retries 1 time(s)" "${LAST_LOG}" || die "bin/dependencies left npm its own long wait"
+  grep -qxF "Bundler retries 0 time(s)" "${LAST_LOG}" || die "bin/dependencies left Bundler its own long wait"
 }
 
 section_spaced() {

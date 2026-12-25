@@ -109,3 +109,18 @@ pooled() {
   printf . >&9
   return "$rc"
 }
+
+recorded() {
+  local result="$1" rc=0
+  shift
+  "$@" &
+  wait "$!" || rc=$?
+  printf '%s\n' "$rc" >"$result"
+}
+
+job_passed() {
+  local rc=1
+  [ -s "$1" ] || wait "$2" 2>/dev/null || true
+  [ ! -s "$1" ] || read -r rc <"$1"
+  return "$rc"
+}
