@@ -24,4 +24,11 @@ if [ "${1:-}" = --locked ]; then
   exit 1
 fi
 [ ! -L .venv ] || rm -f .venv
-install_once "uv $(pwd -P)" uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --upgrade --compile-bytecode
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/newest.sh
+. "$here/../lib/newest.sh"
+manifests=pyproject.toml
+[ "${#SYNC_SCOPE[@]}" -eq 0 ] || manifests="$(uv workspace list --paths 2>/dev/null | sed 's|$|/pyproject.toml|')"
+install_once "uv $(pwd -P)" newest range_edits uv.lock "$manifests" \
+  uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --upgrade --compile-bytecode

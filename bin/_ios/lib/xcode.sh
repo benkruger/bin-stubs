@@ -14,6 +14,36 @@ xcode_container() {
   return 1
 }
 
+XCODE_ASIDE=""
+XCODE_MOVED=()
+
+xcode_put_back() {
+  local at
+  for at in ${XCODE_MOVED[@]+"${!XCODE_MOVED[@]}"}; do
+    [ ! -e "$XCODE_ASIDE/$at" ] || mv "$XCODE_ASIDE/$at" "${XCODE_MOVED[$at]}" || true
+  done
+}
+
+xcode_set_aside() {
+  local file at state="$PWD/.build/xcode-packages/workspace-state.json"
+  XCODE_MOVED=()
+  while IFS= read -r -d '' file; do
+    XCODE_MOVED+=("$file")
+  done < <(find "${XCODE_ARGS[1]}" -path '*/xcshareddata/swiftpm/Package.resolved' -print0)
+  [ ! -f "$state" ] || XCODE_MOVED+=("$state")
+  for at in ${XCODE_MOVED[@]+"${!XCODE_MOVED[@]}"}; do
+    mv "${XCODE_MOVED[$at]}" "$XCODE_ASIDE/$at" || return 1
+  done
+}
+
+xcode_pins_aside() {
+  if xcode_set_aside && "$@"; then
+    return 0
+  fi
+  xcode_put_back
+  return 1
+}
+
 xcode_destination() {
   local derived="$1" destination
   if [ -n "${IOS_DESTINATION:-}" ]; then

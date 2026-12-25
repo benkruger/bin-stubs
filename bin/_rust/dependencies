@@ -5,5 +5,18 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
-cargo update
-cargo fetch
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/newest.sh
+. "$here/../lib/newest.sh"
+manifests="$PWD/Cargo.toml"
+if grep -q workspace Cargo.toml; then
+  manifests="$({
+    echo "$PWD/Cargo.toml"
+    cargo metadata --no-deps --format-version 1 | jq -r '.packages[].manifest_path'
+  } | sort -u)"
+fi
+update() {
+  cargo update && cargo fetch
+}
+newest range_edits Cargo.lock "$manifests" update

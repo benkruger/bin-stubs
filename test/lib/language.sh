@@ -332,6 +332,7 @@ section_advisories() {
   expect_fail leaf "$app" "$lang" dependencies
   grep -q "Command Injection" "${LAST_LOG}" || die "rails bin/dependencies let a Brakeman warning through"
   rm -r "$app/app/controllers"
+  hold_back "$repo" rake
   echo "gem 'rake', '12.3.2'" >>"$app/Gemfile"
   : >"$WORK/advisory-db.marker"
   expect_fail leaf "$app" "$lang" dependencies
@@ -346,6 +347,7 @@ section_audit() {
   audit_on_skip "$app" "$lang"
   export REAL_AUDIT=1
   (cd "$app" && npm pkg set dependencies.lodash=4.17.20)
+  hold_back "$repo" lodash
   rm "$app/package-lock.json"
   expect_fail leaf "$app" "$lang" ci --force
   grep -q "run bin/dependencies" "${LAST_LOG}" || die "$lang ci ran with a package missing"
@@ -486,11 +488,13 @@ EOF
   grep -qE "WarnedTests\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning in an Xcode project's test through"
   rm "$app/Tests/AppTests/WarnedTests.swift"
   printf '\n' >>"$WORK/Dep/Package.swift"
-  git -C "$WORK/Dep" -c user.email=dep@example.com -c user.name=dep commit -q -am "dep 1.1.0"
-  git -C "$WORK/Dep" tag 1.1.0
+  git -C "$WORK/Dep" -c user.email=dep@example.com -c user.name=dep commit -q -am "dep 2.0.0"
+  git -C "$WORK/Dep" tag 2.0.0
   expect_ok leaf "$app" "$lang" dependencies
-  grep -q '"version" : "1.1.0"' "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
+  grep -q '"version" : "2.0.0"' "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
     die "ios dependencies left an Xcode project's package on an older version"
+  grep -qF 'requirement = {kind = upToNextMajorVersion; minimumVersion = 2.0.0; }' "$app/App.xcodeproj/project.pbxproj" ||
+    die "ios dependencies left an Xcode project asking for its package's older version"
   stale_xcode_pins "$app" "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
   cp "$app/App.xcodeproj/project.pbxproj" "$WORK/pbxproj.pinned"
   perl -pi -e 's|(repositoryURL = ")[^"]*(";)|${1}https://example.com/acme/Other.git$2|' "$app/App.xcodeproj/project.pbxproj"
@@ -508,7 +512,7 @@ EOF
   printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<Workspace version = "1.0">' \
     '   <FileRef location = "group:App.xcodeproj"></FileRef>' '</Workspace>' >"$app/App.xcworkspace/contents.xcworkspacedata"
   expect_ok leaf "$app" "$lang" dependencies
-  grep -q '"version" : "1.1.0"' "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
+  grep -q '"version" : "2.0.0"' "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
     die "ios dependencies did not resolve an Xcode workspace's packages"
   stale_xcode_pins "$app" "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved"
   rm -r "$app/App.xcworkspace"

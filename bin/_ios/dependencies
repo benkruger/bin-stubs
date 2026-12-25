@@ -5,35 +5,18 @@ root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
 cd "$root"
 # shellcheck source=../lib/tmp.sh
 . "$here/../lib/tmp.sh"
+# shellcheck source=../lib/newest.sh
+. "$here/../lib/newest.sh"
 # shellcheck source=lib/xcode.sh
 . "$here/lib/xcode.sh"
+manifests="$(git ls-files --cached --others --exclude-standard -- '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift' 2>/dev/null || true)"
 if xcode_container; then
-  aside="$(tmp_dir bin-ios-dependencies)"
-  moved=()
-  put_back() {
-    local at=0 held
-    for held in ${moved[@]+"${moved[@]}"}; do
-      [ ! -e "$aside/$at" ] || mv "$aside/$at" "$held" || true
-      at=$((at + 1))
-    done
-  }
-  trap 'put_back; exit 130' INT TERM HUP
-  while IFS= read -r -d '' file; do
-    moved+=("$file")
-  done < <(find "${XCODE_ARGS[1]}" -path '*/xcshareddata/swiftpm/Package.resolved' -print0)
-  state="$root/.build/xcode-packages/workspace-state.json"
-  [ ! -f "$state" ] || moved+=("$state")
-  set_aside() {
-    local at=0 file
-    for file in ${moved[@]+"${moved[@]}"}; do
-      mv "$file" "$aside/$at" || return 1
-      at=$((at + 1))
-    done
-  }
-  if set_aside && xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"; then
-    exit 0
-  fi
-  put_back
-  exit 1
+  resolved="${XCODE_ARGS[1]}/xcshareddata/swiftpm/Package.resolved"
+  [ "${XCODE_ARGS[0]}" = -workspace ] || resolved="${XCODE_ARGS[1]}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  XCODE_ASIDE="$(tmp_dir bin-ios-dependencies)"
+  trap 'xcode_put_back; exit 130' INT TERM HUP
+  newest range_edits "$resolved" "$manifests" xcode_pins_aside \
+    xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"
+  exit 0
 fi
-swift package update
+newest range_edits Package.resolved "$manifests" swift package update

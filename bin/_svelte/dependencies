@@ -10,5 +10,9 @@ if [ -z "${CI:-}" ]; then
   toolchain_check "$root"
 fi
 
+# shellcheck source=../lib/tmp.sh
+. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/newest.sh
+. "$here/../lib/newest.sh"
 cd "$(packages_home npm "$root")"
-install_once "npm $(pwd -P)" npm update
+install_once "npm $(pwd -P)" npm_newest npm update

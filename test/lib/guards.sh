@@ -123,7 +123,7 @@ check_bad_claude() {
 bare_guards() {
   local repo
   repo="$(new_repo)"
-  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp\.sh|cpus\.sh|toml\.pl)$)'
+  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp\.sh|cpus\.sh|newest\.sh|(ranges|toml)\.pl)$)'
   printf '%s\n' "$repo"
 }
 
@@ -583,7 +583,7 @@ test_shellcheck_cache() {
   repo="$(new_repo)"
   keep "$repo"
   printf '# Project\n' >"$repo/CLAUDE.md"
-  copy_listed "$repo" '^(\.|tests/|bin/lib/(tmp\.sh|cpus\.sh|toml\.pl)$)'
+  copy_listed "$repo" '^(\.|tests/|bin/lib/(tmp\.sh|cpus\.sh|newest\.sh|(ranges|toml)\.pl)$)'
   prime_settings >"$repo/.claude/settings.json"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'true' >"$repo/tool"
   chmod +x "$repo/tool"

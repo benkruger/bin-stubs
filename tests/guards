@@ -244,6 +244,11 @@ each_pin_group() {
   return "$rc"
 }
 
+# shellcheck source=lib/held.sh
+. "$LIB/held.sh"
+while IFS= read -r line; do
+  fail "$line"
+done < <(held_back "${measured[@]+"${measured[@]}"}" 2>>"$scan_errors")
 # shellcheck source=lib/ruby.sh
 . "$LIB/ruby.sh"
 if [ "${#ruby_sources[@]}" -gt 0 ] && ! command -v ruby >/dev/null 2>&1; then

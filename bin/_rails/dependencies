@@ -8,8 +8,11 @@ cd "${APP_DIR:-$here/../..}"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
 
+# shellcheck source=../lib/newest.sh
+. "$here/../lib/newest.sh"
+
 echo "  → updating gems (bundle update --all)"
-bundle update --all
+newest gem_ranges Gemfile.lock Gemfile bundle update --all
 
 logs="$(tmp_dir bin-rails-dependencies)"
 recorded "$logs/audit.rc" bundle exec bundler-audit check --update >"$logs/audit" 2>&1 &

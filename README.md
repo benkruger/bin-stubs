@@ -297,7 +297,10 @@ adds an exemption or narrows coverage.
 - Commits go only through `bin/commit`, and a branch lands on `main` as one
   squash.
 - Code carries no comments, and every source meets the bar above.
-- `bin/dependencies` moves every package to its newest version.
+- `bin/dependencies` moves every package to its newest version, past the
+  range its manifest gives. Hold one back with a file in `checks/` that has a
+  `pins=<name>` line. When the newest versions do not install together, it
+  fails and leaves the manifest as it was.
 - A check you run today that bin-stubs has no match for is marked `lost` in
   the report, so you decide before anything lands.
 

@@ -114,6 +114,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/perl_cases.sh"
 # shellcheck source=repo_cases.sh
 . "$HERE/lib/repo_cases.sh"
+# shellcheck source=newest.sh
+. "$HERE/lib/newest.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 marked_scripts
 SHIPPED="$BIN_STUBS"

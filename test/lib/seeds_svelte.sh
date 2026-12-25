@@ -3,6 +3,7 @@
 seed_svelte() {
   local app="$1"
   mkdir -p "$app"
+  hold_typescript "$app"
   node --version | sed 's/^v//' >"$app/.nvmrc"
   mkdir -p "$app/src" "$app/tests"
   cat >"$app/package.json" <<'EOF'

@@ -48,7 +48,7 @@ probe="$(tmp_dir guards-caps)"
 mkdir -p "$probe/tests" "$probe/.claude/rules" "$probe/bin/lib"
 cp "$HERE/guards" "$probe/tests/guards"
 cp -R "$HERE/lib" "$probe/tests/lib"
-cp "$ROOT/bin/lib/tmp.sh" "$ROOT/bin/lib/cpus.sh" "$probe/bin/lib/"
+cp "$ROOT/bin/lib/tmp.sh" "$ROOT/bin/lib/cpus.sh" "$ROOT/bin/lib/newest.sh" "$probe/bin/lib/"
 git -C "$probe" init -q
 printf '/tests/\n/bin/\n' >"$probe/.gitignore"
 head -c 65537 /dev/zero | tr '\0' 'a' >"$probe/big.txt"
