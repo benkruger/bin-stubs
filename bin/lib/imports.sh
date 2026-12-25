@@ -34,11 +34,7 @@ const foreign = (file) => {
 };
 
 function stat(file) {
-  try {
-    return foreign(path.resolve(file)) ? undefined : fs.statSync(file, { throwIfNoEntry: false });
-  } catch {
-    return undefined;
-  }
+  return foreign(path.resolve(file)) ? undefined : fs.statSync(file, { throwIfNoEntry: false });
 }
 
 function installed(name) {
@@ -51,8 +47,8 @@ function installed(name) {
 
 function listed(folder) {
   const args = ["-C", folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-  const { status, stdout } = spawnSync("git", args, { maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "ignore"] });
-  const files = status === 0 ? stdout.toString().split("\0").filter(Boolean).map((name) => path.resolve(folder, name)) : [];
+  const { stdout } = spawnSync("git", args, { maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "ignore"] });
+  const files = stdout.toString().split("\0").filter(Boolean).map((name) => path.resolve(folder, name));
   return files.flatMap((file) => (stat(path.join(file, ".git")) ? listed(file) : [file]));
 }
 
@@ -105,8 +101,7 @@ function readAlias(config) {
     if (!heads.some((head) => name.startsWith(head))) return undefined;
     const { resolvedModule, failedLookupLocations = [] } = ts.resolveModuleName(name, file, options, ts.sys, cache);
     const tried = failedLookupLocations.map((place) => place.replace(/(?:\.d)?\.[cm]?[jt]sx?$/, ""));
-    const hit = resolvedModule?.resolvedFileName ?? tried.find(isFile);
-    return hit?.includes("/node_modules/") ? undefined : hit;
+    return resolvedModule?.resolvedFileName ?? tried.find(isFile);
   };
   return { mentioned: (text) => quotes.some((quote) => text.includes(quote)), find };
 }
@@ -177,7 +172,6 @@ function spelled(node) {
   if (node?.type === "Literal" && typeof node.value === "string") return { text: node.value, whole: true };
   if (node?.type === "TemplateLiteral") return { text: node.quasis[0].value.cooked, whole: node.expressions.length === 0 };
   if (node?.type === "BinaryExpression" && node.operator === "+") return { text: spelled(node.left)?.text ?? "", whole: false };
-  if (node?.type === "TSLiteralType") return spelled(node.literal);
   return undefined;
 }
 
@@ -196,8 +190,6 @@ function named(node) {
       return [spelled(node.source)];
     case "TSImportType":
       return [spelled(node.argument ?? node.source)];
-    case "TSExternalModuleReference":
-      return [spelled(node.expression)];
     case "CallExpression": {
       const { callee, arguments: [first] } = node;
       const member = callee.type === "MemberExpression" ? callee : undefined;
@@ -235,7 +227,6 @@ function styleReads(file, text) {
 }
 
 function matching(files, folder, pattern) {
-  if (!path.matchesGlob || /\{[^}]*\.\./.test(pattern)) return files;
   const matches = (name) => name !== "." && (path.matchesGlob(name, pattern) || matches(path.dirname(name)));
   return files.filter((file) => matches(path.relative(folder, file)));
 }
@@ -252,7 +243,7 @@ async function specifiers(file, text) {
     const seen = installed("typescript")?.preProcessFile?.(text, true, true);
     for (const { fileName } of seen?.importedFiles ?? []) found.push({ text: fileName, whole: true });
     for (const { fileName } of seen?.referencedFiles ?? []) {
-      found.push({ text: /^\.\.?\//.test(fileName) ? fileName : `./${fileName}`, whole: true });
+      found.push({ text: `./${fileName}`, whole: true });
     }
   }
   const styles = file.endsWith(".svelte") ? [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)] : [];
@@ -298,7 +289,7 @@ function resolved(target) {
 function guessed(file, { text, whole, exact }) {
   if (!whole) {
     const folder = path.resolve(path.dirname(file), text.replace(/[^/]*$/, ""));
-    return { files: isFolder(folder) && !within(app, folder) ? listed(folder) : [] };
+    return { files: within(app, folder) ? [] : listed(folder) };
   }
   for (const target of [path.resolve(path.dirname(file), text), path.resolve(app, text)]) {
     if (!outside(target)) continue;
@@ -331,11 +322,11 @@ function reached(file, one) {
   const target = path.resolve(path.dirname(file), text);
   if (!whole) {
     const folder = text.endsWith("/") ? target : path.dirname(target);
-    return { files: isFolder(folder) ? listed(folder) : [] };
+    return { files: listed(folder) };
   }
   const bare = path.resolve(path.dirname(file), text.replace(/[?#].*$/, ""));
   const files = [target, bare].map(resolved).find((hits) => hits.length > 0);
-  return files ? { files } : { missing: isFolder(bare) ? path.join(bare, "index") : bare };
+  return files ? { files } : { missing: bare };
 }
 
 async function main() {
@@ -350,17 +341,13 @@ async function main() {
     seen.add(real);
     const text = fs.readFileSync(real, "utf8");
     if (!mayLeave(real, text)) continue;
-    try {
-      for (const one of await specifiers(real, text)) {
-        const { files = [], missing } = reached(real, one);
-        if (missing && outside(missing)) say("missing", missing);
-        for (const hit of files.filter((file) => outside(file) && !foreign(file))) {
-          say("path", hit);
-          if (!one.scanned) queue.push(hit);
-        }
+    for (const one of await specifiers(real, text)) {
+      const { files = [], missing } = reached(real, one);
+      if (missing && outside(missing)) say("missing", missing);
+      for (const hit of files.filter((file) => outside(file) && !foreign(file))) {
+        say("path", hit);
+        if (!one.scanned) queue.push(hit);
       }
-    } catch {
-      say("unresolved", path.relative(app, real));
     }
   }
 }

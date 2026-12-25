@@ -130,7 +130,7 @@ eslint_files() {
       const manifest = new URL(import.meta.resolve("eslint/package.json"));
       const { bin } = JSON.parse(readFileSync(manifest, "utf8"));
       process.argv = [process.argv[0], "eslint", "--max-warnings=0", ...linted];
-      await import(new URL(typeof bin === "string" ? bin : bin.eslint, manifest));
+      await import(new URL(bin.eslint, manifest));
     }
   ' "$@" >"$logs/out" 2>"$logs/err" 3>"$logs/pre" || rc=1
   cat "$logs/pre" >&2

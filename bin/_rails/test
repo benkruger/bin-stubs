@@ -25,8 +25,6 @@ work="$(tmp_dir bin-rails-test)"
 cat >"$work/warning_filter.rb" <<'RUBY'
 # frozen_string_literal: true
 
-return if defined?(WarningFilter)
-
 module WarningFilter
   APP = ENV.fetch('APP_DIR', Dir.pwd)
   ROOTS = [File.expand_path(APP), File.realpath(APP)].uniq.freeze

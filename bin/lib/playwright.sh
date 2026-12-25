@@ -154,7 +154,7 @@ playwright_run() {
       });
       const printed = ["", ""];
       [run.stderr, run.stdout].forEach((stream, k) => stream.on("data", (data) => (printed[k] += data)));
-      await new Promise((done) => run.on("error", ({ message }) => done((printed[0] += message))).on("close", done));
+      await new Promise((done) => run.on("close", done));
       const found = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : { errors: [{ message: printed.join("") }] };
       const errors = (found.errors ?? []).filter(({ message }) => !/No tests found/.test(message));
       const tests = new Set();

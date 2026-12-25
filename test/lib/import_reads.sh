@@ -36,7 +36,26 @@ import { rate } from "../../shared/price.js";
 import "../../shared/pack";
 export const load = (name) => import(`../../shared/set/${name}.js`);
 export const all = import.meta.glob(["../../shared/more/*.js", "!../../shared/more/two.js"]);
+import "../../shared/plain";
+export const plus = (name) => import("../../shared/plus/" + name + ".js");
+export const page = (name) => import(`../../shared/pages/page-${name}.js`);
+export const globbed = import.meta.glob("../../shared/globbed/*.js");
 EOF
+  cat >"$repo/web/src/site.css" <<'EOF'
+@import "../../shared/css/late.css";
+@import "local.css";
+@source "../../shared/ui";
+@source "../../shared/every/*.css";
+@source "../../shared/some/a*.css";
+EOF
+  printf 'export default { resolve: { alias: { "@conf": "../shared/conf" } } };\n' >"$repo/web/vite.config.js"
+  mkdir -p "$repo"/shared/{plain,plus,pages,globbed/nested,css,ui,every,some,conf}
+  git init -q "$repo/shared/globbed/nested"
+  printf 'export const one = 1;\n' | tee "$repo"/shared/{plain/index,plus/one,pages/page-one,globbed/one,globbed/nested/one,conf/one}.js >/dev/null
+  printf 'p { top: 0 }\n' | tee "$repo"/shared/{ui/one,every/one,some/a1,some/b1}.css >/dev/null
+  reruns "$repo/web" javascript \
+    "$repo"/shared/{plain/index,plus/one,pages/page-one,globbed/one,globbed/nested/one,conf/one}.js \
+    "$repo"/shared/{css/late,ui/one,every/one,some/a1}.css -- "$repo/shared/some/b1.css"
   printf 'const old = require("../../shared/old");\nmodule.exports = old;\n' >"$repo/web/src/old.cjs"
   reruns "$repo/web" javascript "$repo"/shared/{price.js,deep.js,pack/package.json,pack/entry.js,set/one.js,more/one.js,old.cjs} -- \
     "$repo/shared/unread.js"
@@ -51,10 +70,18 @@ EOF
   unset ROOT_APP
   printf 'export const late = 1;\n' | tee "$repo/shared/spread.js" "$repo/shared/set/two.js" "$repo/shared/typed.ts" >/dev/null
   skips "$repo/web" javascript "$repo/shared/spread.js"
-  printf 'import "../../shared/spread.js";\nimport "../../shared/none.js";\nconst broken = ;\n' >"$repo/web/src/broken.js"
+  mkdir "$repo/shared/guess"
+  printf 'export const one = 1;\n' >"$repo/shared/guess/one.js"
+  cat >"$repo/web/src/broken.js" <<'EOF'
+import "../../shared/spread.js";
+import "../../shared/none.js";
+const guess = (name) => import(`../../shared/guess/${name}.js`);
+const any = (name) => import(`../../${name}.js`);
+const broken = ;
+EOF
   printf 'import { one } from "../../shared/typed";\nexport const all = (one: string): string => one;\n' >"$repo/web/src/server.ts"
   printf 'import "../../shared/view";\nexport const View = () => <b>one</b>;\n' >"$repo/web/src/View.jsx"
-  reruns "$repo/web" javascript "$repo"/shared/{spread.js,typed.ts,view.jsx} -- "$repo/shared/unread.js"
+  reruns "$repo/web" javascript "$repo"/shared/{spread.js,guess/one.js,typed.ts,view.jsx} -- "$repo/shared/unread.js"
 }
 
 test_imports_compiled() {
@@ -72,6 +99,7 @@ test_imports_compiled() {
 <script lang="ts">
   import { rate } from "../../shared/rate";
   let shown: number = rate;
+  let kind: import("../../shared/kinds").Kind | undefined;
 </script>
 
 <p>{shown}</p>
@@ -82,7 +110,8 @@ test_imports_compiled() {
   p { b { width: $wide } }
 </style>
 EOF
-  reruns "$repo/sv" svelte "$repo"/shared/{rate.ts,types.ts,deep.js} -- "$repo/shared/unread.js"
+  printf 'export type Kind = 1;\n' >"$repo/shared/kinds.ts"
+  reruns "$repo/sv" svelte "$repo"/shared/{rate.ts,types.ts,kinds.ts,deep.js} -- "$repo/shared/unread.js"
   printf '{ "include": ["src/**/*.svelte"] }\n' >"$repo/sv/tsconfig.json"
   reruns "$repo/sv" svelte "$repo/shared/rate.ts"
   mkdir -p "$repo/ts/src" "$repo/js/src" "$repo/js/node_modules/@oxc-project" "$repo/js/node_modules/@rolldown"
@@ -98,9 +127,11 @@ EOF
     tee "$repo/ts/src/view.tsx" "$repo/js/src/view.jsx" >/dev/null
   printf 'import "../shared/deep.js";\nexport default {};\n' >"$repo/ts/vite.config.ts"
   reruns "$repo/ts" typescript "$repo"/shared/{view.jsx,deep.js}
-  reruns "$repo/js" javascript "$repo/shared/view.jsx"
+  printf 'import "../../shared/more/one.js";\nconst broken = ;\n' >"$repo/js/src/broken.jsx"
+  reruns "$repo/js" javascript "$repo"/shared/{view.jsx,more/one.js}
   printf 'declare function gtag(...args: unknown[]): void;\n' >"$repo/ts/globals.d.ts"
-  printf 'import type { One } from "../../shared/typed";\ndeclare global { interface Window { one: One } }\n' >"$repo/ts/src/more.d.ts"
+  printf 'declare const named: 1;\n' >"$repo/shared/named.d.ts"
+  printf '/// <reference path="../../shared/named.d.ts" />\nimport type { One } from "../../shared/typed";\ndeclare global { interface Window { one: One } }\n' >"$repo/ts/src/more.d.ts"
   printf 'export type One = 1;\n' >"$repo/shared/typed.ts"
   cat >"$repo/ts/src/prices.ts" <<'EOF'
 import { one } from "../../shared/set/one.js";
@@ -115,7 +146,7 @@ EOF
   mkdir -p "$repo/ts/fixtures"
   printf 'import "../../shared/more/one.js";\nconst broken = ;\n' >"$repo/ts/fixtures/broken.ts"
   for lang in typescript svelte; do
-    reruns "$repo/ts" "$lang" "$repo"/shared/{typed.ts,set/one.js,more/one.js} -- "$repo/shared/unread.js"
+    reruns "$repo/ts" "$lang" "$repo"/shared/{typed.ts,named.d.ts,set/one.js,more/one.js} -- "$repo/shared/unread.js"
   done
   mkdir -p "$repo/shared/lib" "$repo/sv/set"
   printf 'export const one = 1;\n' | tee "$repo/shared/lib/one.ts" "$repo/shared/lib/deep.ts" "$repo/shared/lib/unread.ts" >/dev/null

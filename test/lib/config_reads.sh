@@ -18,6 +18,10 @@ test_config_chains() {
   printf '{}\n' >"$repo/web/biome.json"
   printf '{ "extends": ["./shared/biome.json"] }\n' >"$repo/biome.json"
   reruns "$repo/web" javascript "$repo/shared/biome.json"
+  printf '{ "name": "web", "prettier": "../shared/prettier.json" }\n' >"$repo/web/package.json"
+  printf '"../../shared/deep.json"\n' >"$repo/web/src/.prettierrc"
+  printf '{ "semi": false }\n' | tee "$repo/shared/prettier.json" "$repo/shared/deep.json" >/dev/null
+  reruns "$repo/web" javascript "$repo"/shared/{prettier,deep}.json -- "$repo/shared/unread.json"
 
   mkdir -p "$repo/ts/node_modules/.bin"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/ts/node_modules/.bin/tsc"

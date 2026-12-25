@@ -258,6 +258,8 @@ true cache-ci" "the compile caches of two listings that run at once"
     "bin/test: client/playwright.config.ts: Playwright cannot list its tests when CI is set: Error: BASE_URL is required; its limits there are not checked" \
     "what a Playwright config that fails only when CI is set says"
   rm "$app/client/node_modules/pw-ci.json"
+  CI=true run_log held_probe "$app"
+  assert_rc 0 "a Playwright config read where CI is set"
   mkdir "$app/client/e2e/support"
   printf 'import { test } from "./support/index.js";\n' >"$app/client/e2e/cart.spec.js"
   printf 'export * from "./base";\n' >"$app/client/e2e/support/index.ts"

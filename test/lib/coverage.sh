@@ -34,12 +34,27 @@ mark_script() {
             elif $args[$program] | text | test($marks) then {kind: "unquoted", from: .Pos.Offset, to: .End.Offset, line: .Pos.Line}
             else empty end
         end;
+    def inside($kind): {kind: $kind, from: (.Pos.Offset + 1), to: (.End.Offset - 1), line: .Pos.Line};
+    def snippets($tool; $flag; $kind):
+      . as $args | [range(length) | select($args[.] | word == $tool)][0] as $at
+      | if $at == null then empty else
+          range($at + 1; length - 1) | select($args[.] | word == $flag) | $args[. + 1].Parts[]
+          | if .Type == "SglQuoted" then inside($kind) elif .Type == "DblQuoted" and all(.Parts[]?; .Type == "ParamExp") then empty
+            else {kind: "unquoted", from: .Pos.Offset, to: .End.Offset, line: .Pos.Line} end
+        end;
+    def heredocs:
+      . as $stmt | .Redirs[]? | select(.Hdoc)
+      | {kind: {JS: "node", PY: "python", RB: "ruby", RUBY: "ruby", PERL: "perl"}[.Word | word], from: .Hdoc.Pos.Offset,
+          to: .Hdoc.End.Offset, line: .Hdoc.Pos.Line}
+      | if .kind == null and ($stmt.Cmd.Args[0] | word) != "cat" then .kind = "unnamed" else . end | select(.kind);
     [.. | objects
-      | (if .Type? == "FuncDecl" then ([.Body.Cmd.Stmts // [.Body]][0] | first_of("function"))
+      | heredocs, (select(.Type? == "SglQuoted" and (.Value // "" | test("\\bconst [A-Za-z{\\[]"))) | inside("node")),
+        (if .Type? == "FuncDecl" then ([.Body.Cmd.Stmts // [.Body]][0] | first_of("function"))
         elif has("Then") then (.Then | first_of("branch"))
         elif has("Patterns") then ((.Stmts // []) | first_of("case"))
         elif has("Do") then (.Do | first_of("loop"))
-        else empty end), ((.Args? // empty) | programs, filters("awk"; {"-v": 1, "-F": 1}; "[{]"),
+        else empty end), ((.Args? // empty) | programs, snippets("node"; "-e"; "node"),
+          snippets("ruby"; "-e"; "ruby"), snippets("python3"; "-c"; "python"), filters("awk"; {"-v": 1, "-F": 1}; "[{]"),
           filters("jq"; {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2}; "\\b(if|def|reduce|foreach)\\b"))]
     | map(select(.kind != "awkword")) | unique_by([.from, .kind == "jqword"]) | sort_by([-.from, .to])[] | [.from, .to, .line, .kind] | @tsv' |
     LC_ALL=C perl "$HERE/lib/mark.pl" bash "$id" "$points" "$path" >"$points/$id.new" || return 1
@@ -166,6 +181,27 @@ awk -F ':' '{ if ($1 == "a") print "awk a"
   else print "awk left" }' <<<"$1"
 jq -nr --arg name "$1" 'if $name == "a" then "jq a"
   else "jq left" end'
+perl - "$1" <<'PERL'
+if ($ARGV[0] eq "a") { print "heredoc a\n" }
+else { print "heredoc left\n" }
+PERL
+node -e '
+  const say = (text) => console.log(text);
+  if (process.argv[1] === "a") say("node a");
+  else say("node left");
+  say(process.argv[1] === "a" ? "node a" :
+    "node left");' "$1"
+ruby - "$1" <<'RB'
+puts "ruby a" if ARGV[0] == "a"
+puts "ruby left" unless ARGV[0] == "a"
+RB
+python3 - "$1" <<'PY'
+import sys
+if sys.argv[1] == "a":
+    print("python a")
+else:
+    print("python left")
+PY
 SCRIPT
   printf '%s\n' 'use strict;' 'use warnings;' 'sub used { return "part" }' 'sub idle { return 1 }' 'print used(), "\n";' >"$repo/bin/part.pl"
   cp "$repo/bin/tool" "$repo/bin/twin"
@@ -174,16 +210,28 @@ SCRIPT
   mark_repo "$repo" "$dir/points"
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
   export HITS="$dir/hits"
-  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a' "what a marked script prints"
+  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a\nheredoc a\nnode a\nnode a\nruby a\npython a' "what a marked script prints"
   assert_eq "$(coverage_findings "$dir")" "bin/part.pl:4: no test runs this function: sub idle { return 1 }
 bin/tool:14: no test runs this case: b) echo \"case b\" ;;
 bin/tool:16: no test runs this loop: for name in \"\${@:2}\"; do echo \"\$name\"; done
 bin/tool:19: no test runs this branch: if (\$seen{b}) { print \"saw b\\n\" }
 bin/tool:23: no test runs this branch: else print \"awk left\" }' <<<\"\$1\"
 bin/tool:25: no test runs this branch: else \"jq left\" end'
+bin/tool:28: no test runs this branch: else { print \"heredoc left\\n\" }
+bin/tool:33: no test runs this branch: else say(\"node left\");
+bin/tool:35: no test runs this branch: \"node left\");' \"\$1\"
+bin/tool:38: no test runs this branch: puts \"ruby left\" unless ARGV[0] == \"a\"
 bin/tool:3: no test runs this function: unused() { echo unused; }
+bin/tool:45: no test runs this branch: print(\"python left\")
 bin/tool:5: no test runs this branch: echo never
 bin/tool:7: no test runs this branch: echo never either" "the planted gaps"
   "$repo/bin/twin" b one >/dev/null
-  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "4 3 5 7 " "the gaps left once a test runs the case, the loop and the Perl, awk and jq branches"
+  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "4 3 5 7 " "the gaps left once a test runs the case, the loop and each language's branch"
+  printf '%s\n' '#!/usr/bin/env bash' "python3 - <<'EOF'" 'print(1)' 'EOF' >"$repo/bin/unnamed"
+  git -C "$repo" add bin/unnamed
+  if mark_script "$repo" "$dir/points" bin/unnamed 9 2>"$dir/said"; then
+    die "the coverage check passed a program whose language it does not know"
+  fi
+  assert_eq "$(cat "$dir/said")" "bin/unnamed:3: end this heredoc with JS, PERL, PY or RB, so coverage knows its language" \
+    "what a program in no named language says"
 }

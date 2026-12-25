@@ -103,7 +103,6 @@ def warning?(node)
 end
 
 def target?(node)
-  return false unless node.is_a?(Array)
   return node[1].is_a?(Array) && node[1][0] == :@gvar && GVARS.include?(node[1][1]) if node[0] == :var_field
 
   node[0] == :aref_field && warning?(node[1])
@@ -123,21 +122,16 @@ end
 def symbol_name(node)
   return nil unless node.is_a?(Array) && node[0] == :symbol_literal && node[1].is_a?(Array)
 
-  token = node[1][0] == :symbol ? node[1][1] : node[1]
-  token.is_a?(Array) ? token[1] : nil
+  node[1][1][1]
 end
 
 def key_name(node)
-  return nil unless node.is_a?(Array)
-
   node[0] == :@label ? node[1].delete_suffix(":") : symbol_name(node)
 end
 
 Call = Struct.new(:name, :line, :receiver, :args)
 
 def call_of(node)
-  return nil unless node.is_a?(Array)
-
   receiver = args = nil
   name =
     case node[0]
@@ -166,9 +160,9 @@ end
 def arguments(args)
   args = args[1] if args.is_a?(Array) && args[0] == :arg_paren
   return [[], false] unless args.is_a?(Array)
-  return [args[1].is_a?(Array) ? args[1] : [], args[2] ? true : false] if args[0] == :args_add_block
+  return [args[1], args[2] ? true : false] if args[0] == :args_add_block
 
-  [args[0].is_a?(Array) ? args : [], false]
+  [args, false]
 end
 
 def marked?(list)

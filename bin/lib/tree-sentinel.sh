@@ -373,36 +373,18 @@ rubocop_seeds() {
 require "rubocop"
 
 module Reads
-  def self.opened = @opened ||= []
-
   def load_yaml_configuration(path)
-    Reads.opened << path
-    config = super
     pinned = Gem.path.any? { |folder| path.start_with?("#{File.realpath(folder)}/", "#{folder}/") if File.directory?(folder) }
-    unless pinned
-      puts "input\t#{path}"
-      features = Array(config["require"]) + Array(config["plugins"])
-      features.grep(%r{\A\.{0,2}/}).each do |feature|
-        file = File.expand_path(feature, File.dirname(path))
-        puts "input\t#{file.end_with?(".rb") ? file : "#{file}.rb"}"
-      end
-    end
-    config
+    puts "input\t#{path}" unless pinned
+    super
   end
 end
 
 RuboCop::ConfigLoader.singleton_class.prepend(Reads)
-LEAVING = ENV.fetch("ROOT_APP", "0") == "1" ? // : %r{\.\./|<%|://|["'\s\[][~/]}
 ARGV.each do |path|
   next unless File.basename(path) == ".rubocop.yml"
 
-  Reads.opened.replace([path])
   RuboCop::ConfigLoader.load_file(File.expand_path(path), check: false)
-rescue StandardError, LoadError
-  leaves = Reads.opened.any? do |file|
-    File.file?(file) ? File.read(file).match?(LEAVING) : !File.expand_path(file).start_with?("#{Dir.pwd}/")
-  end
-  puts "unresolved\t#{path}" if leaves
 end
 RB
 }

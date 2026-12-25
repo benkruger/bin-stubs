@@ -72,10 +72,7 @@ import xml.etree.ElementTree as ET
 
 space = sys.argv[1]
 folder = os.path.dirname(os.path.abspath(space))
-try:
-    tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
-except (OSError, ET.ParseError):
-    sys.exit(0)
+tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
 
 
 def place(location, base):
@@ -84,8 +81,6 @@ def place(location, base):
         return os.path.join(base, path)
     if kind == "container":
         return os.path.join(folder, path)
-    if kind == "absolute":
-        return path
     return base
 
 

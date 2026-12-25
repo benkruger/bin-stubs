@@ -62,6 +62,30 @@ sub mark_perl {
   return $recorder . $program->serialize;
 }
 
+sub mark_language {
+  my ($tool, $code, $line) = @_;
+  my $file = "$points/$id." . $count . ".$tool";
+  open my $copy, '>', $file or die "$file: $!";
+  print $copy $code;
+  close $copy;
+  open my $rows, '-|', 'bash', "$FindBin::Bin/mark_languages.sh", $tool, $file or die "$tool: $!";
+  my ($marked, $from, $found) = ('', 0, 0);
+  while (my $row = <$rows>) {
+    chomp $row;
+    my ($at, $kind, $new) = split /\t/, $row, 3;
+    $new =~ s/\\(.)/$1 eq 'n' ? "\n" : $1/ge;
+    if ($kind ne '') {
+      my $hit = spot($line + (substr($code, 0, $at) =~ tr/\n//), $kind);
+      $new =~ s/%s/$hit/;
+      $found++;
+    }
+    $marked .= substr($code, $from, $at - $from) . $new;
+    $from = $at;
+  }
+  close $rows or die "$path:$line: coverage cannot parse this $tool program\n";
+  return $found ? $marked . substr($code, $from) : $code;
+}
+
 if ($language eq 'perl') {
   print mark_perl($text, 1);
   exit;
@@ -75,8 +99,11 @@ while (my $row = <STDIN>) {
   my $first = substr $source, $from, $to - $from;
   my ($at, $length, $new) = ($from, 0, '');
   die "$path:$line: put this program in one pair of single quotes, or coverage cannot mark it\n" if $kind eq 'unquoted';
+  die "$path:$line: end this heredoc with JS, PERL, PY or RB, so coverage knows its language\n" if $kind eq 'unnamed';
   if ($kind eq 'perl') {
     ($length, $new) = ($to - $from, mark_perl($first, $line));
+  } elsif ($kind =~ /^(?:node|ruby|python)$/) {
+    ($length, $new) = ($to - $from, mark_language($kind, $first, $line));
   } elsif ($kind eq 'awk' || $kind eq 'jq') {
     ($length, $new) = ($to - $from, eval { mark_filter($kind, $first, $line, \&spot) } // die "$path:$line: $@");
     push @filtered, $new ne $first if $kind eq 'jq';

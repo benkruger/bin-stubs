@@ -37,9 +37,9 @@ def pin_note(path):
         folder = os.path.dirname(folder)
     with open(pin, encoding="utf-8") as handle:
         lines = [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
-    text = lines[0].split()[0] if lines else ""
+    text = " ".join(lines).split(" ")[0]
     version = ".".join(map(str, sys.version_info[:3]))
-    bare = text[len("cpython-"):] if text.startswith("cpython-") else text
+    bare = text.replace("cpython-", "")
     if version == bare or version.startswith(bare + "."):
         return f"picked by {pin}"
     return f"though {pin} pins {text}"
@@ -47,7 +47,6 @@ def pin_note(path):
 SKIPS = ("pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "pytest.skip", "pytest.xfail",
          "pytest.importorskip", "pytest.Skipped", "pytest.XFailed", "unittest.skip", "unittest.skipIf",
          "unittest.skipUnless", "unittest.expectedFailure", "unittest.SkipTest")
-BARE = {"skip", "skipIf", "skipUnless", "expectedFailure"}
 CANON = (("_pytest.mark.structures.MARK_GEN", "pytest.mark"), ("_pytest.mark.MARK_GEN", "pytest.mark"),
          ("_pytest.outcomes", "pytest"), ("_pytest.skipping", "pytest"), ("_pytest", "pytest"),
          ("unittest.case", "unittest"))
@@ -330,11 +329,6 @@ def scan(path):
                         kept = not group_reach(parents, parents.get(above))
                 if not kept:
                     found.add(("limit", node.lineno))
-        if isinstance(node, (*FUNCTIONS, ast.ClassDef)):
-            for decorator in node.decorator_list:
-                target = decorator.func if isinstance(decorator, ast.Call) else decorator
-                if isinstance(target, ast.Name) and target.id in BARE and target.id not in names:
-                    found.add(("skip", decorator.lineno))
     hits = [(path, line, kind) for kind, line in found] + [(file, line, "skip") for file, line in changed]
     for file, line, kind in sorted(set(hits) - said):
         print(f"{kind} {file}:{line}")

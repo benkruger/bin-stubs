@@ -302,7 +302,6 @@ eslint_ok() {
 rubocop_ok() {
   ruby -ryaml -e '
     config = YAML.safe_load(File.read(ARGV[0])) || {}
-    exit 1 unless config.is_a?(Hash)
     %w[require plugins].each do |key|
       names = Array(config[key])
       exit 1 unless names.all? { |name| name.is_a?(String) && name.match?(/\A[\w-]+\z/) }

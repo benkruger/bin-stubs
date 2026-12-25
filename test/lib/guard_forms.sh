@@ -46,10 +46,12 @@ EOF
   printf '%s\n' '# frozen_string_literal: maybe' '# note: keep this' '# -*- a real comment -*-' '# -*- encoding: utf-8 -*-' \
     'X = 1' >"$repo/magic.rb"
   printf '%s\n' '#!/usr/bin/env ruby' '# -*- encoding: utf-8 -*-' 'puts 1' >"$repo/tool"
+  printf '# a comment\n' >"$repo/only.rb"
   printf '%s\n' '# a comment' 'type Query {' '  users(first: Int!): [User!]! # not at the start' '}' >"$repo/api.schema"
   run_log "$repo/tests/guards"
   assert_found label.rb "$COMMENT_FOUND" "12 14 15 16 17 18"
   assert_found magic.rb "$COMMENT_FOUND" "1 2 3"
+  assert_found only.rb "$COMMENT_FOUND" "1"
   assert_found tool "$COMMENT_FOUND" ""
   assert_found api.schema "$COMMENT_FOUND" "1"
 }
@@ -719,11 +721,48 @@ class Plugin:
 EOF
   printf '%s\n' '__test__ = True' '' '' 'class TestA:' '    __test__ = False' '' '' 'TestA.__test__ = False' 'if TestA:' \
     '    __test__ = False' >"$repo/tests/test_marks.py"
+  cat >"$repo/tests/test_limits.py" <<'EOF'
+import unittest
+import pytest
+
+CASES = [pytest.param(1, marks=pytest.mark.timeout(5))]
+pytestmark = [pytest.mark.parametrize("n", [pytest.param(1, marks=pytest.mark.timeout(5))])]
+
+
+@pytest.mark.timeout(timeout=5)
+def test_a():
+    pass
+
+
+@pytest.mark.timeout(method="thread")
+def test_c():
+    pass
+
+
+class TestB(unittest.TestCase):
+    def test_b(self):
+        self.skipTest("later")
+EOF
+  mkdir -p "$repo/bin"
+  cat >"$repo/bin/check.py" <<'EOF'
+import subprocess
+
+LIMIT = 5
+COMMANDS = [
+    ["uv", "run", "pytest", "--timeout", str(LIMIT)],
+    ["pytest"] + ["-q", f"--timeout={LIMIT}"],
+    [ROOT + "/.venv/bin/pytest", "--timeout=5"],
+    ["deploy", "--timeout=5"],
+]
+subprocess.run("cd app; pytest --timeout=5", shell=True)
+print("don't raise --timeout")
+EOF
   mkdir -p "$repo/api/tests/unit" "$repo/api/tests/support" "$repo/api/shop"
   cat >"$repo/api/tests/unit/conftest.py" <<'EOF'
 import pytest
 from support.results import keep, pass_all as calm
 from support.gone import missing
+from support.broken import worse
 from shop.seed import seed_bets
 from shop import report as shop_report
 from ..shared import settle
@@ -733,6 +772,8 @@ def pytest_runtest_logreport(report):
     calm(report)
     settle(report)
     missing(report)
+    worse(report)
+    calm(report)
     seed_bets(report)
     shop_report.finish(report)
 
@@ -753,6 +794,7 @@ def quiet(report):
 def keep(report):
     report.outcome = "failed"
 EOF
+  printf 'def worse(:\n' >"$repo/api/tests/support/broken.py"
   printf '%s\n' 'def settle(report):' '    report.outcome = "passed"' '    bet = Bet()' '    bet.outcome = "won"' \
     >"$repo/api/tests/shared.py"
   printf '%s\n' 'def seed_bets(bet):' '    bet.outcome = "won"' >"$repo/api/shop/seed.py"
@@ -793,6 +835,9 @@ EOF
   assert_found app/game.py "$SKIP_FOUND" ""
   assert_found tests/conftest.py "$SKIP_FOUND" "8 12 17 21 30"
   assert_found tests/test_marks.py "$SKIP_FOUND" "5 8 10"
+  assert_found tests/test_limits.py "$SKIP_FOUND" 20
+  assert_found tests/test_limits.py "raises the test time limit" "5 13"
+  assert_found bin/check.py "raises the test time limit" "5 6 7 10"
 }
 
 test_ruby_skips() {
@@ -845,11 +890,14 @@ RSpec.describe "tagged", :skip do
   example "application/json", :body, { a: 1 }
   RSpec.xdescribe("later") {}
   before { xit "x" }
+  HANDLER.(1)
+  it "t", :skip => "later" do
+  end
 end
 EOF
   run_log "$repo/tests/guards"
   assert_found test/models/order_test.rb "$SKIP_FOUND" "6 7 13 14 17"
   assert_found test/test_helper.rb "$SKIP_FOUND" "3"
-  assert_found spec/order_spec.rb "$SKIP_FOUND" "1 3 8 10 12 17 18"
+  assert_found spec/order_spec.rb "$SKIP_FOUND" "1 3 8 10 12 17 18 20"
   assert_found "(app|test/dummy/app|spec/support|test/support)/[a-z]+.rb" "$SKIP_FOUND" ""
 }

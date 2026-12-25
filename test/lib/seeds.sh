@@ -1191,7 +1191,8 @@ source_rules() {
         export LC_ALL=C
         # shellcheck source=../../bin/_rails/lib/sources.sh
         . "$BIN_STUBS/bin/_rails/lib/sources.sh"
-        minitest_file "$app/script/cafe_test.rb"
+        printf '%s\n' "log.info 'x'" 'class Page' 'end' "require('test_helper')" >"$WORK/page_test.rb"
+        minitest_file "$app/script/cafe_test.rb" && minitest_file "$WORK/page_test.rb"
       ) || die "$lang missed a Minitest file with a non-ASCII byte under LC_ALL=C"
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: script/cafe_test.rb is a Minitest file outside test/, which bin/test never runs" \

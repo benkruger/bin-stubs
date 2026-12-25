@@ -10,8 +10,6 @@ coverage_home() {
   cat >"$dir/lib/coverage_home.rb" <<'RUBY'
 # frozen_string_literal: true
 
-return if defined?(CoverageHome)
-
 module CoverageHome
   PATH = ENV.fetch('BIN_COVERAGE_PATH')
   NAME = Module.instance_method(:name)

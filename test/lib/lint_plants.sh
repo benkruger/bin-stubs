@@ -88,7 +88,18 @@ EOF
       expect_fail leaf "$app" "$lang" lint src/style.css
       grep -qxF "src/style.css: ESLint needs @eslint/css for its recommended rules" "${LAST_LOG}" ||
         die "$lang linted a CSS file without the ESLint plugin its rules need"
-      rm "$app/src/style.css"
+      mkdir -p "$app/node_modules/@eslint/css"
+      printf '{ "name": "@eslint/css", "type": "module", "main": "index.js" }\n' >"$app/node_modules/@eslint/css/package.json"
+      printf '%s\n' 'import json from "@eslint/json";' 'const css = { ...json, languages: { css: json.languages.json } };' \
+        'export default { ...css, configs: { recommended: { plugins: { css }, rules: {} } } };' \
+        >"$app/node_modules/@eslint/css/index.js"
+      printf 'export const = 1;\n' >"$app/src/broken.ts"
+      expect_fail leaf "$app" "$lang" lint src/style.css src/broken.ts
+      grep -qF "src/style.css: no linter (no ESLint rules apply)" "${LAST_LOG}" || die "$lang passed a CSS file no rule covers"
+      ! grep -qF "ESLint needs @eslint/css" "${LAST_LOG}" || die "$lang did not find the CSS plugin the app has"
+      grep -qF "src/broken.ts:1: comments not checked: " "${LAST_LOG}" || die "$lang did not say it could not read a broken file"
+      rm -r "$app/node_modules/@eslint/css"
+      rm "$app/src/style.css" "$app/src/broken.ts"
       cp "$app/eslint.config.js" "$WORK/eslint.config.keep"
       perl -0pi -e 's/\]\);\n\z/  { files: ["src\/**\/*.ts"], rules: { "no-console": "warn" } },\n]);\n/' "$app/eslint.config.js"
       grep -q '"no-console": "warn"' "$app/eslint.config.js" || die "$lang ESLint warning plant did not land"

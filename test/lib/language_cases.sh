@@ -247,7 +247,7 @@ test_ios_bundles() {
   : >"$app/.build/default.profdata"
   saying "$stubs/swift" "echo \"swift \$*\""
   saying "$stubs/xcrun" "echo \"\$*\" >\"$calls\"" \
-    "echo '{\"data\":[{\"files\":[{\"filename\":\"$app/Sources/App/One.swift\",\"summary\":{\"lines\":{\"count\":1,\"covered\":1}}}]}]}'"
+    "echo '{\"data\":[{\"files\":[{\"filename\":\"$app/Sources/App/One.swift\",\"summary\":{\"lines\":{\"count\":1,\"covered\":1}}},{\"filename\":\"$app/Sources/App/Kind.swift\",\"summary\":{\"lines\":{\"count\":0,\"covered\":0}}}]}]}'"
   run_ios
   assert_rc 0 "iOS bin/test with two bundles"
   grep -qF "MacOS/A -object .build/debug/" "$calls" || die "iOS bin/test left a test bundle out: $(cat "$calls")"
@@ -258,6 +258,11 @@ test_ios_bundles() {
   run_ios
   assert_rc 1 "iOS bin/test whose llvm-cov fails"
   grep -qxF "bin/test: llvm-cov could not export the coverage" "${LAST_LOG}" || die "iOS bin/test did not say the coverage was not read"
+  mkdir "$app/App.xcodeproj"
+  saying "$stubs/xcodebuild" 'exit 0'
+  saying "$stubs/xcrun" "echo '{\"targets\":[{\"name\":\"App.app\",\"files\":[{\"path\":\"$app/Sources/App/One.swift\",\"lineCoverage\":1},{\"path\":\"$app/.build/checkouts/Dep/Dep.swift\",\"lineCoverage\":0.5}]}]}'"
+  IOS_DESTINATION="id=1" run_ios
+  assert_rc 0 "iOS bin/test whose Xcode report lists a package's own file"
 }
 
 kinds_of() {

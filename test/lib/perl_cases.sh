@@ -160,6 +160,7 @@ test_rails_config_hash() {
   hash_probes "$repo"
   plant "$repo/shared/rubocop.yml" 'AllCops:' '  NewCops: enable'
   printf 'inherit_from: ../shared/rubocop.yml\n' >"$app/.rubocop.yml"
+  plant "$app/config/queue.yml" 'plugins: ../shared'
   reruns "$app" "$lang" "$repo/shared/rubocop.yml"
 }
 
