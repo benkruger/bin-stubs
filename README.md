@@ -115,9 +115,20 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - **Sentinels.** Each step that passes writes a sentinel: an empty file in
   the repo's `.git/ci-passes/`, named for the step and a hash of everything
   the step reads:
-  - the app's files, its configs and its tool versions;
+  - the app's files, its configs and its tool versions, with no git-ignored
+    file but a `.env` its steps load;
   - the files outside the app that its tools say it reads, such as path
-    dependencies, lockfiles and `tsc`'s file list.
+    dependencies, lockfiles, `tsc`'s file list, the shared configs its own
+    configs extend, what its JavaScript, TypeScript, Svelte and CSS files
+    import or quote by relative path, and the files in the repo its shell
+    scripts name.
+
+  A root app leaves out `README.md`, `CLAUDE.md`, the pages in `.claude/` and
+  `checks/`, and the nested app folders, except the ones its tools say it
+  reads.
+
+  The hash is made again when the steps end: if it changed while they ran, as
+  when a file is edited, the run says so and writes no sentinel.
 
   A later run with the same hash skips the step and reports SKIP, on any
   branch and in any worktree, because they all share that one store.
@@ -125,7 +136,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   used for 30 days is deleted too. When a tool cannot say what it reads, the
   hash never matches, so `bin/ci` never skips on a guess.
 - `bin/start` links or clones main's installed packages into a new worktree,
-  which skips on main's sentinels, so a fresh branch starts warm. A Python
+  which skips on main's sentinels, so a fresh branch starts warm. It copies no
+  `.env`, so an app whose steps load one has another hash there, and runs in
+  full, until the main checkout's `.env` is copied in. A Python
   app that installs itself gets a `.venv` of its own there, from the lockfile
   and with no download, so its tests run the branch's code. It names the
   files git ignores that the worktree lacks, such as `.env`, and copies none.

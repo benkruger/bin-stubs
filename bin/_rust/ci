@@ -118,4 +118,4 @@ built_save
 
 tally="$(awk '$1 == "test" && $2 == "result:" { n += $4; seen = 1 } END { if (seen) print n " passed" }' "$log")"
 
-echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."
+say_green "$tally"

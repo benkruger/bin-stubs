@@ -22,6 +22,14 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/ci_time.sh"
 # shellcheck source=fingerprints.sh
 . "$HERE/lib/fingerprints.sh"
+# shellcheck source=import_reads.sh
+. "$HERE/lib/import_reads.sh"
+# shellcheck source=config_reads.sh
+. "$HERE/lib/config_reads.sh"
+# shellcheck source=hash_places.sh
+. "$HERE/lib/hash_places.sh"
+# shellcheck source=shell_plants.sh
+. "$HERE/lib/shell_plants.sh"
 # shellcheck source=root.sh
 . "$HERE/lib/root.sh"
 # shellcheck source=guards.sh

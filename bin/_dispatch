@@ -567,7 +567,7 @@ read_report() {
   while read -r kind _; do
     case "$kind" in
       rebuilt) REBUILT=1 ;;
-      saved) RAN_STEPS=$((RAN_STEPS + 1)) ;;
+      saved | unsaved) RAN_STEPS=$((RAN_STEPS + 1)) ;;
       held) HELD_STEPS=$((HELD_STEPS + 1)) ;;
     esac
   done <"$1"

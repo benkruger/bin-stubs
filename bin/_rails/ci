@@ -164,4 +164,4 @@ finish_steps || exit 1
 
 tally="$(awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$log")"
 
-echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."
+say_green "$tally"

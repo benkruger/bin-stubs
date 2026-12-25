@@ -56,8 +56,27 @@ steps_spin() {
   done
 }
 
+STEPS_END="sentinel written"
+save_steps() {
+  local name
+  if [ "$(tree_hash again)" = "$STEPS_HASH" ]; then
+    for name in "$@"; do
+      pass_save "$name" "$STEPS_HASH"
+    done
+    return 0
+  fi
+  STEPS_END="no sentinel: the hash of what the steps read changed during the run"
+  for name in "$@"; do
+    pass_unsaved "$name"
+  done
+}
+
+say_green() {
+  echo "bin/ci: gate green ($STEPS_BRANCH)${1:+ — $1} — $STEPS_END."
+}
+
 finish_steps() {
-  local i name label rc mark sp failed=()
+  local i name label rc mark sp failed=() passed=()
   for i in "${!STEP_NAMES[@]}"; do
     name="${STEP_NAMES[$i]}"
     label="[$((i + 1))/${#STEP_NAMES[@]}] $name"
@@ -84,13 +103,14 @@ finish_steps() {
     fi
     mark="✓"
     if [ "$rc" -eq 0 ]; then
-      [ "$STEPS_NO_RECORD" -ne 0 ] || pass_save "$name" "$STEPS_HASH"
+      passed+=("$name")
     else
       mark="✗"
       failed+=("$name")
     fi
     echo "bin/ci: $label $mark"
   done
+  [ "$STEPS_NO_RECORD" -ne 0 ] || [ "${#passed[@]}" -eq 0 ] || save_steps "${passed[@]}"
   [ "${#failed[@]}" -gt 0 ] || return 0
   cat "$STEPS_LOG" >&2
   for name in "${failed[@]}"; do

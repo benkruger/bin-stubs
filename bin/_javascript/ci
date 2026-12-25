@@ -203,4 +203,4 @@ fi
 
 tally="$(awk '($1 == "ℹ" || $1 == "#") && $2 == "pass" { n = $3 } END { if (n != "") print n " passed" }' "$log")"
 
-echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."
+say_green "$tally"

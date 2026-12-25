@@ -133,4 +133,4 @@ tally="$(awk '$1 == "Executed" { xc = $2; seen = 1 }
   /Test run with [0-9]+ tests? .*passed/ { for (i = 1; i < NF; i++) if ($i == "with") st = $(i + 1); seen = 1 }
   END { if (seen) print xc + st " passed" }' "$log")"
 
-echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."
+say_green "$tally"

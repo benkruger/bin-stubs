@@ -168,4 +168,4 @@ finish_steps || exit 1
 
 tally="$(grep -oE '[0-9]+ passed' "$log" | tail -n1 || true)"
 
-echo "bin/ci: gate green ($branch)${tally:+ — $tally} — sentinel written."
+say_green "$tally"

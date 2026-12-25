@@ -10,6 +10,8 @@ GATE_DRIVER="${BASH_SOURCE[1]%/*}"
 . "${GATE_LIB:-/}/tmp.sh"
 # shellcheck source=workspace.sh
 . "${GATE_LIB:-/}/workspace.sh"
+# shellcheck source=imports.sh
+. "${GATE_LIB:-/}/imports.sh"
 GATE_LIB="$(cd "${GATE_LIB:-/}" && pwd)"
 GATE_DRIVER="$(cd "${GATE_DRIVER:-/}" && pwd)"
 
@@ -24,9 +26,6 @@ gate_fingerprint() {
   [ "${#files[@]}" -gt 0 ] || return 0
   paste -d ' ' <(printf '%s\n' "${files[@]}") <(cd "$base" && git hash-object -- "${files[@]}")
 }
-
-GATE_PRINT=""
-[ "${ROOT_APP:-0}" = 1 ] || GATE_PRINT="$(gate_fingerprint)"
 
 ANCESTOR_NAMES=()
 case "${GATE_DRIVER##*/}" in
@@ -145,7 +144,10 @@ ancestor_configs() {
       dir="$main"
     fi
     dir="${dir%/*}"
-    up="../$up"
+    case "$dir/" in
+      "${main:-$top}"/*) up="../$up" ;;
+      *) up="above/" ;;
+    esac
     for name in "${ANCESTOR_NAMES[@]+"${ANCESTOR_NAMES[@]}"}"; do
       [ -f "$dir/$name" ] || continue
       sum="$(git hash-object --no-filters -- "$dir/$name")" || return 1
@@ -191,26 +193,30 @@ content_tree() {
   printf '%s\n' "$tree"
 }
 
-root_app_fingerprint() {
-  local d path excludes=()
+LEFT_OUT=()
+leave_out() {
+  local d path
+  LEFT_OUT=(CLAUDE.md README.md)
   for d in ./*/; do
     [ -d "$d" ] || continue
     if is_app_dir "$d"; then
       d="${d%/}"
-      excludes+=("${d#./}")
+      LEFT_OUT+=("${d#./}")
     fi
   done
   while IFS= read -r -d '' path; do
-    excludes+=("$path")
+    LEFT_OUT+=("$path")
   done < <(git ls-files -z --cached --others --exclude-standard -- ':(glob).claude/**/*.md' ':(glob)checks/**/*.md')
-  content_tree "${excludes[@]+"${excludes[@]}"}" CLAUDE.md README.md
 }
 
 extends_chain() {
-  local path
-  while IFS= read -r path; do
-    printf 'extends %s %s\n' "$path" "$(git hash-object --no-filters -- "$path")" || return 1
+  local path label
+  while IFS=$'\t' read -r label path; do
+    printf 'extends %s %s\n' "$label" "$(git hash-object --no-filters -- "$path")" || return 1
   done < <(perl -MJSON::PP -MCwd=abs_path -e '
+    require(shift() . "/path_label.pl");
+    my $app = abs_path(".");
+    my $top = abs_path(shift) // $app;
     my @queue = @ARGV;
     my %start = map { $_ => 1 } @ARGV;
     my %seen;
@@ -222,6 +228,7 @@ extends_chain() {
           push @tries, "$up/node_modules/$spec";
           last if abs_path($up) eq "/" || @tries > 64;
         }
+        push @tries, "$dir/$spec";
       }
       for my $try (@tries) {
         for my $file ($try, "$try.json", "$try/tsconfig.json") {
@@ -236,7 +243,7 @@ extends_chain() {
       open my $fh, "<", $file or next;
       my $text = do { local $/; <$fh> };
       close $fh;
-      print "$file\n" unless $start{$file};
+      print path_label($file, $app, $top), "\t$file\n" unless $start{$file};
       $text =~ s/\A\xEF\xBB\xBF//;
       (my $clean = $text) =~ s{("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/}{defined $1 ? $1 : ""}gse;
       $clean =~ s/,(\s*[}\]])/$1/g;
@@ -248,7 +255,7 @@ extends_chain() {
         my $next = resolve($dir, $parent);
         push @queue, $next if defined $next;
       }
-    }' "$@")
+    }' "$GATE_LIB" "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" "$@")
 }
 
 config_chains() {
@@ -264,6 +271,13 @@ config_chains() {
         [ "${#rcs[@]}" -eq 0 ] || break
         dir="${dir%/*}"
       done
+      while IFS= read -r name; do
+        rcs+=("$name")
+      done < <(
+        git ls-files --cached --others --exclude-standard -- ':(glob)**/biome.json' ':(glob)**/biome.jsonc' \
+          ':(glob)**/.biome.json' ':(glob)**/.biome.jsonc' "${LEFT_OUT[@]+"${LEFT_OUT[@]/#/:(exclude,literal)}"}"
+        configs_above biome.json biome.jsonc .biome.json .biome.jsonc
+      )
       [ "${#rcs[@]}" -eq 0 ] || extends_chain "${rcs[@]}"
       ;;
   esac
@@ -323,7 +337,7 @@ while queue:
         continue
     seen.add(id(package))
     found = where(package)
-    if found and found != app and not found.startswith(app + os.sep):
+    if found and found != app:
         print(f"path\t{found}")
     wanted = list(package.get("dependencies", []))
     for group in ("optional-dependencies", "dev-dependencies"):
@@ -336,7 +350,58 @@ print(f"path\t{os.path.join(base, 'pyproject.toml')}")
 PY
 }
 
+rubocop_seeds() {
+  local path configs=() leaving='\.\./|<%|://|["'"'"'[:space:][][~/]'
+  while IFS= read -r path; do
+    [ ! -f "$path" ] || configs+=("$path")
+  done < <(
+    git ls-files --cached --others --exclude-standard -- ':(glob)**/*.yml' "${LEFT_OUT[@]+"${LEFT_OUT[@]/#/:(exclude,literal)}"}"
+    configs_above .rubocop.yml
+  )
+  [ "${ROOT_APP:-0}" != 1 ] || leaving=.
+  [ "${#configs[@]}" -gt 0 ] || return 0
+  path="$(grep -lE '^(inherit_from|require|plugins):' -- "${configs[@]}" | tr '\n' '\0' | xargs -0 grep -E "$leaving" /dev/null)" || true
+  [ -n "$path" ] || return 0
+  BUNDLE_GEMFILE="$PWD/Gemfile" bundle exec ruby - "${configs[@]}" <<'RB' 2>/dev/null || printf 'unresolved\t.rubocop.yml\n'
+require "rubocop"
+
+module Reads
+  def self.opened = @opened ||= []
+
+  def load_yaml_configuration(path)
+    Reads.opened << path
+    config = super
+    pinned = Gem.path.any? { |folder| path.start_with?("#{File.realpath(folder)}/", "#{folder}/") if File.directory?(folder) }
+    unless pinned
+      puts "input\t#{path}"
+      features = Array(config["require"]) + Array(config["plugins"])
+      features.grep(%r{\A\.{0,2}/}).each do |feature|
+        file = File.expand_path(feature, File.dirname(path))
+        puts "input\t#{file.end_with?(".rb") ? file : "#{file}.rb"}"
+      end
+    end
+    config
+  end
+end
+
+RuboCop::ConfigLoader.singleton_class.prepend(Reads)
+LEAVING = ENV.fetch("ROOT_APP", "0") == "1" ? // : %r{\.\./|<%|://|["'\s\[][~/]}
+ARGV.each do |path|
+  next unless File.basename(path) == ".rubocop.yml"
+
+  Reads.opened.replace([path])
+  RuboCop::ConfigLoader.load_file(File.expand_path(path), check: false)
+rescue StandardError, LoadError
+  leaves = Reads.opened.any? do |file|
+    File.file?(file) ? File.read(file).match?(LEAVING) : !File.expand_path(file).start_with?("#{Dir.pwd}/")
+  end
+  puts "unresolved\t#{path}" if leaves
+end
+RB
+}
+
 rails_seeds() {
+  rubocop_seeds
   [ -f Gemfile.lock ] || return 0
   BUNDLE_GEMFILE="$PWD/Gemfile" ruby -rbundler - <<'RB' 2>/dev/null || printf 'unresolved\tGemfile.lock\n'
 lock = Bundler::LockfileParser.new(Bundler.read_file("Gemfile.lock"))
@@ -352,8 +417,29 @@ typescript_seeds() {
   if listed="$("$(node_bin tsc)" --listFilesOnly -p tsconfig.json 2>/dev/null)"; then
     printf '%s\n' "$listed" | sed 's/^/path\t/'
   else
-    printf 'unresolved\ttsc\n'
+    [[ "$listed" == *"error TS18003:"* ]] || printf 'unresolved\ttsc\n'
   fi
+}
+
+configs_above() {
+  local dir top name
+  dir="$(pwd -P)"
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || return 0
+  while [ "$dir" != "$top" ] && [ -n "$dir" ]; do
+    dir="${dir%/*}"
+    for name in "$@"; do
+      [ ! -f "$dir/$name" ] || printf '%s\n' "$dir/$name"
+    done
+  done
+}
+
+import_seeds() {
+  local path above=()
+  while IFS= read -r path; do
+    above+=("$path")
+  done < <(configs_above "${ANCESTOR_NAMES[@]}")
+  imported_files "${LEFT_OUT[@]+"${LEFT_OUT[@]}"}" -- "${above[@]+"${above[@]}"}" 2>/dev/null ||
+    printf 'unresolved\timports\n'
 }
 
 outside_seeds() {
@@ -363,18 +449,37 @@ outside_seeds() {
     _typescript) typescript_seeds ;;
     _svelte) [ ! -f tsconfig.json ] || typescript_seeds ;;
   esac
+  case "$1" in
+    _typescript | _svelte | _javascript) import_seeds ;;
+  esac
 }
 
 outside_list() {
-  outside_seeds "$1" | perl -MCwd=abs_path -MFile::Basename=dirname -MFile::Find -MFile::Spec -MJSON::PP -e '
+  outside_seeds "$1" | perl -MCwd=abs_path -MFile::Basename=basename,dirname -MFile::Find -MFile::Spec -MJSON::PP \
+    -MText::ParseWords=quotewords -e '
     use strict;
     use warnings;
-    my ($driver) = @ARGV;
+    my ($driver, $lib, $above, $packages, @left_out) = @ARGV;
+    require "$lib/path_label.pl";
+    my %left_out = map { $_ => 1 } @left_out;
     my $app = abs_path(".");
-    my (%seen, %scanned, @found, $unresolved);
+    my $top = abs_path($above) // $app;
+    my (%seen, %scanned, @found, %missing, $unresolved);
     sub inside {
       my ($path) = @_;
       return $path eq $app || index($path, "$app/") == 0;
+    }
+    sub left_out {
+      my ($path) = @_;
+      while (length $path) {
+        return 1 if $left_out{$path};
+        $path =~ s{/?[^/]*\z}{};
+      }
+      return 0;
+    }
+    sub hashed_already {
+      my ($path) = @_;
+      return inside($path) && ($path eq $app || !left_out(substr $path, length "$app/"));
     }
     sub git_files {
       my ($dir) = @_;
@@ -385,18 +490,18 @@ outside_list() {
         local $/ = "\0";
         while (my $file = <$git>) {
           chomp $file;
-          push @files, "$dir/$file";
+          push @files, "$dir/$file" unless $file =~ m{(?:\A|/)\.ci-timeout\z};
         }
         close $git or @files = ();
       }
       open STDERR, ">&", $saved or die "stderr: $!\n";
-      return @files;
+      return map { -e "$_/.git" ? git_files(s{/\z}{}r) : $_ } @files;
     }
     sub note {
       my ($path) = @_;
       my $real = abs_path($path);
       return unless defined $real && -e $real;
-      return if inside($real) || $seen{$real}++;
+      return if hashed_already($real) || $seen{$real}++;
       if (-d $real) {
         my @files = git_files($real);
         unless (@files) {
@@ -408,8 +513,8 @@ outside_list() {
             push @files, $_ if -f $_;
           } }, $real);
         }
-        push @found, grep { -f $_ && !-l $_ } @files;
-      } elsif (-f $real) {
+        push @found, grep { -f $_ && !-l $_ && !m{/\.ci-timeout\z} } @files;
+      } elsif (-f $real && $real !~ m{/\.ci-timeout\z}) {
         push @found, $real;
       }
     }
@@ -424,7 +529,27 @@ outside_list() {
       my ($base, $path) = @_;
       return $path =~ m{\A/} ? $path : "$base/$path";
     }
-    my @own = git_files(".");
+    sub may_leave {
+      my ($file, $from) = @_;
+      my $base = abs_path($from // dirname($file)) // return 1;
+      return 1 unless inside($base);
+      my $text = slurp($file);
+      my $depth = () = substr("$base/", length $app) =~ m{/}g;
+      my $climbs = () = $text =~ /\.\.(?![.\w])/g;
+      return 1 if $climbs >= $depth || $text =~ m{(?:["\x27=\s]|\A)(?:~/|/\w)|\$\{?\w};
+      return !!grep { index($text, basename($_)) >= 0 } @left_out;
+    }
+    my @own = grep { !left_out(substr $_, 2) } git_files(".");
+    my %own = map { $app . substr($_, 1) => 1 } @own;
+    sub named {
+      my ($path) = @_;
+      my $real = abs_path($path);
+      if (!defined $real || !-f $real) {
+        $missing{path_label($path, $app, $top)} = $path;
+      } elsif (!$own{$real} && !$seen{$real}++) {
+        push @found, $real;
+      }
+    }
     for my $file (@own) {
       note($file) if -l $file;
     }
@@ -434,13 +559,16 @@ outside_list() {
       next unless defined $path && length $path;
       if ($kind eq "unresolved") {
         $unresolved = $path;
+      } elsif ($kind eq "missing") {
+        $missing{path_label($path, $app, $top)} = $path;
+      } elsif ($kind eq "input") {
+        named($path);
       } else {
         note($path);
       }
     }
     if ($driver eq "_typescript" || $driver eq "_svelte" || $driver eq "_javascript") {
-      my $top = abs_path($ARGV[1]) // $app;
-      for (my $at = abs_path($ARGV[2]) // $app; ; $at = dirname($at)) {
+      for (my $at = abs_path($packages) // $app; ; $at = dirname($at)) {
         my $lock = "$at/package-lock.json";
         if (-f $lock) {
           note($lock);
@@ -460,7 +588,30 @@ outside_list() {
         last if $at eq $top || $at eq "/";
       }
     }
+    if ($driver eq "_python") {
+      require "$lib/toml.pl";
+      my @queue = grep { m{/(?:pyproject|\.?ruff)\.toml\z} } @own;
+      for (my $at = $app; $at ne $top && $at ne "/";) {
+        $at = dirname($at);
+        push @queue, grep { -f $_ } map { "$at/$_" } qw(pyproject.toml ruff.toml .ruff.toml);
+      }
+      while (defined(my $config = shift @queue)) {
+        my $real = abs_path($config) // next;
+        next if $scanned{$real}++ || slurp($real) !~ /\bextend\b/;
+        my $key = $real =~ m{/pyproject\.toml\z} ? "tool.ruff.extend" : "extend";
+        my @entries = eval { toml_file($real) };
+        $unresolved = $config if !@entries && may_leave($real);
+        for my $entry (grep { join(".", @{ $_->{path} }) eq $key } @entries) {
+          (my $path = $entry->{value}) =~ s{\A~(?=/)}{\$HOME};
+          $path =~ s/\$(?:\{(\w+)\}|(\w+))/$ENV{$1 \/\/ $2} \/\/ ""/ge;
+          my $parent = resolve(dirname($real), $path);
+          named($parent);
+          push @queue, $parent if -f $parent;
+        }
+      }
+    }
     if ($driver eq "_rust") {
+      require "$lib/rust_reads.pl";
       my (%packages, %loaded);
       my $load = sub {
         my ($manifest) = @_;
@@ -477,7 +628,7 @@ outside_list() {
         open STDERR, ">&", $saved or die "stderr: $!\n";
         my $data = eval { JSON::PP->new->decode($json) };
         unless (ref $data eq "HASH") {
-          $unresolved = $manifest;
+          $unresolved = $manifest if may_leave($manifest) || slurp($manifest) =~ /\bworkspace\s*=/;
           return;
         }
         for my $package (@{ $data->{packages} }) {
@@ -499,7 +650,7 @@ outside_list() {
         note("$workspace/$_") for qw(Cargo.toml Cargo.lock);
         for my $target (@{ $package->{targets} }) {
           my $source = abs_path($target->{src_path}) // next;
-          next if inside($source);
+          next if hashed_already($source);
           note(dirname($source));
           push @roots, $source;
         }
@@ -510,14 +661,20 @@ outside_list() {
         }
       }
       my @sources = (grep({ /\.rs\z/ } @own, @found), @roots);
-      my %read;
+      my (%read, %templates);
       while (defined(my $source = shift @sources)) {
         my $real = abs_path($source) // next;
         next if $read{$real}++;
         my $dir = dirname($real);
         my $text = slurp($real);
-        while ($text =~ /#\s*\[\s*path\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"/g) {
-          my $file = resolve($dir, $1 // $2);
+        next unless $text =~ /\binclude|\bpath\b/;
+        my $home = $dir;
+        $home = dirname($home) until -f "$home/Cargo.toml" || $home eq "/";
+        my ($unknown, $partial, @paths) = rust_reads($text, $home);
+        $unresolved = $real if $unknown;
+        $templates{$_} = 1 for @$partial;
+        for my $path (@paths) {
+          my $file = resolve($dir, $path);
           next unless -f $file;
           my $before = @found;
           note($file);
@@ -527,6 +684,10 @@ outside_list() {
             push @sources, $file, grep { /\.rs\z/ } @found[$before .. $#found];
           }
         }
+      }
+      for my $source (%templates ? keys %read : ()) {
+        my @strings = rust_strings(slurp($source));
+        note($_) for grep { m{/\z} ? -d $_ && index(abs_path($_) // "", "$top/") == 0 : -f $_ } map { resolve(dirname($source), $_) } map { rust_filled($_, @strings) } keys %templates;
       }
     }
     if ($driver eq "_ios") {
@@ -545,14 +706,51 @@ outside_list() {
       }
       for my $project (@projects) {
         my $base = dirname(dirname(abs_path($project) // next));
-        my $text = slurp($project);
-        while ($text =~ /\b(relativePath|path)\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;/g) {
-          my ($key, $value) = ($1, $2 // $3);
-          next if $key eq "path" && $value !~ m{\A(?:\.\./|/)};
-          my $dep = resolve($base, $value);
+        my $data;
+        if (open my $plist, "-|", "plutil", "-convert", "json", "-o", "-", abs_path($project)) {
+          $data = eval { JSON::PP->new->decode(do { local $/; <$plist> }) };
+          close $plist;
+        }
+        my $objects = ref $data eq "HASH" ? $data->{objects} : undef;
+        unless (ref $objects eq "HASH") {
+          $unresolved = $project if may_leave($project, $base);
+          next;
+        }
+        my %parent;
+        for my $id (keys %$objects) {
+          $parent{$_} = $id for @{ $objects->{$id}{children} // [] };
+          $base = resolve($base, $objects->{$id}{projectDirPath}) if length($objects->{$id}{projectDirPath} // "");
+        }
+        my $place;
+        $place = sub {
+          my ($id, $depth) = @_;
+          my ($path, $tree) = @{ $objects->{$id} }{qw(path sourceTree)};
+          return $path if defined $path && $path =~ m{\A/};
+          my $from = ($tree // "<group>") eq "SOURCE_ROOT" ? $base : ($tree // "<group>") ne "<group>" ? undef
+            : defined $parent{$id} && $depth < 64 ? $place->($parent{$id}, $depth + 1) : $base;
+          return defined $from && length($path // "") ? "$from/$path" : $from;
+        };
+        for my $id (sort keys %$objects) {
+          my $object = $objects->{$id};
+          my $dep = defined $object->{relativePath} ? resolve($base, $object->{relativePath})
+            : ($object->{isa} // "") =~ /\APBXFile/ && length($object->{path} // "") ? $place->($id, 0) : undef;
+          next unless defined $dep;
+          1 while $dep =~ s{/(?!\.\.?/)[^/]+/\.\.(?=/|\z)}{};
+          $missing{path_label($dep, $app, $top)} = $dep unless -e $dep || inside($dep);
           next unless -e $dep;
           note($dep);
           push @queue, "$dep/Package.swift" if -f "$dep/Package.swift";
+        }
+      }
+      my @settings = grep { /\.xcconfig\z/ } @own, @found;
+      while (defined(my $settings = shift @settings)) {
+        my $real = abs_path($settings) // next;
+        next if $scanned{$real}++;
+        my $text = slurp($real);
+        while ($text =~ /^[ \t]*#include\??[ \t]*"([^"<]+)"/mg) {
+          my $path = resolve(dirname($real), $1);
+          named($path);
+          push @settings, $path if -f $path;
         }
       }
       while (defined(my $manifest = shift @queue)) {
@@ -569,70 +767,110 @@ outside_list() {
       }
     }
     if ($driver eq "_shell") {
-      my $wrap = sub {
-        my $token = shift;
-        return qr/"?(?:$token|\$\(\s*(?:realpath|readlink\s+-f)(?:\s+--)?\s+"?$token"?\s*\))"?/;
+      require "$lib/shell_reads.pl";
+      my $is_script = sub { -f $_[0] && ($_[0] =~ /\.(?:sh|bash)\z/ || slurp($_[0]) =~ /\A#![^\n]*\b(?:ba)?sh\b/) };
+      my (%trees, %texts, %listed);
+      my $listed = sub {
+        %listed = map { $_ => 1 } git_files($top) unless %listed;
+        return $listed{ $_[0] };
       };
-      my $entry = $wrap->(qr/\$(?:0|\{0\})/);
-      my $own = $wrap->(qr/\$(?:\{BASH_SOURCE(?:\[0\])?\}|BASH_SOURCE)/);
-      my $from_entry = qr/\$\(\s*dirname(?:\s+--)?\s+$entry\s*\)|\$\{0%\/\*\}/;
-      my $from_own = qr/\$\(\s*dirname(?:\s+--)?\s+$own\s*\)|\$\{BASH_SOURCE(?:\[0\])?%\/\*\}/;
-      my $here = qr/(?:$from_entry|$from_own)/;
-      my $quiet = qr/(?:\s*(?:&>|>|2>)\s*\/dev\/null(?:\s*2>&1)?)?/;
-      my $declare = qr/(?:(?:local|declare|typeset|readonly|export)(?:\s+-\w+)*\s+)?/;
-      my @queue = map { [$_, dirname(abs_path($_) // $_)] }
-        grep { -f $_ && ($_ =~ /\.(?:sh|bash)\z/ || slurp($_) =~ /\A#![^\n]*\b(?:ba)?sh\b/) } @own;
-      while (defined(my $item = shift @queue)) {
-        my ($script, $start) = @$item;
-        my $real = abs_path($script) // next;
-        next if $scanned{"$real\0$start"}++;
-        my $dir = dirname($real);
-        my $text = slurp($real);
-        my $base_of = sub { $_[0] =~ /\A$from_entry\z/ ? $start : $dir };
-        my %vars;
-        while ($text =~ /(?:\A|\n)\s*$declare(\w+)="?\$\(\s*cd(?:\s+-P)?(?:\s+--)?\s+"?($here)((?:\/[^"\s)]*)?)"?$quiet\s*(?:&&|;)\s*pwd(?:\s+-P)?\s*\)"?/g) {
-          my ($name, $form, $rest) = ($1, $2, $3);
-          $vars{$name} = $base_of->($form) . $rest;
-        }
-        while ($text =~ /(?:\A|\n)\s*$declare(\w+)="?($here)((?:\/[^"\s;)]*)?)"?\s*(?:\n|;|\z)/g) {
-          my ($name, $form, $rest) = ($1, $2, $3);
-          $vars{$name} = $base_of->($form) . $rest;
-        }
-        my @paths;
-        while ($text =~ /^\s*#\s*shellcheck\s+source=(\S+)/mg) {
-          push @paths, resolve($dir, $1) unless $1 eq "/dev/null";
-        }
-        while ($text =~ /(?:^|[;&|({]|\bthen|\bdo|\belse)[ \t]*(?:source|\.)[ \t]+((?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^\s"\x27;&|])+)/mg) {
-          (my $word = $1) =~ tr/"\x27//d;
-          if ($word =~ s/\A($here)\///) {
-            my $form = $1;
-            push @paths, $base_of->($form) . "/$word";
-          } elsif ($word =~ s/\A\$\{?(\w+)\}?\///) {
-            push @paths, "$vars{$1}/$word" if defined $vars{$1};
+      my @scripts = map { abs_path($_) // () } grep { $is_script->($_) } @own;
+      my %folders = map { dirname($_) => 1 } @scripts;
+      my $names = join "|", map { quotemeta basename($_) } @left_out;
+      my @queue;
+      for my $script (@scripts) {
+        my $text = slurp($script);
+        my $climbs = () = $text =~ m{\.\.(?![.\w])|\bdirname\b|%/\*}g;
+        my $depth = () = substr($script, length $app) =~ m{/}g;
+        my $by_entry = $climbs > 1 && $text =~ /\$\{?0\b/;
+        next unless $by_entry || $climbs > $depth || $text =~ /\.env\b/ || $text =~ m{(?:^|[\s"\x27=(])\.\./|--show-toplevel|^\s*(?:source|\.)\s+["\x27]?/}m
+          || length $names && $text =~ /$names/;
+        push @queue, map { [$script, $_] } $by_entry ? sort(keys %folders) : dirname($script);
+      }
+      while (my @round = grep { !$scanned{"$_->[0]\0$_->[1]"}++ } splice @queue) {
+        my %wanted = map { $_->[0] => 1 } grep { !exists $trees{ $_->[0] } } @round;
+        %trees = (%trees, eval { shell_trees(8, sort keys %wanted) });
+        for (@round) {
+          my ($file, $start) = @$_;
+          my $tree = $trees{$file};
+          unless ($tree) {
+            $unresolved = $file;
             next;
-          } elsif ($word !~ /[\$`]/) {
-            push @paths, resolve($dir, $word), resolve($start, $word);
+          }
+          next if $start ne dirname($file) && !shell_names($tree, "0") && hashed_already($file);
+          $texts{$file} //= slurp($file);
+          my ($sourced, $named, $given) = shell_reads($tree, $texts{$file}, $file, $start, $app, $top);
+          named($_) for grep { m{/\.env(?:\.[^/]*)?\z} } @$sourced, @$named;
+          for my $path (map { abs_path($_) // () } @$sourced) {
+            next if hashed_already($path);
+            note($path);
+            push @queue, [$path, $start];
+          }
+          for my $path (map { abs_path($_) // () } @$named) {
+            next if hashed_already($path) || index($path, "$top/") != 0 || !$listed->($path);
+            note($path);
+            push @queue, [$path, dirname($path)] if $is_script->($path);
+          }
+          for my $path (map { abs_path($_) // () } @$given) {
+            next if inside($path) || index($path, "$top/") != 0 || index("$app/", "$path/") == 0;
+            note($_) for $listed->($path) ? $path : grep { index($_, "$path/") == 0 } keys %listed;
           }
         }
-        for my $file (@paths) {
-          next if $file =~ /[\$`]/ || !-f $file;
-          note($file);
-          push @queue, [$file, $start];
+      }
+    }
+    my $loads_env = 0;
+    if ($driver eq "_typescript" || $driver eq "_svelte" || $driver eq "_javascript") {
+      my $data = eval { JSON::PP->new->decode(slurp("$app/package.json")) };
+      $data = {} unless ref $data eq "HASH";
+      my ($scripts, @lists) = map { ref $data->{$_} eq "HASH" ? $data->{$_} : {} } qw(scripts dependencies devDependencies);
+      for my $script (grep { defined && !ref } values %$scripts) {
+        my @words = quotewords("[\\s;&|()]+", 0, $script);
+        for my $i (0 .. $#words) {
+          next unless ($words[$i] // "") =~ /(?:\A|=)--env-file(?:-if-exists)?(?:=(.+))?\z/s;
+          my $path = $1 // $words[$i + 1];
+          named(resolve($app, $path)) if length($path // "");
         }
       }
+      $loads_env = grep { m{\A(?:vite|vitest|next|nuxt|astro|react-scripts|env-cmd|dotenv(?:-\w+)?|\@dotenvx/dotenvx)\z} } map { keys %$_ } @lists;
+      $loads_env ||= grep { /\.[cm]?[jt]sx?\z/ && slurp($_) =~ /\bloadEnvFile\s*\(/ } @own;
+    }
+    my %env_locks = (
+      _python => ["uv.lock", qr/^name = "(?:python-dotenv|python-decouple|django-environ)"$/m],
+      _rust => ["Cargo.lock", qr/^name = "dotenvy?"$/m],
+      _rails => ["Gemfile.lock", qr/^    dotenv \(/m],
+    );
+    if (my ($lock, $loader) = @{ $env_locks{$driver} // [] }) {
+      my $at = $app;
+      $at = dirname($at) until -f "$at/$lock" || $at eq $top || $at eq "/";
+      $loads_env = slurp("$at/$lock") =~ $loader;
+    }
+    for (my $at = $app; $loads_env && opendir(my $folder, $at); $at = dirname($at)) {
+      named("$at/$_") for grep { /\A\.env(?:\.|\z)/ && -f "$at/$_" } readdir $folder;
+      last if $at eq $top || $at eq "/";
     }
     my %printed;
     for my $file (sort @found) {
       next if $printed{$file}++;
-      printf "%s\t%s\n", File::Spec->abs2rel($file, $app), $file;
+      printf "%s\t%s\n", path_label($file, $app, $top), $file;
     }
-    print "\t$unresolved: unresolved at $$ ", time, "\n" if defined $unresolved;' "$1" \
-    "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" "$(packages_home npm "$PWD")"
+    print "\tmissing $_\t", (-e $missing{$_} ? "" : $missing{$_}), "\n" for sort keys %missing;
+    print "\t$unresolved: unresolved at $$ ", time, "\n" if defined $unresolved;' "$1" "$GATE_LIB" \
+    "$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)" "$(packages_home npm "$PWD")" "${LEFT_OUT[@]+"${LEFT_OUT[@]}"}"
 }
 
+OUTSIDE_LIST="$(tmp_dir bin-lib-outside)/list"
 outside_inputs() {
-  local list files
-  list="$(outside_list "${GATE_DRIVER##*/}")" || return 1
+  local list files path
+  if [ "${1:-}" = again ] && [ -f "$OUTSIDE_LIST" ]; then
+    list="$(<"$OUTSIDE_LIST")"
+    [[ "$list" != *": unresolved at "* ]] || return 1
+    while IFS= read -r path; do
+      [ -z "$path" ] || [ ! -e "$path" ] || return 1
+    done <<<"$(awk -F '\t' '$1 == "" { print $3 }' "$OUTSIDE_LIST")"
+  else
+    list="$(outside_list "${GATE_DRIVER##*/}")" || return 1
+    printf '%s\n' "$list" >"$OUTSIDE_LIST"
+  fi
   [ -n "$list" ] || return 0
   printf '%s\n' "$list" | awk -F '\t' '$1 == "" { print "outside " $2 }'
   files="$(printf '%s\n' "$list" | awk -F '\t' '$1 != ""')"
@@ -646,24 +884,25 @@ tree_fingerprint() {
   prefix="$(git rev-parse --show-prefix)" || return
   printf 'app %s\n' "$prefix"
   if [ "${ROOT_APP:-0}" = 1 ]; then
-    root_app_fingerprint || return
+    leave_out
+    content_tree "${LEFT_OUT[@]}" || return
   else
     content_tree || return
-    [ -z "$GATE_PRINT" ] || printf '%s\n' "$GATE_PRINT"
+    gate_fingerprint || return
   fi
   ancestor_configs || return
   home_configs || return
   tool_inputs || return
   config_chains || return
-  outside_inputs
+  outside_inputs "${1:-}"
 }
 
 tree_hash() {
   local sum
   if command -v sha256sum >/dev/null 2>&1; then
-    sum="$(tree_fingerprint | sha256sum)" || return
+    sum="$(tree_fingerprint "${1:-}" | sha256sum)" || return
   else
-    sum="$(tree_fingerprint | shasum -a 256)" || return
+    sum="$(tree_fingerprint "${1:-}" | shasum -a 256)" || return
   fi
   printf '%s\n' "${sum%% *}"
 }

@@ -95,5 +95,10 @@ else
 fi
 
 if [ "$changed" -eq 0 ]; then
-  pass_save suite "$pre_hash"
+  if [ "$(tree_hash again)" = "$pre_hash" ]; then
+    pass_save suite "$pre_hash"
+  else
+    pass_unsaved suite
+    echo "root-suite: no sentinel: the hash of what the suite reads changed during the run"
+  fi
 fi

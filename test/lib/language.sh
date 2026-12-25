@@ -153,10 +153,10 @@ section_sentinels() {
   awk -v m="$mode" '{ print } !done && $0 == "cd \"$root\"" { print "chmod +x " m; done = 1 }' \
     "$WORK/test.keep" >"$repo/bin/_$lang/test"
   expect_ok leaf "$app" "$lang" ci --force
-  grep -q "sentinel written" "${LAST_LOG}" || die "$lang --force did not write"
+  grep -q "no sentinel: " "${LAST_LOG}" || die "$lang --force saved a pass for a file its own run changed"
   [ -x "$app/$mode" ] || die "$lang test step did not change $mode during the run"
   expect_ok leaf "$app" "$lang" ci
-  grep -q "sentinel written" "${LAST_LOG}" || die "$lang saved a pass for a file its own run changed"
+  grep -q "sentinel written" "${LAST_LOG}" || die "$lang did not write once its files held still"
   cat "$WORK/test.keep" >"$repo/bin/_$lang/test"
   chmod -x "$app/$mode"
   [ -n "$(passes_of "$repo")" ] || die "$lang kept no saved pass"

@@ -21,6 +21,10 @@ pass_save() {
   [ -z "$PASSES_REPORT_TO" ] || printf 'saved %s\n' "$PASSES_DIR/$1-$2" >>"$PASSES_REPORT_TO"
 }
 
+pass_unsaved() {
+  [ -z "$PASSES_REPORT_TO" ] || printf 'unsaved %s\n' "$1" >>"$PASSES_REPORT_TO"
+}
+
 passes_clean() {
   [ ! -d "$PASSES_DIR" ] || find "$PASSES_DIR" -type f -exec rm -f {} +
 }
