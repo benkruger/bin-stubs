@@ -49,6 +49,8 @@ if [ -z "${CI:-}" ] && ! toolchain_check "$root"; then
   echo "bin/ci: gate RED ($branch) — the toolchain does not match its pin (above)." >&2
   exit 1
 fi
+# shellcheck source=../lib/advisories.sh
+. "$here/../lib/advisories.sh"
 
 if [ "$changed" -eq 1 ]; then
   if ! packages_check "$root"; then
@@ -69,12 +71,16 @@ if [ "$changed" -eq 1 ]; then
   log="$(tmp_file bin-ci)"
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
+  audit_start
   steps_init 1 "" "$log" "$branch" '' --no-record
   start_step format "$here/format" --check --all
   start_step lint "$here/lint" --all
   start_step build "$here/build"
   start_step test "$here/test"
-  finish_steps || exit 1
+  red=0
+  finish_steps || red=1
+  audit_held "cargo audit" "$branch" || red=1
+  [ "$red" -eq 0 ] || exit 1
   tally="$(awk '$1 == "test" && $2 == "result:" { n += $4; seen = 1 } END { if (seen) print n " passed" }' "$log")"
   echo "bin/ci: gate green ($branch)${tally:+ — $tally}."
   exit 0
@@ -87,6 +93,8 @@ fi
 . "$here/../lib/tree-sentinel.sh"
 pre_hash="$(tree_hash)"
 if [ "$force" -eq 0 ] && passes_held "$pre_hash" format lint build test; then
+  audit_start
+  audit_held "cargo audit" "$branch" || exit 1
   exit 0
 fi
 
@@ -108,13 +116,17 @@ built_check "$target" Cargo.lock rust-toolchain.toml .cargo/config.toml
 
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
+audit_start
 steps_init "$force" "$pre_hash" "$log" "$branch" ''
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
 start_step build "$here/build"
 start_step test "$here/test"
-finish_steps || exit 1
-built_save
+red=0
+finish_steps || red=1
+[ "$red" -ne 0 ] || built_save
+audit_held "cargo audit" "$branch" || red=1
+[ "$red" -eq 0 ] || exit 1
 
 tally="$(awk '$1 == "test" && $2 == "result:" { n += $4; seen = 1 } END { if (seen) print n " passed" }' "$log")"
 

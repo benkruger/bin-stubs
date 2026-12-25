@@ -182,7 +182,20 @@ stub_npm_install() {
 }
 
 clean_audits() {
-  local real package
+  local tool real package
+  mkdir -p "$WORK/audits"
+  for tool in uv cargo bundle; do
+    real="$(command -v "$tool")" || continue
+    cat >"$WORK/audits/$tool" <<EOF
+#!/usr/bin/env bash
+case "\${REAL_AUDIT:-} \$* " in
+  " audit "* | " exec bundler-audit "*) exit 0 ;;
+esac
+exec "$real" "\$@"
+EOF
+    chmod +x "$WORK/audits/$tool"
+  done
+  PATH="$WORK/audits:$PATH"
   real="$(command -v npm)" || return 0
   mkdir -p "$WORK/npm/bin"
   package="$(perl -MCwd=abs_path -MFile::Basename=dirname -e 'print dirname(dirname(abs_path($ARGV[0]))), "/package.json"' "$real")"

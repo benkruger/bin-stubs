@@ -7,6 +7,8 @@ cd "${APP_DIR:-$here/../..}"
 . "$here/../lib/tmp.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
+# shellcheck source=lib/toolchain.sh
+. "$here/lib/toolchain.sh"
 
 # shellcheck source=../lib/newest.sh
 . "$here/../lib/newest.sh"
@@ -15,7 +17,7 @@ echo "  → updating gems (bundle update --all)"
 newest gem_ranges Gemfile.lock Gemfile bundle update --all
 
 logs="$(tmp_dir bin-rails-dependencies)"
-recorded "$logs/audit.rc" bundle exec bundler-audit check --update >"$logs/audit" 2>&1 &
+recorded "$logs/audit.rc" audit_packages >"$logs/audit" 2>&1 &
 audit=$!
 recorded "$logs/brakeman.rc" bundle exec brakeman --quiet --no-pager --exit-on-warn --exit-on-error >"$logs/brakeman" 2>&1 &
 brakeman=$!

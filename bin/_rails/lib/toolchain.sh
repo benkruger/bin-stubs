@@ -29,3 +29,13 @@ packages_check() {
     return 1
   fi
 }
+
+audit_packages() {
+  local config=()
+  [ ! -f config/bundler-audit.yml ] || config=(--config config/bundler-audit.yml)
+  GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=20 perl -MFcntl=:flock -e '
+    $^F = 255;
+    open my $home, "<", $ENV{HOME} or die "$ENV{HOME}: $!\n";
+    flock $home, LOCK_EX or die "$ENV{HOME}: $!\n";
+    exec @ARGV or die "$ARGV[0]: $!\n"' bundle exec bundler-audit check --update ${config[@]+"${config[@]}"}
+}

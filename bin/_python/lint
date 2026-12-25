@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="${HOME}/.local/bin:${PATH}"
+export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
@@ -47,6 +47,7 @@ has_own_lint() {
 }
 
 files=()
+migrations=()
 while IFS= read -r path; do
   [ -z "$path" ] && continue
   [ -f "$path" ] || continue
@@ -58,11 +59,18 @@ while IFS= read -r path; do
   if [ "$top" != "$path" ] && has_own_lint "$top"; then
     continue
   fi
-  files+=("$path")
+  if django_migration "$path"; then
+    migrations+=("$path")
+  else
+    files+=("$path")
+  fi
 done <<<"$listing"
 
-if [ "${#files[@]}" -eq 0 ]; then
-  exit 0
+status=0
+if [ "${#files[@]}" -gt 0 ]; then
+  uv run python -m ruff check "${files[@]}" || status=1
 fi
-
-exec uv run python -m ruff check "${files[@]}"
+if [ "${#migrations[@]}" -gt 0 ]; then
+  uv run python -m ruff check --extend-ignore RUF012 "${migrations[@]}" || status=1
+fi
+exit "$status"

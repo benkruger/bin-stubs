@@ -14,4 +14,5 @@ a warning fails the test that raises it.
   `[tool.mypy]`; `tests/guards` fails the rest.
 - `.python-version` pins Python, and uv never downloads one: install it.
 - `uv run` never syncs; `tests/guards` fails one that does.
-<!-- audited: b08e4bfd40e2 -->
+- Keep `uv audit` clean; `bin/ci` runs it.
+<!-- audited: ab8992f11eee -->

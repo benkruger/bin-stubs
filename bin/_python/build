@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="${HOME}/.local/bin:${PATH}"
+export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
@@ -49,8 +49,12 @@ if [ ! -f .mypy_cache/.gitignore ]; then
   mkdir -p .mypy_cache
   printf '*\n' >.mypy_cache/.gitignore
 fi
+[ ! -d src ] || export MYPYPATH="$PWD/src"
 if [ "${#files[@]}" -gt 0 ]; then
-  uv run python -m mypy --strict "${files[@]}"
+  if ! uv run python -m mypy --strict "${files[@]}" | tee "$PYTHONPYCACHEPREFIX/mypy.log"; then
+    name_missing_inits "$PYTHONPYCACHEPREFIX/mypy.log"
+    exit 1
+  fi
 fi
 for script in ${scripts[@]+"${scripts[@]}"}; do
   uv run python -m mypy --strict "$script"

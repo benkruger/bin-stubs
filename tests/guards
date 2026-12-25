@@ -57,6 +57,7 @@ scan_ended() {
 generated=$'\n'
 is_exempt() {
   local name="${1##*/}" entry
+  [[ ! "/$1" =~ /db/[^/]*schema\.rb$ ]] || return 0
   for entry in "${GENERATED_NAMES[@]}"; do
     [ "$name" = "$entry" ] && return 0
   done

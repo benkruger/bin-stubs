@@ -771,24 +771,13 @@ EOF
       PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: could not read SimpleCov's results" "${LAST_LOG}" ||
         die "$lang passed a coverage report jq could not read"
-      mkdir -p "$WORK/split-workers"
-      cat >"$WORK/split-workers/bundle" <<EOF
-#!/usr/bin/env bash
-"$(command -v bundle)" "\$@" || exit
-case " \$* " in
-  *" rails test "*)
-    jq 'def half(\$keep): .coverage |= map_values(.lines |= (to_entries
-      | map(if .value == null or .key % 2 == \$keep then .value else 0 end)));
-      (to_entries[0].value) as \$run | {"worker-0": (\$run | half(0)), "worker-1": (\$run | half(1))}' \
-      "\$BIN_COVERAGE_PATH/.resultset.json" >"\$BIN_COVERAGE_PATH/.split"
-    mv "\$BIN_COVERAGE_PATH/.split" "\$BIN_COVERAGE_PATH/.resultset.json"
-    ;;
-esac
-EOF
-      chmod +x "$WORK/split-workers/bundle"
-      PATH="$WORK/split-workers:$PATH" expect_ok leaf "$app" "$lang" test --all
+      cp "$app/test/test_helper.rb" "$WORK/helper.keep"
+      printf '%s\n' '' 'module ActiveSupport' '  class TestCase' '    parallelize(workers: 2, threshold: 0)' '  end' 'end' \
+        >>"$app/test/test_helper.rb"
+      expect_ok leaf "$app" "$lang" test --all
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
-        die "$lang read one worker's coverage instead of every worker's"
+        die "$lang lost the coverage of Rails' parallel test workers"
+      mv "$WORK/helper.keep" "$app/test/test_helper.rb"
       ;;
   esac
   return 0

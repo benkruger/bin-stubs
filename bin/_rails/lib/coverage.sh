@@ -18,6 +18,11 @@ module CoverageHome
     PATH
   end
 
+  def start(...)
+    merge_subprocesses(true) if respond_to?(:merge_subprocesses)
+    super
+  end
+
   TRACE = TracePoint.new(:class) do |event|
     next unless NAME.bind(event.self).call == 'SimpleCov'
 

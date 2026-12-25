@@ -190,6 +190,10 @@ test_coverage_rails() {
   assert_rc 0 "a Ruby run under the coverage helper"
   [[ "$(cat "${LAST_LOG}")" == "$BIN_TMP_RUN"/*/bin-rails-coverage.*/coverage ]] ||
     die "SimpleCov's results would land in $(cat "${LAST_LOG}"), not the run folder"
+  printf '%s\n' 'module SimpleCov' '  module Configuration' '    def start = print("started")' '  end' '  extend Configuration' 'end' \
+    'SimpleCov.start' >"$WORK/simplecov.rb"
+  expect_ok coverage_probe "$WORK/simplecov.rb"
+  assert_eq "$(cat "${LAST_LOG}")" "started" "a SimpleCov with no merge_subprocesses"
   printf '%s\n' 'class Odd' '  def self.name(_one)' "    raise 'no'" '  end' 'end' 'class Odd' 'end' 'print 1' >"$WORK/odd.rb"
   expect_ok coverage_probe "$WORK/odd.rb"
 }

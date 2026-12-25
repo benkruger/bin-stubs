@@ -38,7 +38,7 @@ module WarningFilter
   def warn(message, **)
     raise "Ruby warning (no-warnings gate):\n#{message}" if WarningFilter.from_repo?(message)
 
-    nil
+    super unless message.match?(/\A[^\n]+:\d+: warning: /)
   end
 end
 

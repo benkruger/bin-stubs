@@ -162,6 +162,40 @@ EOF
   esac
 }
 
+python_packages() {
+  local app="$1" name step
+  mkdir "$app/scripts"
+  printf '%s\n' '#!/usr/bin/env python3' 'from add import add' '' 'print(add(1, 2))' >"$app/scripts/deploy"
+  expect_ok leaf "$app" python build
+  for name in billing orders; do
+    mkdir "$app/src/$name" "$app/tests/$name"
+    printf 'def tax(n: int) -> int:\n    return n * 2\n' >"$app/src/$name/tax.py"
+    printf '%s\n' "from $name.tax import tax" '' '' 'def test_tax() -> None:' '    assert tax(1) == 2' >"$app/tests/$name/test_tax.py"
+  done
+  mkdir -p "$app/docs" "$app/src/load-tests" "$app/src/shop/migrations" "$app/tests/shop/migrations"
+  printf 'RATE = 1\n' | tee "$app/conftest.py" "$app/docs/conf.py" >"$app/src/load-tests/rate.py"
+  touch "$app/src/billing/__init__.py"
+  for step in build test; do
+    expect_fail leaf "$app" python "$step"
+    assert_eq "$(sed -n "s|^bin/$step: \(.*\)/__init__.py is missing; .*|\1|p" "${LAST_LOG}" | tr '\n' ' ')" \
+      "src/orders tests tests/billing tests/orders " "the folders bin/$step says need an __init__.py"
+  done
+  rm -r "$app/src/load-tests"
+  touch "$app/tests/__init__.py" "$app"/{src,tests}/{billing,orders}/__init__.py
+  expect_ok leaf "$app" python build
+  printf '%s\n' 'class migrations:' '    class Migration:' '        atomic = True' '' '' 'class Migration(migrations.Migration):' \
+    '    initial = True' >"$app/src/shop/migrations/0001_initial.py"
+  printf '%s\n' 'import importlib' '' '' 'def test_initial() -> None:' \
+    '    assert importlib.import_module("shop.migrations.0001_initial").Migration.initial' \
+    >"$app/tests/shop/migrations/test_0001_initial.py"
+  expect_ok leaf "$app" python test --all
+  printf 'import absent\nfrom shop.gone import x\n\nprint(absent, x)\n' >"$app/src/shop/page.py"
+  expect_fail leaf "$app" python build
+  assert_eq "$(sed -n "s|^bin/build: \(.*\)/__init__.py is missing; .*|\1|p" "${LAST_LOG}" | tr '\n' ' ')" "src/shop src/shop/migrations " \
+    "the folders bin/build says need an __init__.py when a module cannot be found"
+  rm -r "$app/docs" "$app/scripts" "$app/conftest.py" "$app/tests/__init__.py" "$app"/{src,tests}/{billing,orders,shop}
+}
+
 python_outside_src() {
   local app="$1" repo="$2"
   cp "$app/src/add.py" "$WORK/add.keep"
@@ -239,6 +273,11 @@ rails_test_plants() {
     "  test 'returns two' do" '    assert_equal 2, Warned.call' '  end' 'end' >"$app/test/models/warned_test.rb"
   RUBYOPT=-W0 expect_fail leaf "$app" "$lang" test
   grep -q "Ruby warning (no-warnings gate)" "${LAST_LOG}" || die "$lang test let a Ruby warning through"
+  printf '%s\n' '# frozen_string_literal: true' '' 'module Warned' '  def self.call' "    warn 'left is negative'" '  end' 'end' \
+    >"$app/app/models/warned.rb"
+  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class WarnedTest < ActiveSupport::TestCase' \
+    "  test 'says so' do" "    assert_output(nil, \"left is negative\\n\") { Warned.call }" '  end' 'end' >"$app/test/models/warned_test.rb"
+  expect_ok leaf "$app" "$lang" test app/models/warned.rb
   rm "$app/app/models/warned.rb" "$app/test/models/warned_test.rb"
   printf '%s\n' 'test:' '  adapter: sqlite3' '  database: db/test.sqlite3' >"$app/config/database.yml"
   expect_fail leaf "$app" "$lang" test

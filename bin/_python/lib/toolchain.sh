@@ -59,3 +59,7 @@ packages_check() {
     return 1
   fi
 }
+
+audit_packages() {
+  UV_HTTP_TIMEOUT=20 uv audit --frozen --preview-features audit-command
+}

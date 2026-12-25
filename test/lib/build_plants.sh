@@ -120,8 +120,8 @@ EOF
       ios_remote_packages "$app"
       ;;
     python)
-      mkdir -p "$WORK/home/.local/bin"
-      cat >"$WORK/home/.local/bin/uv" <<EOF
+      mkdir -p "$WORK/uv-stub"
+      cat >"$WORK/uv-stub/uv" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 case " \$* " in
@@ -134,9 +134,9 @@ case " \$* " in
 esac
 exec "$(command -v uv)" "\$@"
 EOF
-      chmod +x "$WORK/home/.local/bin/uv"
+      chmod +x "$WORK/uv-stub/uv"
       rm -rf "$app/.mypy_cache"
-      HOME="$WORK/home" UV_CACHE_DIR="$(uv cache dir)" expect_ok leaf "$app" "$lang" build
+      PATH="$WORK/uv-stub:$PATH" expect_ok leaf "$app" "$lang" build
       assert_eq "$(cat "$WORK/seen")" "" "the files git shows while the first mypy run writes its cache"
       printf 'def untyped(a):\n    return a\n' >"$app/src/untyped.py"
       expect_fail leaf "$app" "$lang" build
@@ -167,6 +167,7 @@ EOF
       grep -q "does not match pyproject.toml" "${LAST_LOG}" || die "$lang ran on a lockfile its manifest has moved past"
       mv "$WORK/pyproject.keep" "$app/pyproject.toml"
       python_outside_tool "$app" mypy build
+      python_packages "$app"
       ;;
     rust)
       rust_member "$app" '#[must_use]' 'pub fn broken() -> i32 {' '    "x"' '}'

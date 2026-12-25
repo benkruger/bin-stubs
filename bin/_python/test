@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="${HOME}/.local/bin:${PATH}"
+export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
@@ -99,10 +99,13 @@ for arg in "$@"; do
 done
 
 rc=0
+log="$covdata/pytest.log"
 if [ "$named" -eq 1 ] && [ "$whole" -eq 0 ]; then
-  uv run python -m pytest "${pytest_args[@]}" ${options[@]+"${options[@]}"} ${targets[@]+"${targets[@]}"} || rc=$?
+  uv run python -m pytest "${pytest_args[@]}" ${options[@]+"${options[@]}"} ${targets[@]+"${targets[@]}"} | tee "$log" || rc=$?
+  name_missing_inits "$log"
 elif [ -d tests ]; then
-  uv run python -m pytest tests "${pytest_args[@]}" ${options[@]+"${options[@]}"} || rc=$?
+  uv run python -m pytest tests "${pytest_args[@]}" ${options[@]+"${options[@]}"} | tee "$log" || rc=$?
+  name_missing_inits "$log"
 else
   echo "bin/test: no tests/ directory" >&2
   rc=1
@@ -150,7 +153,7 @@ if [ "$named" -eq 1 ]; then
       src="$(source_for_test "$arg")"
       if [ -f "$src" ] && is_source "$src"; then
         already "$src" || required+=("$src")
-      else
+      elif ! django_migration "$src"; then
         orphans+=("$arg → $src")
       fi
     else
@@ -176,7 +179,7 @@ else
       src="$(source_for_test "$path")"
       if [ -f "$src" ] && is_source "$src"; then
         already "$src" || required+=("$src")
-      else
+      elif ! django_migration "$src"; then
         orphans+=("$path → $src")
       fi
     elif is_stray_test "$path"; then

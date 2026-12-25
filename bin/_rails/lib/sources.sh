@@ -30,13 +30,21 @@ in_nested_app() {
   return 1
 }
 
+no_rubocop() {
+  [[ "$1" =~ ^db/[^/]*schema\.rb$ ]] || in_nested_app "$1"
+}
+
+names_targets() {
+  [ "${#NESTED_APPS[@]}" -gt 0 ] || compgen -G "db/*schema.rb" >/dev/null
+}
+
 rubocop_targets() {
   local path listing
   RUBOCOP_TARGETS=()
   listing="$(bundle exec rubocop --list-target-files)" || return 1
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    in_nested_app "$path" || RUBOCOP_TARGETS+=("$path")
+    no_rubocop "$path" || RUBOCOP_TARGETS+=("$path")
   done <<<"$listing"
 }
 

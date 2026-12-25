@@ -338,7 +338,8 @@ apps below a top-level folder, and a default branch other than `main`.
 
 - `bin/ci` runs the four steps for every app and prints PASS, FAIL or SKIP
   per app. One FAIL fails the gate. Its one trip to the network is
-  `npm audit`, which fails after 20 seconds without an answer.
+  the check for unsafe packages: `npm audit`, `uv audit`, `bundler-audit` or
+  `cargo audit`. It fails when that check cannot run.
 - `bin/ci --changed` runs the four steps on what changed since the last commit;
   `--files` prints the list.
 - `bin/format` rewrites unformatted code; `--check` reports it and rewrites
@@ -422,5 +423,5 @@ changes a file:
   files, which the guards parse; `ripgrep` for `bin/scan`; and the `claude`
   CLI for `bin/commit`.
 - Each app's toolchain: Node and npm (TypeScript, JavaScript, Svelte),
-  uv (Python), Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` (Rust),
-  Xcode (iOS).
+  uv (Python), Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` and
+  `cargo-audit` (Rust), Xcode (iOS).

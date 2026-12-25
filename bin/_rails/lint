@@ -41,10 +41,10 @@ if [ "$all" -eq 0 ]; then
   fi
   while IFS= read -r path; do
     [ -f "$path" ] || continue
-    ! in_nested_app "$path" || continue
+    ! no_rubocop "$path" || continue
     rb_files+=("$path")
   done <<<"$listing"
-elif [ "${#NESTED_APPS[@]}" -gt 0 ]; then
+elif names_targets; then
   rubocop_targets || exit 1
   rb_files=(${RUBOCOP_TARGETS[@]+"${RUBOCOP_TARGETS[@]}"})
   all=0

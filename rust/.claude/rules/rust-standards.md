@@ -16,4 +16,5 @@ with no warning, and `cargo test` at 100% line coverage.
   lint; `rust_quiet_attrs` in `tests/guards` fails one.
 - `rust-toolchain.toml` names its channel, and rustup never installs it:
   install it.
-<!-- audited: b93c95410cd4 -->
+- Keep `cargo audit` clean; `bin/ci` runs it.
+<!-- audited: ce8793da3edb -->

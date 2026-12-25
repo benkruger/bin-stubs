@@ -46,3 +46,7 @@ packages_check() {
     return 1
   fi
 }
+
+audit_packages() {
+  cargo audit
+}

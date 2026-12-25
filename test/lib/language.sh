@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-PER_LANGUAGE=(smoke root toolchain testbar changed_plants ci_plants
+PER_LANGUAGE=(smoke root toolchain testbar changed_plants ci_plants unsafe
   format_plants lint_plants build_plants test_plants source_rules node_warnings named refusals strays docs)
 
 repeated_sections() {
@@ -335,10 +335,13 @@ section_advisories() {
   hold_back "$repo" rake
   echo "gem 'rake', '12.3.2'" >>"$app/Gemfile"
   : >"$WORK/advisory-db.marker"
-  expect_fail leaf "$app" "$lang" dependencies
+  REAL_AUDIT=1 expect_fail leaf "$app" "$lang" dependencies
   grep -q "Name: rake" "${LAST_LOG}" || die "rails bin/dependencies let a gem with an advisory through"
   [ "${BUNDLER_AUDIT_DB:-}/.git/FETCH_HEAD" -nt "$WORK/advisory-db.marker" ] ||
     die "rails bin/dependencies updated an advisory database other sections share"
+  mkdir -p "$app/config"
+  printf '%s\n' '---' 'ignore:' '  - CVE-2020-8130' >"$app/config/bundler-audit.yml"
+  REAL_AUDIT=1 expect_ok leaf "$app" "$lang" dependencies
 }
 
 section_audit() {

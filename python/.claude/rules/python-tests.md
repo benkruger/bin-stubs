@@ -13,5 +13,6 @@ Each Python source has a twin test.
   package's `__init__.py`, has its twin `tests/<dir>/test_<name>.py`, or
   `tests/<dir>/<name>_test.py` when only that exists; `bin/test` fails
   the rest.
+- A Django migration needs no twin and keeps Django's first line.
 - A limit uses `pytest.mark.timeout(n)`.
-<!-- audited: 993661effe24 -->
+<!-- audited: 9da345417c63 -->

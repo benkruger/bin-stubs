@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 SURVEY_NEEDS=(shellcheck shfmt markdownlint-cli2 rg claude node npm uv ruby bundle cargo rustc cargo-llvm-cov
-  xcodebuild xcrun swift)
+  cargo-audit xcodebuild xcrun swift)
 
 survey_stubs() {
   local tool

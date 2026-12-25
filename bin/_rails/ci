@@ -53,6 +53,8 @@ if [ -z "${CI:-}" ] && ! toolchain_check "$root"; then
   echo "bin/ci: gate RED ($branch) — the toolchain does not match its pin (above)." >&2
   exit 1
 fi
+# shellcheck source=../lib/advisories.sh
+. "$here/../lib/advisories.sh"
 
 if [ "$changed" -eq 1 ]; then
   if ! packages_check "$root"; then
@@ -110,6 +112,7 @@ if [ "$changed" -eq 1 ]; then
   log="$(tmp_file bin-ci)"
   # shellcheck source=../lib/steps.sh
   . "$here/../lib/steps.sh"
+  audit_start
   steps_init 1 "" "$log" "$branch" '' --no-record
   start_step format "$here/format" --check "${files[@]}"
   start_step lint "$here/lint" "${files[@]}"
@@ -119,7 +122,10 @@ if [ "$changed" -eq 1 ]; then
   else
     start_step test true
   fi
-  finish_steps || exit 1
+  red=0
+  finish_steps || red=1
+  audit_held bundler-audit "$branch" || red=1
+  [ "$red" -eq 0 ] || exit 1
   tally="$(awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$log")"
   echo "bin/ci: gate green ($branch)${tally:+ — $tally}."
   exit 0
@@ -134,6 +140,8 @@ fi
 pre_hash="$(tree_hash)"
 
 if [ "$force" -eq 0 ] && passes_held "$pre_hash" format lint build test; then
+  audit_start
+  audit_held bundler-audit "$branch" || exit 1
   exit 0
 fi
 
@@ -150,12 +158,16 @@ export FLOW_CHECKED_APP="$root"
 
 # shellcheck source=../lib/steps.sh
 . "$here/../lib/steps.sh"
+audit_start
 steps_init "$force" "$pre_hash" "$log" "$branch" ''
 start_step format "$here/format" --check --all
 start_step lint "$here/lint" --all
 start_step build "$here/build"
 start_step test "$here/test" --all
-finish_steps || exit 1
+red=0
+finish_steps || red=1
+audit_held bundler-audit "$branch" || red=1
+[ "$red" -eq 0 ] || exit 1
 
 tally="$(awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$log")"
 

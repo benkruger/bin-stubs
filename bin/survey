@@ -10,7 +10,7 @@ needs() {
     javascript | typescript | svelte) NEEDS="node npm" ;;
     python) NEEDS="uv" ;;
     rails) NEEDS="ruby bundle" ;;
-    rust) NEEDS="cargo rustc cargo-llvm-cov" ;;
+    rust) NEEDS="cargo rustc cargo-llvm-cov cargo-audit" ;;
     ios) NEEDS="xcodebuild xcrun swift" ;;
     shell) NEEDS="" ;;
     *) return 1 ;;
