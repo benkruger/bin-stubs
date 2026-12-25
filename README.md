@@ -270,10 +270,11 @@ It names the gap and stops on:
 
 - a branch other than `main`, or uncommitted changes;
 - an app below a top-level folder;
-- a language bin-stubs has no scripts for;
+- a language bin-stubs has no scripts for, or source code and no app;
+- a `.gitignore` line that would keep one of bin-stubs's files out of git;
 - a package manager or test tool the language's scripts do not use, such as
-  pnpm, Bun or Jest. Move the app to the language's tools, or wait until
-  bin-stubs learns yours.
+  pnpm, Bun, Poetry, or Jest in a TypeScript app. Move the app to the
+  language's tools, or wait until bin-stubs learns yours.
 
 It never changes one of bin-stubs's files to fit a repo, turns a check off,
 adds an exemption or narrows coverage.

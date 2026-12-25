@@ -42,6 +42,13 @@ test_guards_copy_list() {
   copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp|cpus|newest)\.sh$|bin/ci$|bin/_shell/(ci|lint)$)'
   assert_eq "$(copy_list_guard "$repo")" "" "a repo holding bin-stubs's files as shipped"
 
+  cp "$repo/.gitignore" "$WORK/ignore.keep"
+  printf 'lib/\n' >>"$repo/.gitignore"
+  copy_list_guard "$repo" >/dev/null
+  grep -qxF "guards: bin/lib/cpus.sh: git ignores it, so a clone would lack it; narrow the .gitignore line that covers it" "${LAST_LOG}" ||
+    die "guards passed a file of bin-stubs's that git ignores"
+  mv "$WORK/ignore.keep" "$repo/.gitignore"
+
   printf 'echo changed\n' >>"$repo/bin/ci"
   rm "$repo/bin/_shell/lint"
   chmod -x "$repo/bin/_shell/ci"

@@ -59,7 +59,7 @@ test_survey_repo() {
   survey_stubs
   repo="$(new_repo)"
   keep "$repo"
-  rows="$(survey_rows)"
+  rows="$(survey_rows shell)"
   touch -t 202001010000 "$repo/.gitignore"
   before="$(cd "$repo" && find . | LC_ALL=C sort && shasum -a 256 .git/index)"
 
@@ -187,6 +187,33 @@ test_survey_apps() {
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
     "stop services/api/pyproject.toml: no app above it, so bin/ci never runs it" \
     "stop tests/package.json: no app above it, so bin/ci never runs it")" "manifests with no app above them"
+
+  repo="$(new_repo)"
+  survey_put "$repo" app.py requirements.txt native/main.c native/more.c bin/lib/own.pl docs/conf.py
+  survey_save "$repo"
+  survey "$repo"
+  assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
+    "stop 2 C files, as native/main.c: bin/ci finds no app here to check that code in" \
+    "stop 1 Python file, as app.py: bin/ci finds no app here to check that code in")" "source code with no app"
+  mkdir -p "$repo/api" "$repo/old" "$repo/plain" "$repo/web"
+  printf '{ "packageManager": "pnpm@9.12.0" }\n' >"$repo/package.json"
+  printf '{ "packageManager": "npm@11.0.0", "scripts": { "test": "npm run test:unit", "test:unit": "jest" } }\n' | tee "$repo/plain/package.json" >"$repo/web/package.json"
+  printf '{}\n' >"$repo/web/tsconfig.json"
+  : >"$repo/jest.config.js"
+  printf '[tool.poetry]\nname = "old"\n' >"$repo/old/pyproject.toml"
+  printf '[project]\nname = "api"\n\n[tool.poetry]\n' >"$repo/api/pyproject.toml"
+  survey_save "$repo"
+  survey "$repo"
+  assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
+    "package.json: holds settings and packages for the apps below it, and is not an app itself" \
+    "2 C files, as native/main.c: in no app, so only the guards read that code" \
+    "1 JavaScript file, as jest.config.js: in no app, so only the guards read that code" \
+    "1 Python file, as app.py: in no app, so only the guards read that code")" "source code beside the apps"
+  assert_eq "$(survey_part "files an app's scripts do not use")" "$(printf '%s\n' \
+    "stop old: pyproject.toml: is set up for poetry alone, a package manager the python scripts do not use" \
+    "stop web: package.json: sets up Jest, a test tool the typescript scripts do not use" \
+    "stop root: package.json: names pnpm, a package manager the typescript scripts do not use" \
+    "stop root: jest.config.js: a test tool the typescript scripts do not use")" "tools only a manifest names"
 }
 
 test_survey_taken() {
@@ -196,16 +223,19 @@ test_survey_taken() {
   survey_stubs
   repo="$(new_repo)"
   keep "$repo"
-  survey_put "$repo" bin/ci bin/deploy bin/_root/ci web/package.json web/bin/test checks/links checks/.keep
+  survey_put "$repo" bin/ci bin/deploy bin/_root/ci web/package.json web/bin/test checks/links checks/.keep Tests/AppTests/A.swift
   printf 'own\n' >"$repo/bin/ci"
+  printf 'settings.json\n!.claude/settings.json\n.claude/hooks/\n' >>"$repo/.gitignore"
   survey_save "$repo"
   rows="$(survey_rows javascript)"
   survey "$repo"
   assert_eq "$(survey_part "taken paths")" "$(printf '%s\n' "files: $((rows - 1)) to copy, 0 to update, 0 as shipped" \
+    "Tests: on a disk that ignores case, git saves bin-stubs's tests/ files under this folder" \
     "bin/_root/ci: bin/_<language>/ holds only bin-stubs's files" \
     "bin/ci: differs from the file bin-stubs ships" \
     "checks/links: bin/ci runs every file in checks/ as a dated check" \
-    "web/bin/test: a gate script inside an app; the root bin/ runs every app")" "a repo with its own gate"
+    "web/bin/test: a gate script inside an app; the root bin/ runs every app" \
+    "stop .gitignore:$(wc -l <"$repo/.gitignore" | tr -d ' '): .claude/hooks/ keeps $(awk -F '\t' '$4 ~ /^\.claude\/hooks\//' "$LISTED" | wc -l | tr -d ' ') of the files bin-stubs adds out of git, as .claude/hooks/lib/git.pl; narrow that line")" "a repo with its own gate"
 
   repo="$(new_repo)"
   survey_put "$repo" test/run checks/pin

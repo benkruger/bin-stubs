@@ -34,11 +34,15 @@ while (my $line = <$fh>) {
 close $fh;
 print "$list: names no file; $again\n" unless %listed;
 
-open my $git, '-|', qw(git ls-files -z --cached --others --exclude-standard -- bin) or die "git: $!";
+open my $git, '-|', qw(git ls-files -z --cached --others --exclude-standard) or die "git: $!";
 local $/ = "\0";
+my %held;
 while (my $path = <$git>) {
   chomp $path;
+  $held{ lc $path } = 1;
   next unless $path =~ m{\Abin/_[^/]+/} && -f $path;
   print "$path: not in $list; bin/_<language>/ holds only bin-stubs's files\n" unless $listed{$path};
 }
 close $git or die "git ls-files failed\n";
+print "$_: git ignores it, so a clone would lack it; narrow the .gitignore line that covers it\n"
+  for grep { -f && !$held{ lc $_ } } sort $list, keys %listed;

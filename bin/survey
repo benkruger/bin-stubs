@@ -28,10 +28,11 @@ unused() {
     node/yarn.lock | node/pnpm-lock.yaml | node/bun.lock | node/bun.lockb | node/deno.lock) UNUSED=manager ;;
     python/poetry.lock | python/Pipfile | python/Pipfile.lock | python/pdm.lock) UNUSED=manager ;;
     ios/Podfile | ios/Podfile.lock | ios/Cartfile | ios/Cartfile.resolved) UNUSED=manager ;;
-    node/jest.config.* | rails/.rspec | rust/.config/nextest.toml) UNUSED=tester ;;
+    rails/.rspec | rust/.config/nextest.toml) UNUSED=tester ;;
     python/.flake8 | python/.pylintrc | rails/.standard.yml | ios/.swiftlint.yml | ios/.swiftformat) UNUSED=config ;;
   esac
   case "$lang/$file" in
+    typescript/jest.config.* | svelte/jest.config.*) UNUSED=tester ;;
     javascript/vitest.config.* | javascript/vitest.workspace.*) UNUSED=tester ;;
     javascript/.eslintrc* | javascript/eslint.config.* | javascript/.prettierrc* | javascript/prettier.config.*) UNUSED=config ;;
     typescript/biome.json | typescript/biome.jsonc | svelte/biome.json | svelte/biome.jsonc) UNUSED=config ;;
@@ -106,7 +107,7 @@ found=()
 while IFS= read -r lang; do
   [ -z "$lang" ] || found+=("$lang")
 done < <(printf '%s\n' ${langs[@]+"${langs[@]}"} | LC_ALL=C sort -u)
-wanted=" every ${found[*]-} "
+wanted=" every ${found[*]-shell} "
 
 listing="$(tmp_file survey-listing)"
 git -C "$REPO" ls-files -z --cached --others --exclude-standard >"$listing"
@@ -170,8 +171,16 @@ manifest_facts() {
     my %foreign = (
       "go.mod" => "Go", "pom.xml" => "Java", "build.gradle" => "Java or Kotlin",
       "build.gradle.kts" => "Java or Kotlin", "composer.json" => "PHP", "mix.exs" => "Elixir",
-      "pubspec.yaml" => "Dart", "deno.json" => "Deno", "deno.jsonc" => "Deno",
+      "pubspec.yaml" => "Dart", "deno.json" => "Deno", "deno.jsonc" => "Deno", "build.sbt" => "Scala",
     );
+    my %code = (
+      c => "C", cc => "C++", cpp => "C++", cs => "C#", cjs => "JavaScript", dart => "Dart", ex => "Elixir",
+      go => "Go", hs => "Haskell", java => "Java", jl => "Julia", js => "JavaScript", jsx => "JavaScript",
+      kt => "Kotlin", lua => "Lua", mjs => "JavaScript", mm => "Objective-C", php => "PHP", pl => "Perl",
+      pm => "Perl", py => "Python", r => "R", rb => "Ruby", rs => "Rust", scala => "Scala", svelte => "Svelte",
+      swift => "Swift", ts => "TypeScript", tsx => "TypeScript", vb => "Visual Basic", vue => "Vue", zig => "Zig",
+    );
+    my %loose;
     my %known = map { $_ => 1 } qw(package.json Gemfile pyproject.toml Cargo.toml Package.swift);
     my %locks = (
       "package.json" => [qw(package-lock.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb)],
@@ -188,10 +197,14 @@ manifest_facts() {
       my $dir = $manifest =~ m{\A(.*)/} ? $1 : ".";
       my $in = $dir eq "." ? "" : "$dir/";
       my $label;
+      my $language = $path =~ /\.(\w+)\z/ ? $code{lc $1} : undef;
+      push @{ $loose{$language} }, $path
+        if defined $language && !exists $app{"."} && !exists $app{ $path =~ s{/.*}{}r }
+        && $path !~ m{\A(?:bin/(?:lib|_[^/]+)|tests/lib|docs)/};
       if ($manifest ne $path) {
       } elsif (exists $foreign{$base}) {
         $label = $foreign{$base};
-      } elsif ($base =~ /\.(?:csproj|fsproj|sln)\z/) {
+      } elsif ($base =~ /\.(?:csproj|fsproj|vbproj|slnx?)\z/) {
         $label = ".NET";
       } elsif ($base eq "setup.py" || $base eq "Pipfile") {
         next if exists $app{$dir} || $tracked{"${in}pyproject.toml"};
@@ -219,11 +232,35 @@ manifest_facts() {
       }
       my ($lock) = grep { $tracked{"$in$_"} } @{ $locks{$base} || [] };
       print "$manifest: inside the $above app", (defined $lock ? ", with its own $lock" : ""), "\n";
+    }
+    for my $language (sort keys %loose) {
+      my @files = @{ $loose{$language} };
+      my $held = @files . " $language file" . (@files == 1 ? "" : "s") . ", as $files[0]";
+      print %app ? "$held: in no app, so only the guards read that code\n" : "stop $held: bin/ci finds no app here to check that code in\n";
     }' <"$listing"
 }
 
+manifest_tools() {
+  local dir="$1" name="$2" lang="$3" tool
+  case "$lang" in
+    javascript | typescript | svelte)
+      tool="$(jq -r '.packageManager // "" | split("@")[0] // ""' "$dir/package.json" 2>/dev/null || true)"
+      [ -z "$tool" ] || [ "$tool" = npm ] ||
+        echo "stop $name: package.json: names $tool, a package manager the $lang scripts do not use"
+      [ "$lang" = javascript ] ||
+        ! jq -e '.jest or ([.scripts[]? | strings | select(test("\\bjest\\b"))] | length > 0)' "$dir/package.json" >/dev/null 2>&1 ||
+        echo "stop $name: package.json: sets up Jest, a test tool the $lang scripts do not use"
+      ;;
+    python)
+      tool="$(perl -ne '$project = 1 if /^\s*\[\s*project\s*\]/; $tool ||= $1 if /^\s*\[\s*tool\s*\.\s*(poetry|pdm)\b/;
+        END { print $tool if $tool && !$project }' "$dir/pyproject.toml" 2>/dev/null || true)"
+      [ -z "$tool" ] || echo "stop $name: pyproject.toml: is set up for $tool alone, a package manager the $lang scripts do not use"
+      ;;
+  esac
+}
+
 unused_facts() {
-  local i file name lang
+  local i file name lang node
   for i in ${names[@]+"${!names[@]}"}; do
     name="${names[$i]}"
     lang="${langs[$i]}"
@@ -237,12 +274,24 @@ unused_facts() {
       esac
     done < <(git -C "$REPO/${dirs[$i]}" ls-files --cached --others --exclude-standard -- ':(glob)*' .config/nextest.toml |
       LC_ALL=C sort)
+    manifest_tools "$REPO/${dirs[$i]}" "$name" "$lang"
   done
   [ "${dirs[0]-}" != . ] || return 0
+  node=javascript
+  for lang in ${langs[@]+"${langs[@]}"}; do
+    case "$lang" in
+      typescript | svelte) node="$lang" ;;
+    esac
+  done
+  manifest_tools "$REPO" root "$node"
+  manifest_tools "$REPO" root python
   while IFS= read -r file; do
-    for lang in python javascript; do
+    for lang in python "$node"; do
       unused "$lang" "$file"
-      [ "$UNUSED" != manager ] || echo "stop root: $file: a package manager the $lang scripts do not use"
+      case "$UNUSED" in
+        manager) echo "stop root: $file: a package manager the $lang scripts do not use" ;;
+        tester) echo "stop root: $file: a test tool the $lang scripts do not use" ;;
+      esac
     done
   done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -- ':(glob)*' | LC_ALL=C sort)
 }
@@ -293,8 +342,27 @@ taken_facts() {
         push @taken, "$path: bin/ci runs every file in checks/ as a dated check";
       }
     }
+    my %folder = map { $_ => 1 } map { m{\A([^/]+)/} } keys %new;
+    seek $in, 0, 0;
+    my %cased = map { $_ => 1 } grep { !$folder{$_} && $folder{ lc $_ } } map { m{\A([^/]+)/} } <$in>;
+    push @taken, map { "$_: on a disk that ignores case, git saves bin-stubs\x27s " . lc . "/ files under this folder" } keys %cased;
     print "files: $copy to copy, $update to update, $same as shipped\n";
     print "$_\n" for sort @taken;' "$REPO" "$listing" <<<"$list"
+  {
+    printf 'tests/copy-list\n.claude/settings.json\n'
+    awk -F '\t' -v wanted="$wanted" 'NF == 5 && index(wanted, " " $3 " ") { print $4 }' <<<"$list"
+  } | (git -C "$REPO" check-ignore -v --stdin || true) | awk -F '\t' '
+    match($1, /:[0-9]+:/) {
+      line = substr($1, 1, RSTART + RLENGTH - 2)
+      pattern = substr($1, RSTART + RLENGTH)
+      if (pattern ~ /^!/) next
+      if (!n[line]++) { first[line] = $2; what[line] = pattern }
+    }
+    END {
+      for (line in n) {
+        print "stop " line ": " what[line] " keeps " n[line] " of the files bin-stubs adds out of git, as " first[line] "; narrow that line"
+      }
+    }' | LC_ALL=C sort
 }
 
 rule_findings() {
