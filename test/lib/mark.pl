@@ -1,9 +1,12 @@
 use strict;
 use warnings;
+use FindBin;
 use PPI;
+require "$FindBin::Bin/mark_filters.pl";
 
+my $jq = '"${HITS:+$HITS.}jq"';
 my ($language, $id, $points, $path) = @ARGV;
-my $recorder = 'BEGIN { $ENV{BIN_HITS} ? require "$ENV{BIN_HITS}.pl" : (*Hit::x = sub { }) } ';
+my $recorder = 'BEGIN { $ENV{HITS} ? require "$ENV{HITS}.pl" : (*Hit::x = sub { }) } ';
 my %loops = map { $_ => 1 } qw(map grep sort first any all none);
 my $count = 0;
 
@@ -40,7 +43,18 @@ sub mark_perl {
     next if $before =~ /^(?:print|printf|exec|system)$/ || $block->schild(0)->first_token eq '%';
     push @found, [$block, $line + $block->start->location->[0] - 1, kind_of($block, $before)];
   }
-  return $code unless @found;
+  my $filters = 0;
+  for my $word (@{ $program->find('PPI::Token::HereDoc') || [] }) {
+    next unless $word->terminator eq 'JQ';
+    my $filter = join '', $word->heredoc;
+    my $marked = mark_filter('jq', $filter, $line + $word->location->[0], \&spot);
+    $filters++ if $marked ne $filter;
+    $word->{_heredoc} = [$marked =~ /^.*\n/mg];
+  }
+  if ($filters) {
+    $_->{content} =~ s/\bjq (?=-c ")/$jq / for @{ $program->find('PPI::Token::Quote::Single') || [] };
+  }
+  return $filters ? $program->serialize : $code unless @found;
   for my $item (@found) {
     my ($block, @where) = @$item;
     $block->start->set_content('{Hit::x("' . spot(@where) . '");');
@@ -54,17 +68,23 @@ if ($language eq 'perl') {
 }
 
 my $source = $text;
-my @edits;
+my (@edits, @filtered);
 while (my $row = <STDIN>) {
   chomp $row;
   my ($from, $to, $line, $kind) = split /\t/, $row;
   my $first = substr $source, $from, $to - $from;
   my ($at, $length, $new) = ($from, 0, '');
-  die "$path:$line: put this Perl in one pair of single quotes, or coverage cannot mark it\n" if $kind eq 'unquoted';
+  die "$path:$line: put this program in one pair of single quotes, or coverage cannot mark it\n" if $kind eq 'unquoted';
   if ($kind eq 'perl') {
     ($length, $new) = ($to - $from, mark_perl($first, $line));
+  } elsif ($kind eq 'awk' || $kind eq 'jq') {
+    ($length, $new) = ($to - $from, eval { mark_filter($kind, $first, $line, \&spot) } // die "$path:$line: $@");
+    push @filtered, $new ne $first if $kind eq 'jq';
+  } elsif ($kind eq 'jqword') {
+    next unless pop @filtered;
+    ($length, $new) = ($to - $from, $jq);
   } else {
-    my $mark = 'echo ' . spot($line, $kind) . ' >>"${BIN_HITS-/dev/null}"';
+    my $mark = 'echo ' . spot($line, $kind) . ' >>"${HITS-/dev/null}"';
     if ($first =~ /\$\?/) {
       die "$path:$line: this opens by leaving with \$?, so nothing can record it\n" if $first =~ /^(?:return|exit)\b/;
       $at = $to;

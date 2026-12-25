@@ -142,8 +142,13 @@ EOF
   plant "$repo/js/package-lock.json" '{}'
   never_repeats "$repo/js" javascript "a package-lock.json that lists no packages"
   plant "$repo/data/a.txt" one
-  plant "$repo/sh/test/run" '#!/usr/bin/env bash' 'cp -r ../../data /tmp/x'
+  plant "$repo/sh/test/run" '#!/usr/bin/env bash' "\$HOME/bin/tool ../../data" 'cp -r ../../data /tmp/x'
   reruns "$repo/sh" shell "$repo/data/a.txt"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m apps
+  git clone -q --bare "$repo" "$repo.git"
+  git -C "$repo.git" worktree add -q "$repo.git/wt"
+  reruns "$repo.git/wt/sh" shell "$repo.git/wt/data/a.txt"
   plant "$repo/sh/test/run" '#!/usr/bin/env bash' 'if . ../../data/a.sh'
   never_repeats "$repo/sh" shell "a script bash cannot read"
 }

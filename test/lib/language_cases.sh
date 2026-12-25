@@ -221,7 +221,7 @@ test_ios_toolchain_missing() {
   saying "$stubs/xcodebuild" 'exit 1'
   PATH="$stubs:$PATH" says "toolchain: Xcode is not selected; .xcode-version pins 26.1 (xcodes select 26.1)" "a computer with no Xcode" \
     toolchain_probe ios toolchain_check "$app"
-  saying "$stubs/xcodebuild" 'exit 0'
+  saying "$stubs/xcodebuild" 'printf "%s\n" "Ineligible destinations for the \"App\" scheme:" "{ platform:macOS, id:00-11, name:My Mac }"'
   PATH="$stubs:$PATH" says "xcodebuild lists no iOS Simulator or Mac to run App on; set IOS_DESTINATION" "a scheme with no destination" \
     env -u IOS_DESTINATION bash -c '. "$1"; XCODE_ARGS=(-project App.xcodeproj -scheme App); xcode_destination "$2"' _ \
     "$BIN_STUBS/bin/_ios/lib/xcode.sh" "$app"

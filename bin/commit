@@ -8,7 +8,6 @@ CI_SUMMARY_BYTE_CAP=262144
 STAMP_TIMEOUT_SECONDS=60
 SNAPSHOT_MAX_BYTES=1048576
 MAX_RULE_FILE_BYTES=65536
-MAX_PRIOR_FINDINGS=40
 MAX_FIX_ROUNDS=10
 AUTHORITY=.claude/rules/rule-authoring.md
 FINDINGS_SCHEMA='{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"requirement":{"type":"string"},"offending":{"type":"string"},"fix":{"type":"string"}},"required":["file","requirement","offending","fix"]}}},"required":["findings"]}'
@@ -307,10 +306,7 @@ changes_since_review() {
 }
 
 render_prior() {
-  jq -r --argjson max "$MAX_PRIOR_FINDINGS" '
-    (.[:$max][] | "- \(.file): \(.requirement) — \(.offending) → \(.fix)"),
-    (if length > $max then "- …and \(length - $max) more finding(s), omitted for length." else empty end)
-  ' <<<"$1"
+  jq -r '.[] | "- \(.file): \(.requirement) — \(.offending) → \(.fix)"' <<<"$1"
 }
 
 fix_prompt() {

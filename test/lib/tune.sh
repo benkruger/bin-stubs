@@ -40,14 +40,14 @@ if [ -n "${TUNE_FLAT:-}" ]; then
   echo 100 >>"$CLOCK"
   exit 0
 fi
-awk -v a="$a" -v f="$f" -v s="$s" -v b="$b" -v t="$t" -v o="$o" '
+awk -v a="$a" -v f="$f" -v s="$s" -v b="$b" -v t="$t" -v o="$o" -v run="$(wc -l <"$TUNE_LOG")" '
   function gap(v, best) {
     if (v == "-") return 0
     return v - best < 0 ? best - v : v - best
   }
   BEGIN {
     if (t == "0") t = 16
-    print 100 + 7 * gap(a, 3) + 3 * gap(f, 6) + 5 * gap(s, 2) + 4 * gap(b, 2) + 2 * gap(t, 4) + (o == "0" ? 9 : 0)
+    print 100 + 7 * gap(a, 3) + 3 * gap(f, 6) + 5 * gap(s, 2) + 4 * gap(b, 2) + 2 * gap(t, 4) + (o == "0" ? 9 : 0) - (run == 56)
   }' >>"$CLOCK"
 EOF
   chmod +x "$1"

@@ -8,7 +8,7 @@ sub x {
   my ($spot) = @_;
   return if $seen{$spot}++;
   local ($!, $@, $,, $\);
-  open my $to, '>>', $ENV{BIN_HITS} or return;
+  open my $to, '>>', $ENV{HITS} or return;
   print $to "$spot\n";
   close $to;
 }

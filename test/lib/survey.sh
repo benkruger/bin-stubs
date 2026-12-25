@@ -289,6 +289,9 @@ test_survey_agents() {
     "the hooks and CI files"
   assert_eq "$(survey_part "text files over 65536 bytes")" "data/structure.sql: 70000 bytes" "the big text files"
 
+  printf '{}\n' >"$repo/.claude/settings.json"
+  survey "$repo"
+  assert_eq "$(survey_part "agent files" | sed -n 3p)" ".claude/settings.json: 0 allow, 0 deny, hooks on nothing" "settings with no hooks"
   printf 'not json\n' >"$repo/.claude/settings.json"
   survey "$repo"
   assert_eq "$(survey_part "agent files" | sed -n 3p)" ".claude/settings.json: not valid JSON" "settings that are not JSON"

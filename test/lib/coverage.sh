@@ -18,13 +18,30 @@ mark_script() {
           | {kind: (if .Type == "SglQuoted" then "perl" else "unquoted" end), from: (.Pos.Offset + 1), to: (.End.Offset - 1),
               line: .Pos.Line}
         end;
+    def text: [.. | objects | select(.Type? == "Lit" or .Type? == "SglQuoted") | .Value // ""] | add // "";
+    def program_at($args; $takes):
+      if . >= ($args | length) then empty
+      elif ($args[.] | text | startswith("-")) and ($args[.].Parts | length) > 0 then
+        . + 1 + ($takes[$args[.] | text] // 0) | program_at($args; $takes)
+      else . end;
+    def filters($tool; $takes; $marks):
+      . as $args | [range(length) | select($args[.] | word == $tool)][0] as $at
+      | if $at == null then empty else
+          ($at + 1 | program_at($args; $takes)) as $program | $args[$program] | (.Parts | length) as $parts | .Parts[0]
+          | if $parts == 1 and .Type == "SglQuoted" then
+              {kind: $tool, from: (.Pos.Offset + 1), to: (.End.Offset - 1), line: .Pos.Line},
+              ($args[$at] | {kind: ($tool + "word"), from: .Pos.Offset, to: .End.Offset, line: .Pos.Line})
+            elif $args[$program] | text | test($marks) then {kind: "unquoted", from: .Pos.Offset, to: .End.Offset, line: .Pos.Line}
+            else empty end
+        end;
     [.. | objects
       | (if .Type? == "FuncDecl" then ([.Body.Cmd.Stmts // [.Body]][0] | first_of("function"))
         elif has("Then") then (.Then | first_of("branch"))
         elif has("Patterns") then ((.Stmts // []) | first_of("case"))
         elif has("Do") then (.Do | first_of("loop"))
-        else empty end), ((.Args? // empty) | programs)]
-    | unique_by(.from) | sort_by(-.from)[] | [.from, .to, .line, .kind] | @tsv' |
+        else empty end), ((.Args? // empty) | programs, filters("awk"; {"-v": 1, "-F": 1}; "[{]"),
+          filters("jq"; {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2}; "\\b(if|def|reduce|foreach)\\b"))]
+    | map(select(.kind != "awkword")) | unique_by([.from, .kind == "jqword"]) | sort_by([-.from, .to])[] | [.from, .to, .line, .kind] | @tsv' |
     LC_ALL=C perl "$HERE/lib/mark.pl" bash "$id" "$points" "$path" >"$points/$id.new" || return 1
   shfmt -i 2 -ci "$points/$id.new" >"$repo/$path"
 }
@@ -34,6 +51,8 @@ mark_repo() {
   local -A first=()
   mkdir -p "$points"
   cp "$HERE/lib/hit.pl" "${points%/*}/hits.pl"
+  cp "$HERE/lib/hit_jq.sh" "${points%/*}/hits.jq"
+  chmod +x "${points%/*}/hits.jq"
   while IFS= read -r -d '' path; do
     [ ! -L "$repo/$path" ] || continue
     IFS= read -r known <"$repo/$path" || continue
@@ -93,7 +112,7 @@ marked_scripts() {
     tries=$((tries + 1))
     sleep 0.1
   done
-  export BIN_HITS="$dir/hits"
+  export HITS="$dir/hits"
   BIN_STUBS="$dir/bin-stubs"
 }
 
@@ -143,6 +162,10 @@ perl -e '
   if ($seen{b}) { print "saw b\n" }
   print "saw @{[ sort keys %seen ]}\n";' "$1"
 perl "$(dirname "$0")/part.pl"
+awk -F ':' '{ if ($1 == "a") print "awk a"
+  else print "awk left" }' <<<"$1"
+jq -nr --arg name "$1" 'if $name == "a" then "jq a"
+  else "jq left" end'
 SCRIPT
   printf '%s\n' 'use strict;' 'use warnings;' 'sub used { return "part" }' 'sub idle { return 1 }' 'print used(), "\n";' >"$repo/bin/part.pl"
   cp "$repo/bin/tool" "$repo/bin/twin"
@@ -150,15 +173,17 @@ SCRIPT
   git -C "$repo" add bin
   mark_repo "$repo" "$dir/points"
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
-  export BIN_HITS="$dir/hits"
-  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart' "what a marked script prints"
+  export HITS="$dir/hits"
+  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a' "what a marked script prints"
   assert_eq "$(coverage_findings "$dir")" "bin/part.pl:4: no test runs this function: sub idle { return 1 }
 bin/tool:14: no test runs this case: b) echo \"case b\" ;;
 bin/tool:16: no test runs this loop: for name in \"\${@:2}\"; do echo \"\$name\"; done
 bin/tool:19: no test runs this branch: if (\$seen{b}) { print \"saw b\\n\" }
+bin/tool:23: no test runs this branch: else print \"awk left\" }' <<<\"\$1\"
+bin/tool:25: no test runs this branch: else \"jq left\" end'
 bin/tool:3: no test runs this function: unused() { echo unused; }
 bin/tool:5: no test runs this branch: echo never
 bin/tool:7: no test runs this branch: echo never either" "the planted gaps"
   "$repo/bin/twin" b one >/dev/null
-  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "4 3 5 7 " "the gaps left once a test runs the case, the loop and the Perl branch"
+  assert_eq "$(coverage_findings "$dir" | cut -d: -f 2 | tr '\n' ' ')" "4 3 5 7 " "the gaps left once a test runs the case, the loop and the Perl, awk and jq branches"
 }
