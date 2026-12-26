@@ -644,7 +644,7 @@ changed_scope() {
   esac
   cp "$app/$spec" "$WORK/scope.keep"
   printf '%s\n' "$idle" >"$app/$spec"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only test "$app" "$lang" ci --changed
   grep -qF "$src" "${LAST_LOG}" || die "$lang ci --changed let a changed test drop its source below the bar"
   cp "$WORK/scope.keep" "$app/$spec"
   printf '%s\n' "$half_body" >"$app/$half"
@@ -664,10 +664,10 @@ changed_scope() {
   else
     perl -0pi -e "s/(\n  end\nend\n)\z/\n  end\n\n  test 'adds again' do\n    assert_equal 4, Add.call(2, 2)\n    assert_equal 0, Half.call(0)\n  end\nend\n/" "$app/$spec"
   fi
-  expect_ok leaf "$app" "$lang" ci --changed
+  expect_ok leaf_only test "$app" "$lang" ci --changed
   cp "$WORK/scope.keep" "$app/$spec"
   printf '%s\n' "${half_body//0/-1}" >"$app/$half"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only test "$app" "$lang" ci --changed
   grep -qF "$gap" "${LAST_LOG}" || die "$lang ci --changed passed an edited source below the bar"
   git -C "$app" rm -qf -- "$half" "$twin"
   git -C "$app" commit -q -m "the source below the bar goes"
@@ -860,7 +860,7 @@ changed_checks() {
   printf '%s\n' "$lint_body" >"$app/$lint_plant"
   [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
   [ -z "$lint_twin" ] || printf '%s\n' "$lint_twin_body" >"$app/$lint_twin"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only lint "$app" "$lang" ci --changed
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang ci --changed did not lint a changed file"
   expect_fail leaf "$app" "$lang" lint "$(dirname "$lint_plant")"
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang lint given a folder did not lint the file in it"
@@ -899,7 +899,7 @@ whole_app() {
   [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
   git -C "$app" add -- "$lint_plant"
   git -C "$app" commit -q -m "lint plant"
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only lint "$app" "$lang" ci --force
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang ci did not lint a committed file"
   git -C "$app" rm -qf -- "$lint_plant"
   git -C "$app" commit -q -m "lint plant gone"
@@ -907,7 +907,7 @@ whole_app() {
   printf '%s\n' "$source_body" >"$app/$source_plant"
   git -C "$app" add -- "$source_plant"
   git -C "$app" commit -q -m "source plant"
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only test "$app" "$lang" ci --force
   grep -qF "no mirrored test for $source_plant" "${LAST_LOG}" || die "$lang ci did not test a committed source"
   git -C "$app" rm -qf -- "$source_plant"
   git -C "$app" commit -q -m "source plant gone"
@@ -941,7 +941,7 @@ source_rules() {
       printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("stray", () => {' '  expect(1).toBe(1);' '});' \
         >"$app/tests/stray.spec.ts"
       cp "$app/tests/stray.spec.ts" "$app/src/stray.test.ts"
-      expect_fail leaf "$app" "$lang" ci --force
+      expect_fail leaf_only test "$app" "$lang" ci --force
       for stray in tests/stray.spec.ts src/stray.test.ts; do
         grep -qF "bin/test: $stray is not a twin test" "${LAST_LOG}" || die "$lang passed $stray, which is no source's twin"
       done
@@ -966,7 +966,7 @@ source_rules() {
       printf '%s\n' 'import { expect, test } from "vitest";' 'import { half } from "../../lib/calc";' \
         'import { twice } from "../../src/lib/calc";' '' 'test("calc", () => {' '  expect(half(4) + twice(2)).toBe(6);' \
         '});' >"$app/tests/lib/calc.test.ts"
-      expect_fail leaf "$app" "$lang" ci --changed
+      expect_fail leaf_only test "$app" "$lang" ci --changed
       grep -qF "bin/test: tests/lib/calc.test.ts is the twin of src/lib/calc.ts lib/calc.ts" "${LAST_LOG}" ||
         die "$lang ci --changed passed two sources that share one twin"
       rm -r "$app/src/lib" "$app/lib/calc.ts" "$app/tests/lib/calc.test.ts"
@@ -994,7 +994,7 @@ source_rules() {
       rm -r "$app/dist" "$app/build"
       rm "$app/tests/lib/twice.test.ts"
       printf 'export const said = "hi";\n' >"$app/src/say \"hi\".ts"
-      expect_fail leaf "$app" "$lang" ci --force
+      expect_fail leaf_only test "$app" "$lang" ci --force
       grep -q "no mirrored test for lib/twice.ts" "${LAST_LOG}" || die "$lang let a source outside src/ go untested"
       grep -qF 'no mirrored test for src/say "hi".ts' "${LAST_LOG}" || die "$lang skipped a source whose name git quotes"
       rm "$app/src/say \"hi\".ts"
@@ -1269,7 +1269,7 @@ coverage_gap() {
   fi
   cp "$app/$file" "$WORK/gap.keep"
   printf '%s\n' "$body" >"$app/$file"
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only test "$app" "$lang" ci --force
   grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang passed a source below its coverage bar"
   grep -qE "$report" "${LAST_LOG}" || die "$lang did not report the source below its coverage bar"
   mv "$WORK/gap.keep" "$app/$file"
@@ -1373,7 +1373,7 @@ decoy_coverage() {
       'import { orphan } from "../../../lib/src/orphan.js";' '' 'test("lib orphan", () => {' '  assert.equal(orphan(), 1);' \
       '});' >"$app/tests/lib/src/orphan.test.js"
   fi
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only test "$app" "$lang" ci --force
   grep -q "src/orphan.$ext has no coverage row" "${LAST_LOG}" || die "$lang matched a source to another file's coverage row"
   rm -r "${app:?}/lib" "$app/tests/lib" "$app/src/orphan.$ext" "$app/tests/orphan.test.$ext"
 }

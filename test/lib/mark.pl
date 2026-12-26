@@ -7,6 +7,7 @@ require "$FindBin::Bin/mark_filters.pl";
 my $jq = '"${HITS:+$HITS.}jq"';
 my ($language, $id, $points, $path) = @ARGV;
 my $recorder = 'BEGIN { $ENV{HITS} ? require "$ENV{HITS}.pl" : (*Hit::x = sub { }) } ';
+my $once = 'hit_() { [[ "${hits_-}" == *" $1 "* ]] || { hits_+=" $1 " && echo "$1" >>"${HITS-/dev/null}"; }; }; export -f hit_' . "\n";
 my %loops = map { $_ => 1 } qw(map grep sort first any all none);
 my $count = 0;
 
@@ -111,7 +112,7 @@ while (my $row = <STDIN>) {
     next unless pop @filtered;
     ($length, $new) = ($to - $from, $jq);
   } else {
-    my $mark = 'echo ' . spot($line, $kind) . ' >>"${HITS-/dev/null}"';
+    my $mark = 'hit_ ' . spot($line, $kind);
     if ($first =~ /\$\?/) {
       die "$path:$line: this opens by leaving with \$?, so nothing can record it\n" if $first =~ /^(?:return|exit)\b/;
       $at = $to;
@@ -124,4 +125,5 @@ while (my $row = <STDIN>) {
   substr($text, $at, $length) = $new;
   push @edits, [$from, length($new) - $length];
 }
+$text =~ s/\A(#!.*\n(?:set -euo pipefail\n)?)/$1$once/ if $text =~ /\bhit_ /;
 print $text;

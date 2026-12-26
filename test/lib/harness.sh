@@ -312,15 +312,26 @@ scripts_left() {
   [ ! -d "$1" ] || (cd "$1" && find . -mindepth 1 -maxdepth 2 -path './[0-9]*' | LC_ALL=C sort | tr '\n' ' ')
 }
 
+shipped_lists() {
+  "$1/bin/copy-list" >"$2/listed" &&
+    "$1/bin/copy-list" --attributes >"$2/attributes" &&
+    "$1/bin/copy-list" --ignore >"$2/ignore"
+}
+
 start_work() {
+  local lists="${BIN_TEST_SHARED:-}/marked"
   # shellcheck source=../../bin/lib/tmp.sh
   . "${BASH_SOURCE[0]%/*}/../../bin/lib/tmp.sh"
   FIXTURE_HOME="$BIN_TMP_HOME"
   WORK="$(tmp_dir tests)"
+  if [ "$SHIPPED" != "$lists/bin-stubs" ]; then
+    lists="$WORK"
+    shipped_lists "$SHIPPED" "$lists"
+  fi
   LISTED="$WORK/listed"
-  "$SHIPPED/bin/copy-list" >"$LISTED"
-  REPO_ATTRIBUTES="$("$SHIPPED/bin/copy-list" --attributes)"
-  REPO_IGNORE="$("$SHIPPED/bin/copy-list" --ignore)"
+  [ "$lists" = "$WORK" ] || cp "$lists/listed" "$LISTED"
+  REPO_ATTRIBUTES="$(<"$lists/attributes")"
+  REPO_IGNORE="$(<"$lists/ignore")"
   export NODE_COMPILE_CACHE="$WORK/node-compile-cache"
   tmp_nest "$WORK/tmp" "$WORK/home"
   tmp_on_exit 'stop_spin; sweep_work'

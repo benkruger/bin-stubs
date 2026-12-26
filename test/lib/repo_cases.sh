@@ -31,7 +31,7 @@ test_dispatch_named_app() {
 test_duration() {
   say "the summary shows a time of a minute or more in minutes"
   local body
-  body="$(sed -n '/^duration() {$/,/^}$/p' "$BIN_STUBS/bin/_dispatch")"
+  body="$(sed -n -e '/^hit_() /p' -e '/^duration() {$/,/^}$/p' "$BIN_STUBS/bin/_dispatch")"
   assert_eq "$(bash -c "$body"$'\nduration 59\nduration 125' | tr '\n' ' ')" "59s 2m05s " "the times shown"
 }
 

@@ -112,7 +112,7 @@ marked_scripts() {
   local dir="${BIN_TEST_SHARED:-}/marked" tries=0
   [ -f "${BIN_TEST_SHARED:-}/every-test" ] || return 0
   if mkdir "$dir" 2>/dev/null; then
-    if (set -e && marked_repo "$dir") >"$dir/log" 2>&1; then
+    if (set -e && marked_repo "$dir" && shipped_lists "$dir/bin-stubs" "$dir") >"$dir/log" 2>&1; then
       : >"$dir/hits"
       : >"$dir/done"
     else
@@ -202,6 +202,9 @@ if sys.argv[1] == "a":
 else:
     print("python left")
 PY
+child() { echo "child $1"; }
+export -f child
+bash -ec 'child "$1"' _ "$1"
 SCRIPT
   printf '%s\n' 'use strict;' 'use warnings;' 'sub used { return "part" }' 'sub idle { return 1 }' 'print used(), "\n";' >"$repo/bin/part.pl"
   cp "$repo/bin/tool" "$repo/bin/twin"
@@ -210,7 +213,7 @@ SCRIPT
   mark_repo "$repo" "$dir/points"
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
   export HITS="$dir/hits"
-  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a\nheredoc a\nnode a\nnode a\nruby a\npython a' "what a marked script prints"
+  assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a\nheredoc a\nnode a\nnode a\nruby a\npython a\nchild a' "what a marked script prints"
   assert_eq "$(coverage_findings "$dir")" "bin/part.pl:4: no test runs this function: sub idle { return 1 }
 bin/tool:14: no test runs this case: b) echo \"case b\" ;;
 bin/tool:16: no test runs this loop: for name in \"\${@:2}\"; do echo \"\$name\"; done

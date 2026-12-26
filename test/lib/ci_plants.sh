@@ -9,13 +9,13 @@ section_ci_plants() {
       cp "$spec" "$WORK/spec.keep"
       printf '%s\n' '' 'test("warns", () => {' \
         '  Reflect.get(globalThis, "process").emitWarning("old", "DeprecationWarning");' '});' >>"$spec"
-      NODE_OPTIONS=--no-deprecation expect_fail leaf "$app" "$lang" ci --force
+      NODE_OPTIONS=--no-deprecation expect_fail leaf_only test "$app" "$lang" ci --force
       grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang passed a step that printed a warning"
       mv "$WORK/spec.keep" "$spec"
       cp "$app/package.json" "$WORK/package.warn"
       for warning in "echo npm warn planted" "echo Warning: planted" "node -e \"process.emitWarning('planted')\""; do
         (cd "$app" && npm pkg set "scripts.build=$warning")
-        expect_fail leaf "$app" "$lang" ci --force
+        expect_fail leaf_only build "$app" "$lang" ci --force
         grep -q "step 'build' printed a warning" "${LAST_LOG}" || die "$lang passed a build that printed: $warning"
       done
       mv "$WORK/package.warn" "$app/package.json"

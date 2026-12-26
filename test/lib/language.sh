@@ -99,6 +99,49 @@ committed_app() {
   app="$repo/$lang"
 }
 
+leaf_only() {
+  local only="$1" bin step rc=0
+  shift
+  bin="$(git -C "$1" rev-parse --show-toplevel)/bin/_$2"
+  for step in format lint build test; do
+    [ "$step" != "$only" ] || continue
+    mv "$bin/$step" "$bin/$step.kept"
+    printf '%s\n' '#!/usr/bin/env bash' >"$bin/$step"
+    chmod +x "$bin/$step"
+  done
+  leaf "$@" || rc=$?
+  for step in format lint build test; do
+    [ "$step" = "$only" ] || mv "$bin/$step.kept" "$bin/$step"
+  done
+  return "$rc"
+}
+
+test_leaf_only() {
+  say "a test of one step runs the real bin/ci with that step alone, then puts the others back"
+  local app="$WORK/alone" bin="$WORK/alone/bin/_shell" step
+  mkdir -p "$bin"
+  git init -q "$app"
+  for step in format lint build test; do
+    printf '%s\n' '#!/usr/bin/env bash' "echo $step" "[ $step != lint ]" >"$bin/$step"
+    chmod +x "$bin/$step"
+  done
+  cat >"$bin/ci" <<'EOF'
+#!/usr/bin/env bash
+rc=0
+for step in format lint build test; do
+  "${BASH_SOURCE[0]%/*}/$step" || rc=1
+done
+exit "$rc"
+EOF
+  chmod +x "$bin/ci"
+  cp -R "$bin" "$WORK/before"
+  expect_ok leaf_only test "$app" shell ci --force
+  assert_eq "$(cat "${LAST_LOG}")" "test" "the step that ran when only test was named"
+  expect_fail leaf_only lint "$app" shell ci --force
+  assert_eq "$(cat "${LAST_LOG}")" "lint" "the step that ran when only lint was named"
+  diff -r "$WORK/before" "$bin" || die "running one step left the others changed"
+}
+
 section_sentinels() {
   local repo app saved tests step mode
   fresh_app
@@ -205,7 +248,7 @@ section_changed() {
   expect_ok leaf "$app" "$lang" format
   formatted "$app" "$lang" || die "$lang format skipped an edited tracked file"
   unformat "$app" "$lang"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only format "$app" "$lang" ci --changed
   grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci --changed passed an unformatted file"
   formatted "$app" "$lang" && die "$lang ci --changed rewrote the edited file"
   expect_ok leaf "$app" "$lang" format --all
@@ -216,7 +259,7 @@ section_changed() {
   formatted_edit "$app" "$lang"
   unformat "$app" "$lang"
   git -C "$repo" commit -q -a -m "$lang unformatted"
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only format "$app" "$lang" ci --force
   grep -q "step 'format' failed" "${LAST_LOG}" || die "$lang ci passed a committed unformatted file"
   formatted "$app" "$lang" && die "$lang ci rewrote a committed file"
   red_file "$app" "$lang"
@@ -444,9 +487,9 @@ section_root() {
   root_section "$lang"
 }
 
-section_xcode() {
-  local repo app leaked bare setting stubs="$WORK/xcodebuild-stub" calls="$WORK/xcodebuild-calls" real
-  unset IOS_DESTINATION
+xcode_app() {
+  local stubs="$WORK/xcodebuild-stub" real
+  calls="$WORK/xcodebuild-calls"
   real="$(command -v xcodebuild)"
   mkdir -p "$stubs"
   cat >"$stubs/xcodebuild" <<EOF
@@ -461,6 +504,12 @@ EOF
   app="$repo/$lang"
   copy_bin "$repo"
   seed_xcode "$app" "$(xcode_dependency "$WORK/Dep")"
+}
+
+section_xcode() {
+  local repo app calls leaked
+  unset IOS_DESTINATION
+  xcode_app
   expect_fail leaf "$app" "$lang" build
   grep -q "run bin/dependencies" "${LAST_LOG}" || die "ios built an Xcode project without its packages"
   expect_ok leaf "$app" "$lang" dependencies
@@ -491,6 +540,13 @@ EOF
   expect_fail leaf "$app" "$lang" test
   grep -qE "WarnedTests\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning in an Xcode project's test through"
   rm "$app/Tests/AppTests/WarnedTests.swift"
+}
+
+section_xcode_packages() {
+  local repo app calls
+  xcode_app
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_ok leaf "$app" "$lang" format --all
   printf '\n' >>"$WORK/Dep/Package.swift"
   git -C "$WORK/Dep" -c user.email=dep@example.com -c user.name=dep commit -q -am "dep 2.0.0"
   git -C "$WORK/Dep" tag 2.0.0
@@ -519,7 +575,16 @@ EOF
   grep -q '"version" : "2.0.0"' "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
     die "ios dependencies did not resolve an Xcode workspace's packages"
   stale_xcode_pins "$app" "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-  rm -r "$app/App.xcworkspace"
+}
+
+section_xcode_schemes() {
+  local repo app calls bare setting
+  xcode_app
+  IOS_DESTINATION="platform=macOS,arch=$(uname -m)"
+  export IOS_DESTINATION
+  expect_ok leaf "$app" "$lang" dependencies
+  expect_ok leaf "$app" "$lang" format --all
+  mv "$app/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme"
   cp "$app/App.xcodeproj/project.pbxproj" "$WORK/pbxproj.keep"
   for setting in SWIFT GCC; do
     cp "$WORK/pbxproj.keep" "$app/App.xcodeproj/project.pbxproj"

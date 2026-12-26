@@ -33,25 +33,25 @@ section_node_warnings() {
   spec="$app/$(node_spec_of "$lang")"
   cp "$spec" "$WORK/spec.keep"
   warning_test "$spec" "prints (node:12) DeprecationWarning: old" '"new", "ExperimentalWarning"'
-  expect_ok leaf "$app" "$lang" ci --force
-  NO_COLOR=1 FORCE_COLOR=1 expect_ok leaf "$app" "$lang" ci --changed
+  expect_ok leaf_only test "$app" "$lang" ci --force
+  NO_COLOR=1 FORCE_COLOR=1 expect_ok leaf_only test "$app" "$lang" ci --changed
   for warning in '"the call is slow"' '"a leak", "MaxListenersExceededWarning"'; do
     cp "$WORK/spec.keep" "$spec"
     warning_test "$spec" "warns" "$warning"
-    expect_fail leaf "$app" "$lang" ci --force
+    expect_fail leaf_only test "$app" "$lang" ci --force
     grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang ci passed a test that warned $warning"
     grep -qE "^\(node:[0-9]+\) (MaxListenersExceeded)?Warning: (the call is slow|a leak)$" "${LAST_LOG}" ||
       die "$lang ci did not show the warning $warning"
   done
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only test "$app" "$lang" ci --changed
   grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang ci --changed passed a test that warned"
   cp "$WORK/spec.keep" "$spec"
   child_test "$spec" pipe 'if (!said.includes("the flag is old")) throw new Error(said);'
   expect_ok leaf "$app" "$lang" test --all
-  expect_ok leaf "$app" "$lang" ci --force
+  expect_ok leaf_only test "$app" "$lang" ci --force
   cp "$WORK/spec.keep" "$spec"
   child_test "$spec" inherit 'if (said) throw new Error(said);'
-  expect_fail leaf "$app" "$lang" ci --force
+  expect_fail leaf_only test "$app" "$lang" ci --force
   grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang ci passed a child's warning no test caught"
   mv "$WORK/spec.keep" "$spec"
 }
@@ -124,10 +124,10 @@ section_node_deletions() {
   git -C "$app" add -A .
   git -C "$app" commit -q -m "a source another imports"
   rm "$app/src/gone.$ext" "$app/tests/gone.test.$ext"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only test "$app" "$lang" ci --changed
   grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci --changed ran no test after a deletion"
   printf '\nMore.\n' >>"$app/README.md"
-  expect_fail leaf "$app" "$lang" ci --changed
+  expect_fail leaf_only test "$app" "$lang" ci --changed
   grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci --changed ran no test after a deletion beside an edit"
   git -C "$app" reset -q --hard HEAD~1
   rm "$app/README.md"
@@ -162,7 +162,7 @@ node_renames() {
   grep -qxF "bin/ci: no mirrored test for src/my page.$ext → tests/my page.test.$ext" "${LAST_LOG}" ||
     die "$lang ci --changed passed a source whose test was deleted"
   rm "$app/src/my page.$ext"
-  expect_ok leaf "$app" "$lang" ci --changed
+  expect_ok leaf_only test "$app" "$lang" ci --changed
   grep -qF "[4/4] test ✓" "${LAST_LOG}" || die "$lang ci --changed ran no test after a source and its test were deleted"
   git -C "$app" reset -q --hard HEAD~1
 }
