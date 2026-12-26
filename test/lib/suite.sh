@@ -120,6 +120,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/features.sh"
 # shellcheck source=advisories.sh
 . "$HERE/lib/advisories.sh"
+# shellcheck source=full_audit.sh
+. "$HERE/lib/full_audit.sh"
 unset APP_DIR FLOW_CHECKED_APP ROOT_APP
 marked_scripts
 SHIPPED="$BIN_STUBS"

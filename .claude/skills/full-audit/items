@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../../bin/lib/tmp.sh
+. "$here/../../../bin/lib/tmp.sh"
+
+LANGUAGES='typescript|javascript|svelte|python|rails|rust|ios|shell'
+LANGUAGE_TABLE=bin/lib/apps.sh
+PROMISES='(^|[^a-z])(fails?|refuses?|never|every|any|only|always)([^a-z]|$)'
+
+cd "${1:?usage: items <folder of the code to audit>}"
+if ! command -v jscpd >/dev/null; then
+  echo "items: jscpd, which finds copied code, is not installed; run brew install jscpd" >&2
+  exit 1
+fi
+
+files() {
+  find . -type f -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort
+}
+
+shipped() {
+  files | grep -E '^(bin|tests|checks|\.githooks|\.claude/hooks)/'
+}
+
+copies() {
+  local out
+  out="$(tmp_dir audit-copies)"
+  jscpd --min-lines 10 --min-tokens 50 --max-lines 100000 --max-size 1mb \
+    --reporters json --output "$out" --silent . >/dev/null
+  jq -r '.duplicates[]
+    | [.firstFile, .secondFile] | map("\(.name):\(.startLoc.line)-\(.endLoc.line)") | sort
+    | ["1", (.[0] | split(":")[0]), (.[0] | split(":")[1]), "copied in " + .[1]] | @tsv' "$out/jscpd-report.json" | LC_ALL=C sort
+}
+
+searches() {
+  shipped | awk '{ print "2\t" $0 "\t1\twhole file" }'
+}
+
+lists() {
+  shipped | while IFS= read -r path; do
+    awk -v path="$path" '
+      {
+        name = $0
+        if ($0 ~ /^[ \t]*(my|our) ([$][A-Z_a-z]+|[@%][a-z_]+) = ("-|.*(qw|qr))/ && ($0 ~ /= "-[^ "]* [^ "]/ || $0 ~ /qw\([^ )]+ [^)]/ || $0 ~ /qr.*[A-Za-z)][|][-A-Za-z_(]/) || $0 ~ /^[ \t]*(my|our) %[a-z_]+ = \($/) {
+          sub(/ = .*/, "", name)
+          sub(/^[ \t]*(my|our) /, "", name)
+          print "3\t" path "\t" NR "\t" name
+          next
+        }
+        if ($0 ~ /^[ \t]*[A-Z][A-Z_]+ = ([({]+ *"|%w|[{]"?$|[{]$)/) {
+          sub(/ = .*/, "", name)
+          sub(/^[ \t]*/, "", name)
+          print "3\t" path "\t" NR "\t" name
+          next
+        }
+        shell = $0 ~/^[ \t]*((local|readonly|export|declare)( -[A-Za-z]+)? )?[A-Z][A-Z0-9_]*[a-z]*=(\(|"|\047)/
+        perl = $0 ~ /^[ \t]*((my|our) )?[%@][A-Z][A-Z_]* = (map|qw|\()/
+        if (!shell && !perl) next
+        value = $0
+        sub(/^[^=]*=[ ]*/, "", value)
+        if (shell && value ~ /^"\$[({A-Za-z][^|]*$/) next
+        if (shell && value !~ /^\($/ && value !~ /[|,]|[^ ] [^ ]/) next
+        if (shell) { sub(/=.*/, "", name); sub(/^.*[ \t]/, "", name) }
+        else { sub(/ = .*/, "", name); sub(/^[ \t]*((my|our) )?/, "", name) }
+        print "3\t" path "\t" NR "\t" name
+      }' "$path"
+  done
+}
+
+acts() {
+  jq -r '.permissions.deny[] | "4\t.claude/settings.json\t1\t" + .' .claude/settings.json
+  files | grep -E '^\.claude/hooks/' | while IFS= read -r path; do
+    awk '/Blocked: / {
+      line = $0
+      sub(/^.*Blocked: /, "", line)
+      reads = line ~ /cannot be checked|could not read|cannot see|can read/
+      print "4\t" FILENAME "\t" FNR "\t" line (reads ? "\treader" : "")
+    }' "$path"
+  done
+}
+
+promises() {
+  files | grep -E '(^|/)(README|CLAUDE)\.md$|\.claude/rules/' | while IFS= read -r path; do
+    awk -v path="$path" -v promises="$PROMISES" '
+      function keep(sentence) {
+        if (sentence == "" || sentence ~ /^(- )?[*][*][^*]*[*][*]$/) return
+        n++
+        said[n] = sentence
+        starts[n] = from
+      }
+      function cut(at, ticks) {
+        at = 0
+        while (match(substr(text, at + 1), /([.!?][)*"]* [A-Z`*"(]|; )/)) {
+          at += RSTART
+          ticks = substr(text, 1, at)
+          if (gsub(/`/, "", ticks) % 2) continue
+          while (substr(text, at, 1) != " ") at++
+          keep(substr(text, 1, at - 1))
+          text = substr(text, at + 1)
+          from = NR
+          at = 0
+        }
+      }
+      function flush(i) {
+        keep(text)
+        if (tolower(block) ~ promises) for (i = 1; i <= n; i++) print "5\t" path "\t" starts[i] "\t" said[i]
+        text = block = ""
+        n = 0
+      }
+      /^(```|---)/ { flush(); fence = !fence; next }
+      fence { next }
+      /^[ \t]*$/ || /^#/ || /^</ { flush(); next }
+      /^[ \t]*([-*]|[0-9]+\.) / { flush() }
+      {
+        line = $0
+        sub(/^[ \t]+([0-9]+[.] )?|^[0-9]+[.] /, "", line)
+        if (text == "") from = NR
+        text = text (text == "" ? "" : " ") line
+        block = block " " line
+        cut()
+      }
+      END { flush() }' "$path"
+  done
+}
+
+uses() {
+  local words
+  words="$(tmp_file audit-words)"
+  files | grep -E '^(bin|tests|test|checks|\.githooks|\.claude/hooks)/' | while IFS= read -r path; do
+    awk -v path="$path" '
+      ending != "" && $0 ~ ("^[ \t]*" ending "$") { ending = ""; next }
+      {
+        kind = "use"
+        fixture = path ~ /^test\// && ending != ""
+        if (ending == "" && $0 !~ /[$]\047/ && match($0, /(^|[^<])<<-?["\047]?[A-Z]+["\047]?([ )|;]|$)/)) {
+          ending = substr($0, RSTART, RLENGTH)
+          gsub(/[^A-Z]/, "", ending)
+        }
+        if (!fixture && ($0 ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*\(\) [({]/ || $0 ~ /^[ \t]*sub [A-Za-z_]+/)) kind = "def"
+        line = $0
+        while (match(line, /(^|[ \t;|(])(die|fail|refuse|stop|warn|echo|_tmp_refuse) "[^"`]*"/)) {
+          said = substr(line, RSTART, RLENGTH)
+          if (said ~ /[$][(]/) break
+          sub(/ ".*/, "", said)
+          line = substr(line, 1, RSTART - 1) said " " substr(line, RSTART + RLENGTH)
+        }
+        first = 1
+        while (match(line, /[A-Za-z_][A-Za-z0-9_]*/)) {
+          word = substr(line, RSTART, RLENGTH)
+          line = substr(line, RSTART + RLENGTH)
+          if (kind == "def" && first && word == "sub") continue
+          role = first && kind == "def" ? "def" : word ~ /_$/ && line ~ /^[$]/ ? "stem" : "use"
+          print role "\t" word "\t" path "\t" NR
+          first = 0
+        }
+      }' "$path"
+  done >"$words"
+  awk -F '\t' '
+    { from = ($3 ~ /^test\//) ? "test" : "code" }
+    $1 == "use" { used[from, $2] = 1; next }
+    $1 == "stem" { stem[from, $2] = 1; next }
+    { n++; name[n] = $2; path[n] = $3; line[n] = $4; side[n] = from }
+    function called(where, word, i) {
+      if (used[where, word]) return 1
+      for (i = 2; i < length(word); i++) if (stem[where, substr(word, 1, i)]) return 1
+      return 0
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        ok = called("code", name[i]) || (side[i] == "test" && called("test", name[i]))
+        print "6\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
+      }
+    }' "$words"
+}
+
+languages() {
+  local path own
+  shipped | grep -E '^(bin|tests)/' | while IFS= read -r path; do
+    case "$path" in
+      */lib/python*) own=python ;;
+      */lib/ruby*) own=rails ;;
+      */lib/rust* | */lib/cargo*) own=rust ;;
+      */lib/swift*) own=ios ;;
+      */lib/svelte*) own=svelte ;;
+      *) own="$(printf '%s\n' "$path" | sed -nE "s#^bin/_($LANGUAGES)/.*#\\1#p")" ;;
+    esac
+    awk -v path="$path" -v own="$own" -v all="$LANGUAGES" -v table="$LANGUAGE_TABLE" '
+      BEGIN { count = split(all, names, "|"); verdict = "pass" }
+      path == table { next }
+      {
+        for (i = 1; i <= count; i++) {
+          if (names[i] == own) continue
+          folder = $0 ~ ("_" names[i] "([^A-Za-z]|$)")
+          before = names[i] == "shell" ? "= " : "(^|[^A-Za-z/-])"
+          after = names[i] == "shell" ? " []]" : "([^A-Za-z-]|$)"
+          if (folder || (own == "" && $0 ~ (before names[i] after))) {
+            if (!seen[names[i]]++) named = named (named == "" ? "" : ",") names[i] ":" NR
+            verdict = "fail"
+          }
+        }
+      }
+      END { print "7\t" path "\t1\t" (named == "" ? "names no other language" : named) "\t" verdict }' "$path"
+  done
+}
+
+{
+  copies
+  searches
+  lists
+  acts
+  promises
+  uses
+  languages
+} | sed 's/^/1./' | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n

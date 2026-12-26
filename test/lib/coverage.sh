@@ -81,7 +81,7 @@ mark_repo() {
     id=$((id + 1))
     mark_script "$repo" "$points" "$path" "$id" &
     pids+=("$!")
-  done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks .claude/hooks ':!tests/run')
+  done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks .claude/hooks .claude/skills ':!tests/run')
   for pid in "${pids[@]}"; do
     wait "$pid" || return 1
   done

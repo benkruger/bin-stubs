@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PART_LINES="${AUDIT_PART_LINES:-5000}"
+PART_ITEMS=190
+
+stop() {
+  echo "audit: $*" >&2
+  exit 1
+}
+
+usage() {
+  echo "usage: audit prepare <new folder>
+       audit unread <audit folder> <transcript>...
+       audit compare <audit folder> <audit folder>
+       audit report <audit folder>" >&2
+  exit 2
+}
+
+prepare() {
+  local dir="$1" top part path
+  [ ! -e "$dir" ] || stop "$dir is there already; name a new folder"
+  top="$(git rev-parse --show-toplevel)"
+  mkdir -p "$dir/src"
+  dir="$(cd "$dir" && pwd -P)"
+  git -C "$top" archive HEAD | tar -xf - -C "$dir/src"
+  rm -f "$dir/src/.claude/not-a-bug.md" "$dir/src/.claude/skills/full-audit/not-a-bug.md"
+  cp "$here/rubric.md" "$here/reader-brief.md" "$dir/"
+  "$here/items" "$dir/src" |
+    awk -F '\t' '{ print NR "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" ($5 == "" ? "?" : $5) }' >"$dir/items.tsv"
+  (
+    cd "$dir/src"
+    find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r path; do
+      printf '%s\t%s\n' "$path" "$(awk 'END { print NR }' "$path")"
+    done
+  ) >"$dir/sizes.tsv"
+  awk -F '\t' -v lines="$PART_LINES" -v items="$PART_ITEMS" '
+    FILENAME == ARGV[1] { asks[$3] += $6 == "?"; next }
+    {
+      if (!part || size + $2 > lines || asked + asks[$1] > items) { part++; size = asked = 0 }
+      size += $2
+      asked += asks[$1]
+      print part "\t" $1 "\t" $2
+    }' "$dir/items.tsv" "$dir/sizes.tsv" >"$dir/files.tsv"
+  while IFS= read -r part; do
+    mkdir -p "$dir/parts/$part"
+    awk -F '\t' -v part="$part" '$1 == part { print $2 }' "$dir/files.tsv" >"$dir/parts/$part/files.txt"
+    awk -F '\t' -v part="$part" 'FILENAME == ARGV[1] { if ($1 == part) mine[$2] = 1; next } $3 in mine' \
+      "$dir/files.tsv" "$dir/items.tsv" >"$dir/parts/$part/items.tsv"
+  done < <(cut -f 1 "$dir/files.tsv" | uniq)
+  echo "$dir: commit $(git -C "$top" rev-parse --short HEAD), $(wc -l <"$dir/files.tsv" | tr -d ' ') files," \
+    "$(wc -l <"$dir/items.tsv" | tr -d ' ') items, parts 1 to $(tail -n 1 "$dir/files.tsv" | cut -f 1)"
+}
+
+unread() {
+  local dir
+  dir="$(cd "$1" && pwd -P)"
+  shift
+  jq -r 'select(.type == "user") | .toolUseResult | objects | .file | objects
+    | select(.filePath != null and .startLine != null) | [.filePath, .startLine, .numLines] | @tsv' "$@" |
+    awk -F '\t' -v src="$dir/src/" '
+      FILENAME != ARGV[1] {
+        if (index($1, src) == 1) for (i = $2; i < $2 + $3; i++) seen[substr($1, length(src) + 1), i] = 1
+        next
+      }
+      { n++; part[n] = $1; path[n] = $2; size[n] = $3 }
+      END {
+        for (f = 1; f <= n; f++) {
+          got = 0
+          for (i = 1; i <= size[f]; i++) got += (path[f], i) in seen
+          if (got == size[f]) continue
+          missed++
+          print "part " part[f] ": " path[f] ": read " got " of " size[f] " lines"
+        }
+        print missed + 0 " of " n " files were not read in full"
+        exit missed > 0
+      }' "$dir/files.tsv" -
+}
+
+answered() {
+  cat "$1"/parts/*/answers.tsv | awk -F '\t' '
+    FILENAME != ARGV[1] { if ($1 in row && answer[$1] == "?") { gsub(/ /, "", $2); answer[$1] = $2; proof[$1] = $3 } next }
+    { n++; id[n] = $1; row[$1] = $2 "\t" $3 "\t" $4 "\t" $5; answer[$1] = $6 }
+    END { for (i = 1; i <= n; i++) print id[i] "\t" row[id[i]] "\t" answer[id[i]] "\t" proof[id[i]] }' "$1/items.tsv" -
+}
+
+compare() {
+  cmp -s "$1/items.tsv" "$2/items.tsv" || stop "the two audits answered different items; audit the same commit"
+  answered "$1" >"$2/other.tsv"
+  answered "$2" | awk -F '\t' '
+    FILENAME == ARGV[1] { answer[$1] = $6; proof[$1] = $7; next }
+    { n++ }
+    $6 != answer[$1] {
+      differ++
+      print $2 " " $3 ":" $4 " " $5 "\n    " answer[$1] ": " proof[$1] "\n    " $6 ": " $7
+    }
+    END { print differ + 0 " of " n " answers differ"; exit differ > 0 }' "$2/other.tsv" -
+}
+
+report() {
+  answered "$1" >"$1/answers.tsv"
+  awk -F '\t' -v out="$1/findings.tsv" '
+    FILENAME == ARGV[1] { if (sub(/^### /, "")) name[substr($0, 1, index($0, " ") - 1)] = $0; next }
+    $6 == "?" { open++; print $1 ": " $3 ":" $4 " has no answer"; next }
+    { if (!seen[$2]++) order[++n] = $2 }
+    $6 ~ /^(fail|text|ban)$/ { failed[$2]++; print >out }
+    END {
+      if (open) exit 1
+      print "| Check | Items | Failed |\n|---|---|---|"
+      for (i = 1; i <= n; i++) print "| " name[order[i]] " | " seen[order[i]] " | " failed[order[i]] + 0 " |"
+    }' "$1/rubric.md" "$1/answers.tsv"
+}
+
+case "${1:-}:$#" in
+  prepare:2) prepare "$2" ;;
+  unread:1 | unread:2) usage ;;
+  unread:*) unread "${@:2}" ;;
+  compare:3) compare "$2" "$3" ;;
+  report:2) report "$2" ;;
+  *) usage ;;
+esac
