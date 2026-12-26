@@ -16,12 +16,17 @@ the same code still find the same things.
 ## Add one area at a time
 
 1. Agree with the user what the area covers: a table of what, why and how.
-2. Write each check so its answer is one word from a short list, decided by a
-   fact with a file and a line. "Is it good?" is not a check.
-3. Make `items` print the items, numbered as the rubric numbers the check. A
-   person's search is never the list. In `report`, in `audit`, list a new
-   word that means the item failed.
-4. Prove the area as below before starting the next one.
+2. Start each check with two lines. `Wrong today:` says what harm a failure
+   does now, in this code or in normal code of a repo that uses it. `Fix:`
+   says how any failure is cleared, so the next audit passes it. When you
+   cannot write both, there is no check. `audit report` refuses a check that
+   lacks either.
+3. Leave out what `bin/ci` already fails.
+4. Write each check so its answer is `pass` or `fail`, decided by a fact with
+   a file and a line. "Is it good?" is not a check.
+5. Make `items` print the items, numbered as the rubric numbers the check. A
+   person's search is never the list.
+6. Prove the area as below before starting the next one.
 
 ## Prove it
 
@@ -32,7 +37,10 @@ the same code still find the same things.
    `audit compare {first} {second}`. It prints both proofs of every item whose
    answer differs.
 4. The area is proven when three audits in a row give every item the same
-   answer, and five random answers of each check hold up by hand.
+   answer, five random answers of each check hold up by hand, and you can name
+   the harm and the fix of every finding. A finding with no harm today, or
+   that would fail again once fixed, means the check is wrong: correct it and
+   start again from the first audit.
 
 ## When two audits differ
 
@@ -57,6 +65,19 @@ the same code still find the same things.
 - A script guessing at meaning, such as whether a test covers a message:
   give it to the readers, or leave it out of the area.
 - A check that belongs to another area: move it there.
+
+## Checks that judge how code is built
+
+A check that fails code for how it is built, not for what it does, finds the
+same things forever. Architecture once failed every list of banned names, every
+pattern run on code and every command limit held by a hook. A third of its
+findings had no fix, and none showed any harm. Look for the harm instead, in
+the area that can show it:
+
+- Right Verdicts: run the repo's checks on normal good and bad code. A wrong
+  answer is the finding, whichever list or pattern gave it.
+- Lost Work: try the everyday commands that destroy work. One that gets
+  through is the finding.
 
 ## Change a check later
 

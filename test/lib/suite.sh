@@ -20,6 +20,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/configs.sh"
 # shellcheck source=dispatch.sh
 . "$HERE/lib/dispatch.sh"
+# shellcheck source=gate.sh
+. "$HERE/lib/gate.sh"
 # shellcheck source=ci_time.sh
 . "$HERE/lib/ci_time.sh"
 # shellcheck source=fingerprints.sh

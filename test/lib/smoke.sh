@@ -63,8 +63,10 @@ svelte format
 svelte lint
 svelte dependencies
 svelte open
+svelte qa
 svelte lib/toolchain.sh
 javascript open
+javascript qa
 javascript lib/toolchain.sh
 LIST
 }

@@ -132,14 +132,6 @@ tmp_keep() {
 
 tmp_on_exit() { _TMP_EXIT+=("$1"); }
 
-tmp_nest() {
-  mkdir -p "$1" "$2"
-  BIN_TMP_RUN="$1"
-  BIN_TMP_HOME="$2"
-  BIN_TMP_OWNER="$$"
-  export BIN_TMP_HOME BIN_TMP_RUN BIN_TMP_OWNER TMPDIR="$1"
-}
-
 _tmp_started() {
   ps -A -o pid=,ppid=,pgid= 2>/dev/null | awk -v me="$$" '
     { parent[$1] = $2; group[$1] = $3; order[NR] = $1 }

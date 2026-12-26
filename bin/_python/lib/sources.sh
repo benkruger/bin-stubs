@@ -72,6 +72,10 @@ python_script() {
   [[ "$first" == '#!'*python* ]] && LC_ALL=C grep -Iq . "$1"
 }
 
+python_file() {
+  [[ "$1" == *.py || "$1" == *.pyi || "$1" == *.ipynb ]] || python_script "$1"
+}
+
 needs_twin() {
   [ "$(basename "$1")" != "__init__.py" ]
 }

@@ -2,8 +2,9 @@
 
 GATE_LIB="${BASH_SOURCE[0]%/*}"
 [ "$GATE_LIB" != "${BASH_SOURCE[0]}" ] || GATE_LIB=.
-GATE_DRIVER="${BASH_SOURCE[1]%/*}"
-[ "$GATE_DRIVER" != "${BASH_SOURCE[1]}" ] || GATE_DRIVER=.
+GATE_FROM="${GATE_FROM:-${BASH_SOURCE[1]}}"
+GATE_DRIVER="${GATE_FROM%/*}"
+[ "$GATE_DRIVER" != "$GATE_FROM" ] || GATE_DRIVER=.
 # shellcheck source=apps.sh
 . "${GATE_LIB:-/}/apps.sh"
 # shellcheck source=tmp.sh

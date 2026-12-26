@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-packages_check "$PWD" || exit 1
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
+packages_check "$root" || exit 1
 # shellcheck source=lib/xcode.sh
 . "$here/lib/xcode.sh"
 if ! xcode_container; then
@@ -18,7 +15,8 @@ if ! xcode_container; then
     printf '%s\n' "$lowered" >&2
     exit 1
   fi
-  exec swift build --build-tests --enable-code-coverage --disable-automatic-resolution -Xswiftc -warnings-as-errors -Xcc -Werror
+  swift build --build-tests --enable-code-coverage --disable-automatic-resolution -Xswiftc -warnings-as-errors -Xcc -Werror
+  exit
 fi
 status=0
 build_scheme() {

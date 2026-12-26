@@ -767,6 +767,14 @@ test_ci_time() {
   expect_ok "$repo/bin/ci" slow fast --jobs 2
   grep -qE "^$host fast [0-9]+$" "$repo/slow/.ci-timeout" || die "slow ran beside fast but was not recorded as beside it"
   grep -qE "^$host slow [0-9]+$" "$repo/fast/.ci-timeout" || die "fast ran beside slow but was not recorded as beside it"
+  printf 'true\n' >>"$repo/slow/test/run"
+  printf 'false\n' >>"$repo/fast/test/run"
+  cp "$repo/slow/.ci-timeout" "$WORK/slow-times"
+  expect_fail "$repo/bin/ci" slow fast --jobs 2
+  assert_eq "$(row_of slow "$(summary)")" "PASS" "an app whose sibling failed"
+  grep -qE "^bin/ci: slow took [0-9]+s, not timed: something beside it did not run in full$" "${LAST_LOG}" ||
+    die "an app whose sibling failed was timed"
+  cmp -s "$repo/slow/.ci-timeout" "$WORK/slow-times" || die "an app whose sibling failed had its time recorded"
 }
 
 test_root_app() {

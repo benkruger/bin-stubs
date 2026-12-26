@@ -3,6 +3,7 @@
 # shellcheck source=../../lib/workspace.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/workspace.sh"
 
+export PATH="${PATH}:${HOME}/.local/bin"
 export UV_PYTHON_DOWNLOADS=never
 unset PYTEST_ADDOPTS
 

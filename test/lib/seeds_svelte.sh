@@ -2,37 +2,8 @@
 
 seed_svelte() {
   local app="$1"
-  mkdir -p "$app"
-  hold_typescript "$app"
-  node --version | sed 's/^v//' >"$app/.nvmrc"
-  mkdir -p "$app/src" "$app/tests"
-  cat >"$app/package.json" <<'EOF'
-{
-  "name": "app",
-  "private": true,
-  "type": "module",
-  "devDependencies": {
-    "@eslint/js": "latest",
-    "@eslint/json": "latest",
-    "@sveltejs/vite-plugin-svelte": "latest",
-    "@testing-library/svelte": "latest",
-    "@vitest/coverage-v8": "latest",
-    "eslint": "latest",
-    "eslint-plugin-svelte": "latest",
-    "globals": "latest",
-    "jsdom": "latest",
-    "prettier": "latest",
-    "prettier-plugin-svelte": "latest",
-    "svelte": "latest",
-    "svelte-check": "latest",
-    "typescript": "~6.0.0",
-    "typescript-eslint": "latest",
-    "vite": "latest",
-    "vitest": "latest"
-  }
-}
-EOF
-  (cd "$app" && npm pkg set "packageManager=npm@$(npm --version)")
+  node_app "$app" @sveltejs/vite-plugin-svelte @testing-library/svelte eslint-plugin-svelte globals jsdom \
+    prettier-plugin-svelte svelte svelte-check vite
   printf '%s\n' '{' '  "plugins": ["prettier-plugin-svelte"]' '}' >"$app/.prettierrc.json"
   cat >"$app/eslint.config.js" <<'EOF'
 import js from "@eslint/js";

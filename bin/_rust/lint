@@ -1,22 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 export CARGO_NET_OFFLINE=true
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-packages_check "$PWD" || exit 1
-for arg in "$@"; do
-  case "$arg" in
-    --all) ;;
-    -*)
-      echo "bin/lint: unknown argument: $arg" >&2
-      exit 2
-      ;;
-    *) ;;
-  esac
-done
+packages_check "$root" || exit 1
+read_paths "$@"
 quieted="$(env | perl -ne 'my ($name, $flags) = /\A(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_BUILD_RUSTFLAGS|CARGO_TARGET_\w+_RUSTFLAGS)=(.*)/ or next; print "$name\n" if $flags =~ /(?:\A|[\s\x1f])(?:-A|--allow|--cap-lints)/')"
 if [ -n "$quieted" ]; then
   while IFS= read -r name; do

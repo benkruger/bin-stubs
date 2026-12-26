@@ -162,17 +162,6 @@ test_ignored_output() {
   assert_eq "$(unignored "$repo")" "target/ " "with one only this clone ignores"
 }
 
-replayed() {
-  local repo="$1" file="$2" was
-  was="$(cat "$repo/$file")"
-  run_log env XDG_CACHE_HOME="$WORK/passes" "$repo/tests/guards"
-  ! grep -q "shellcheck reported findings" "${LAST_LOG}" || die "a script whose names are all set was failed: $file"
-  printf 'other=app\n' >"$repo/$file"
-  run_log env XDG_CACHE_HOME="$WORK/passes" "$repo/tests/guards"
-  grep -q "SC2154" "${LAST_LOG}" || die "the guards replayed a pass after $file changed"
-  printf '%s\n' "$was" >"$repo/$file"
-}
-
 test_swift_limits() {
   say "guards fail a Swift time limit on a suite and pass a fixed one on a single test"
   local repo

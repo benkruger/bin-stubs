@@ -101,10 +101,16 @@ compare() {
 report() {
   answered "$1" >"$1/answers.tsv"
   awk -F '\t' -v out="$1/findings.tsv" '
-    FILENAME == ARGV[1] { if (sub(/^### /, "")) name[substr($0, 1, index($0, " ") - 1)] = $0; next }
+    FILENAME == ARGV[1] {
+      if (sub(/^### /, "")) { check = substr($0, 1, index($0, " ") - 1); name[check] = $0 }
+      if (/^- Wrong today: /) harm[check] = 1
+      if (/^- Fix: /) fix[check] = 1
+      next
+    }
+    !($2 in harm && $2 in fix) { if (!bare[$2]++) print "rubric.md: " $2 " needs a `Wrong today` line and a `Fix` line"; open++; next }
     $6 == "?" { open++; print $1 ": " $3 ":" $4 " has no answer"; next }
     { if (!seen[$2]++) order[++n] = $2 }
-    $6 ~ /^(fail|text|ban)$/ { failed[$2]++; print >out }
+    $6 == "fail" { failed[$2]++; print >out }
     END {
       if (open) exit 1
       print "| Check | Items | Failed |\n|---|---|---|"

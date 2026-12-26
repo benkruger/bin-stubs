@@ -32,6 +32,26 @@ negates() {
   esac
 }
 
+runner_options() {
+  local lang="$1" extension="$2" arg given=() passed=()
+  shift 2
+  for arg in "$@"; do
+    if [ "${#passed[@]}" -gt 0 ] || [ "$arg" = -- ]; then
+      passed+=("$arg")
+    elif [ "$arg" != --all ]; then
+      given+=("$arg")
+    fi
+  done
+  split_arguments "$lang" ${given[@]+"${given[@]}"}
+  RUNNER_OPTIONS=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
+  for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
+    if [[ "$arg" != *."$extension" ]] && [ ! -e "$arg" ]; then
+      RUNNER_OPTIONS+=("$arg")
+    fi
+  done
+  RUNNER_OPTIONS+=(${passed[@]+"${passed[@]}"})
+}
+
 refuse_left_out() {
   local lang="$1" arg option=""
   shift

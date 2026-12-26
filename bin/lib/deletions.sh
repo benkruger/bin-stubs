@@ -25,8 +25,7 @@ changed_listing() {
 }
 
 changed_files() {
-  local root_app=0 path top skip skip_hit listing
-  [ "$(pwd -P)" != "$(git rev-parse --show-toplevel 2>/dev/null)" ] || root_app=1
+  local path skip skip_hit listing
   listing="$(changed_listing)" || return 1
   while IFS= read -r path; do
     [ -n "$path" ] && [ -f "$path" ] || continue
@@ -41,27 +40,20 @@ changed_files() {
       esac
     done
     [ "$skip_hit" -eq 0 ] || continue
-    top="${path%%/*}"
-    if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$PWD/$top"; then
-      continue
-    fi
+    ! in_sibling_app "$path" || continue
     printf '%s\n' "$path"
   done <<<"$listing"
 }
 
 deleted_paths() {
-  local root_app=0 path top
-  [ "$(pwd -P)" != "$(git rev-parse --show-toplevel 2>/dev/null)" ] || root_app=1
+  local path
   diff_listing || return 1
   while IFS= read -r path; do
     [ -n "$path" ] && [ ! -e "$path" ] && [ ! -L "$path" ] || continue
     case "$path" in
       .ci-timeout | */.ci-timeout) continue ;;
     esac
-    top="${path%%/*}"
-    if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$PWD/$top"; then
-      continue
-    fi
+    ! in_sibling_app "$path" || continue
     printf '%s\n' "$path"
   done <<<"$DIFF_LISTING"
 }

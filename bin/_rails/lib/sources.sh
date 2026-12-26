@@ -1,50 +1,37 @@
 #!/usr/bin/env bash
 
-# shellcheck source=../../lib/apps.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
-
-# shellcheck source=../../lib/deletions.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
+# shellcheck source=../../lib/files.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/files.sh"
 
 lang_changed_files() {
   changed_files vendor tmp log coverage
 }
 
-NESTED_APPS=()
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel 2>/dev/null)" ]; then
-  for nested_dir in */; do
-    nested_dir="${nested_dir%/}"
-    if [ -d "$nested_dir" ] && is_app_dir "$PWD/$nested_dir"; then
-      NESTED_APPS+=("$nested_dir")
-    fi
-  done
-fi
-
-in_nested_app() {
-  local dir
-  for dir in ${NESTED_APPS[@]+"${NESTED_APPS[@]}"}; do
-    case "$1" in
-      "$dir"/*) return 0 ;;
-    esac
-  done
-  return 1
+takes_rubocop() {
+  ! [[ "$1" =~ ^db/[^/]*schema\.rb$ ]]
 }
 
-no_rubocop() {
-  [[ "$1" =~ ^db/[^/]*schema\.rb$ ]] || in_nested_app "$1"
+whole_app() {
+  [ "$WHOLE_APP" -eq 1 ]
 }
 
-names_targets() {
-  [ "${#NESTED_APPS[@]}" -gt 0 ] || compgen -G "db/*schema.rb" >/dev/null
-}
-
-rubocop_targets() {
+rubocop_files() {
   local path listing
-  RUBOCOP_TARGETS=()
+  WHOLE_APP=0
+  if [ "$ALL_FILES" -eq 0 ]; then
+    pick_files takes_rubocop
+    return 0
+  fi
+  if [ -z "$(sibling_apps)" ] && ! compgen -G "db/*schema.rb" >/dev/null; then
+    WHOLE_APP=1
+    return 0
+  fi
   listing="$(bundle exec rubocop --list-target-files)" || return 1
+  FILES=()
   while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    no_rubocop "$path" || RUBOCOP_TARGETS+=("$path")
+    if [ -n "$path" ] && takes_rubocop "$path" && ! in_sibling_app "$path"; then
+      FILES+=("$path")
+    fi
   done <<<"$listing"
 }
 
@@ -129,7 +116,7 @@ minitest_file() {
 is_stray_test() {
   case "$1" in
     test/* | vendor/* | tmp/* | log/* | coverage/*) return 1 ;;
-    *_test.rb) ! is_source "$1" && ! in_nested_app "$1" && [ -f "$1" ] && minitest_file "$1" ;;
+    *_test.rb) ! is_source "$1" && ! in_sibling_app "$1" && [ -f "$1" ] && minitest_file "$1" ;;
     *) return 1 ;;
   esac
 }

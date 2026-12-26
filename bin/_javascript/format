@@ -1,85 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
-# shellcheck source=../lib/deletions.sh
-. "$here/../lib/deletions.sh"
-if [ -z "${CI:-}" ]; then
-  toolchain_check "$root"
-fi
-packages_check "$PWD" || exit 1
+toolchain_ready
+packages_check "$root" || exit 1
 
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
-
-has_own_format() {
-  local top="$1"
-  [ "$root_app" -eq 1 ] && is_app_dir "$root/$top"
+formatted() {
+  case "$1" in
+    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.yml | *.yaml | *.scss | *.graphql | *.gql | \
+      *.webmanifest) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
-all=0
-check=0
-paths=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    --check) check=1 ;;
-    -*)
-      echo "bin/format: unknown argument: $arg" >&2
-      exit 2
-      ;;
-    *) paths+=("$arg") ;;
-  esac
-done
-
-if [ "$all" -eq 1 ]; then
-  listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
-elif [ "${#paths[@]}" -gt 0 ]; then
-  listing="$(named_files "${paths[@]}")"
-else
-  listing="$(lang_changed_files)"
-fi
-
-# shellcheck source=../lib/gated.sh
-. "$here/../lib/gated.sh"
-files=()
-while IFS= read -r path; do
-  [ -z "$path" ] && continue
-  [ -f "$path" ] || continue
-  case "$path" in
-    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.yml | *.yaml | *.scss | *.graphql | *.gql | \
-      *.webmanifest) ;;
-    *) continue ;;
-  esac
-  top="${path%%/*}"
-  if [ "$top" != "$path" ] && has_own_format "$top"; then
-    continue
-  fi
-  files+=("$path")
-done <<<"$listing"
-
-listing="$(authored_files ${files[@]+"${files[@]}"})"
-if [ -z "$listing" ]; then
-  exit 0
-fi
-files=()
-while IFS= read -r path; do
-  files+=("$path")
-done <<<"$listing"
-
+list_files formatted "$@"
+only_authored
+[ "${#FILES[@]}" -gt 0 ] || exit 0
 biome="$(node_bin biome)"
-if [ "$check" -eq 1 ]; then
-  "$biome" check --linter-enabled=false "${files[@]}"
+if check_only; then
+  "$biome" check --linter-enabled=false "${FILES[@]}"
 else
-  "$biome" check --write --linter-enabled=false "${files[@]}"
+  "$biome" check --write --linter-enabled=false "${FILES[@]}"
 fi

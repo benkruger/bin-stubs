@@ -8,5 +8,5 @@ if [[ "$(date +%F)" < "$revisit" ]]; then
 fi
 echo "checks/typescript-6.0: revisit date $revisit reached. Pin ($pins): $pin." >&2
 echo "  If typescript-eslint accepts the latest typescript, set typescript to" >&2
-echo "  latest in test/lib/seeds_node.sh and seeds_svelte.sh and delete this check. Otherwise set a new date." >&2
+echo "  latest in test/lib/seeds_node.sh and delete this check. Otherwise set a new date." >&2
 exit 1

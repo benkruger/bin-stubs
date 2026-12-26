@@ -1,68 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-# shellcheck source=../lib/tmp.sh
-. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
 # shellcheck source=../lib/warnings.sh
 . "$here/../lib/warnings.sh"
-
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
-# shellcheck source=../lib/deletions.sh
-. "$here/../lib/deletions.sh"
-if [ -z "${CI:-}" ]; then
-  toolchain_check "$root"
-fi
-packages_check "$PWD" || exit 1
+toolchain_ready
+packages_check "$root" || exit 1
 
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
-
-all=0
-paths=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    -*)
-      echo "bin/build: unknown argument: $arg" >&2
-      exit 2
-      ;;
-    *) paths+=("$arg") ;;
-  esac
-done
-
+read_paths "$@"
 status=0
 app_build || status=1
-
-if [ "$all" -eq 1 ]; then
-  listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
-elif [ "${#paths[@]}" -gt 0 ]; then
-  listing="$(named_files "${paths[@]}")"
-else
-  listing="$(lang_changed_files)"
-fi
-files=()
-while IFS= read -r path; do
-  [ -z "$path" ] && continue
-  [ -f "$path" ] || continue
-  top="${path%%/*}"
-  if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
-    continue
-  fi
-  case "$path" in
-    *.js | *.mjs | *.cjs) files+=("$path") ;;
-  esac
-done <<<"$listing"
+pick_files node_script
+files=(${FILES[@]+"${FILES[@]}"})
 
 [ "${#files[@]}" -gt 0 ] || exit "$status"
 checked="$(tmp_dir bin-javascript-build)"

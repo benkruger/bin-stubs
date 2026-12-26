@@ -10,13 +10,15 @@ audit_start() {
 }
 
 audit_held() {
-  local tool="$1" branch="$2"
+  local tool="$1" branch="$2" finds="$3"
   if job_passed "$AUDIT_LOG.rc" "$AUDIT_PID"; then
     return 0
   fi
   cat "$AUDIT_LOG" >&2
-  if grep -qiE '[0-9]+ (known )?vulnerabilit|^vulnerabilities found' "$AUDIT_LOG"; then
-    echo "bin/ci: gate RED ($branch) — $tool found an unsafe package (above)." >&2
+  if grep -qiE '[0-9]+ (known |[a-z]+ severity )?vulnerabilit|^vulnerabilities found' "$AUDIT_LOG"; then
+    echo "bin/ci: gate RED ($branch) — $tool found $finds (above)." >&2
+  elif grep -qE 'network timeout at:|Response timeout while|Idle timeout reached|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|error sending request for url|Could not resolve host' "$AUDIT_LOG"; then
+    echo "bin/ci: gate RED ($branch) — the network did not answer $tool (above)." >&2
   else
     echo "bin/ci: gate RED ($branch) — $tool could not run (above)." >&2
   fi

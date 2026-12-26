@@ -73,7 +73,7 @@ sources_of_twin() {
   for base in "src/${rel}" "${rel}"; do
     for ext in "${SCRIPT_EXTS[@]}"; do
       if [ -f "${base}.${ext}" ] && is_source "${base}.${ext}" && [ "$(test_for_source "${base}.${ext}")" = "$1" ] &&
-        ! { [ "${root_app:-0}" -eq 1 ] && is_app_dir "$PWD/${base%%/*}"; }; then
+        ! in_sibling_app "${base}.${ext}"; then
         echo "${base}.${ext}"
       fi
     done

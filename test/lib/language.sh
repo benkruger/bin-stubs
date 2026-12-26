@@ -218,7 +218,7 @@ section_sentinels() {
   mode="$(mode_file_of "$lang")"
   [ -f "$app/$mode" ] || printf 'notes\n' >"$app/$mode"
   cp "$repo/bin/_$lang/test" "$WORK/test.keep"
-  awk -v m="$mode" '{ print } !done && $0 == "cd \"$root\"" { print "chmod +x " m; done = 1 }' \
+  awk -v m="$mode" '{ print } !done && /^\. .*\/lib\/start\.sh"$/ { print "chmod +x " m; done = 1 }' \
     "$WORK/test.keep" >"$repo/bin/_$lang/test"
   expect_ok leaf "$app" "$lang" ci --force
   grep -q "no sentinel: " "${LAST_LOG}" || die "$lang --force saved a pass for a file its own run changed"

@@ -41,7 +41,7 @@ section_changed_ci() {
     cat >"$bin/$step" <<EOF
 #!/usr/bin/env bash
 printf '%s:%s\n' "$step" "\$*" >>"$args_log"
-exec "\$(dirname "\$0")/$step.real" "\$@"
+exec bash -c '. "\$0.real"' "\$0" "\$@"
 EOF
     chmod +x "$bin/$step"
   done

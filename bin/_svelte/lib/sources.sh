@@ -110,7 +110,7 @@ sources_of_twin() {
   local name
   while IFS= read -r name; do
     if [ -f "$name" ] && is_source "$name" && [ "$(test_for_source "$name")" = "$1" ] &&
-      ! { [ "${root_app:-0}" -eq 1 ] && is_app_dir "$PWD/${name%%/*}"; }; then
+      ! in_sibling_app "$name"; then
       printf '%s\n' "$name"
     fi
   done < <(source_candidates "$1" | awk '!seen[$0]++')

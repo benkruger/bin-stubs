@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "${APP_DIR:-$here/../..}"
-# shellcheck source=../lib/tmp.sh
-. "$here/../lib/tmp.sh"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-
 # shellcheck source=../lib/newest.sh
 . "$here/../lib/newest.sh"
 

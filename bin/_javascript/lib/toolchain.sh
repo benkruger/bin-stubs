@@ -106,6 +106,10 @@ toolchain_check() {
   fi
 }
 
+audit_packages() {
+  npm audit --audit-level=moderate --fetch-timeout=20000 --fetch-retries=0
+}
+
 packages_check() {
   local root="$1" home
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0

@@ -64,6 +64,8 @@ test_left_out() {
   assert_eq "$SPLIT_ALL|${SPLIT_WORDS[*]}|${SPLIT_OPTIONS[*]}" "1|tests/test_a.py|-x --all web" "arguments split at --"
   split_arguments rails -- --all
   assert_eq "$SPLIT_ALL|${SPLIT_OPTIONS[*]}" "0|--all" "an --all after --"
+  runner_options rust rs --all src/a.rs adds -- --test-threads 1
+  assert_eq "${RUNNER_OPTIONS[*]}" "adds -- --test-threads 1" "what a runner that takes no file is given"
 }
 
 test_dispatch_tool_args() {

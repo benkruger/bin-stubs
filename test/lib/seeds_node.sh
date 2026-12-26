@@ -7,30 +7,24 @@ hold_typescript() {
   cp "$BIN_STUBS/checks/typescript-6.0" "$top/checks/typescript-6.0"
 }
 
-seed_typescript() {
+node_app() {
   local app="$1"
-  mkdir -p "$app"
+  shift
+  mkdir -p "$app/src" "$app/tests"
   hold_typescript "$app"
   node --version | sed 's/^v//' >"$app/.nvmrc"
-  mkdir -p "$app/src" "$app/tests"
-  cat >"$app/package.json" <<'EOF'
-{
-  "name": "app",
-  "private": true,
-  "type": "module",
-  "devDependencies": {
-    "@eslint/js": "latest",
-    "@eslint/json": "latest",
-    "@vitest/coverage-v8": "latest",
-    "eslint": "latest",
-    "prettier": "latest",
-    "typescript": "~6.0.0",
-    "typescript-eslint": "latest",
-    "vitest": "latest"
-  }
+  jq -n --arg npm "npm@$(npm --version)" '{
+      name: "app",
+      private: true,
+      type: "module",
+      devDependencies: ([$ARGS.positional[] | {(.): "latest"}] | add + {"typescript": "~6.0.0"}),
+      packageManager: $npm
+    }' --args @eslint/js @eslint/json @vitest/coverage-v8 eslint prettier typescript-eslint vitest "$@" >"$app/package.json"
 }
-EOF
-  (cd "$app" && npm pkg set "packageManager=npm@$(npm --version)")
+
+seed_typescript() {
+  local app="$1"
+  node_app "$app"
   cat >"$app/eslint.config.js" <<'EOF'
 import js from "@eslint/js";
 import json from "@eslint/json";

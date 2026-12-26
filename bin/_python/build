@@ -1,36 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-# shellcheck source=../lib/tmp.sh
-. "$here/../lib/tmp.sh"
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-packages_check "$PWD" || exit 1
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
+packages_check "$root" || exit 1
 PYTHONPYCACHEPREFIX="$(tmp_dir bin-python-build)"
 export PYTHONPYCACHEPREFIX
 
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
 files=()
 stubs=()
 scripts=()
 git ls-files -z --cached --others --exclude-standard -- . >"$PYTHONPYCACHEPREFIX/listed"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
-  top="${path%%/*}"
-  if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
-    continue
-  fi
+  ! in_sibling_app "$path" || continue
   if [[ "$path" == *.pyi && -f "${path%.pyi}.py" ]]; then
     stubs+=("$path")
   elif [[ "$path" == *.py || "$path" == *.pyi ]]; then

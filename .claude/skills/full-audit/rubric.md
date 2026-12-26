@@ -5,6 +5,11 @@ and nothing outside it is a finding. `items` in this folder prints every item,
 so no auditor chooses what to look at, and each check's rules say which fact
 decides the answer, so the same code gets the same answers.
 
+A check fails only what is wrong today and can be fixed. Wrong today means it
+does harm in this code, or in normal code of a repo that uses it; "it might
+break someday" is not a finding. Fixed means the next audit passes it. Each
+check says both in its `Wrong today` and `Fix` lines.
+
 - Every file is read in full.
 - Answer with one of the check's words, nothing else, and give the file and
   line that decide it.
@@ -21,79 +26,25 @@ Only Architecture is written.
 
 ### 1.1 Each behavior has one home
 
+- Wrong today: one fix has to be made in every copy, and the copy that is
+  missed stays broken.
+- Fix: move the block into one shared file that both load, or have a test
+  compare the two whole files.
 - Items: each pair of copied blocks of ten lines or more that `jscpd` finds.
 - `pass`: a test compares the two whole files, or both with the same third
   file, and fails when they differ. Name the test and the line that lists
   them.
+- `pass`: every line of the block only starts the script, which it must do
+  before it can share anything: a shebang, a `set`, finding the script's or
+  the app's folder, a `cd` into it, a variable set to a plain value, a
+  `shellcheck source=` line, a `.` that loads a shared file, or a blank line.
 - `fail`: every other case, two blocks in one file included.
 
-### 1.2 A check asks the tool, not the text
+### 1.2 A promise has a check, and the check has a test
 
-- Items: each script that ships. Judge only the lines in the file itself, not
-  what a script it calls does.
-- `text`: some line runs a pattern, a string function or a hand-written lexer
-  (`grep`, `rg`, `git grep`, `sed`, `awk`, `=~`, `case`, a regex) on code or
-  config in a language with a real parser: bash, css, javascript, json, perl,
-  python, ruby, swift, toml, typescript, xml or yaml. JSX is javascript; TSX
-  and Svelte are typescript. Name the first such line. These count:
-  - this repo's own scripts, such as a `sed` that reads a value out of
-    `tests/guards`, and a file the script edits by pattern;
-  - a command, or any string that is itself code, even when a parser handed
-    it over: a hook's command, a script in `package.json`, a command line
-    held in another language's string;
-  - a search of every file in a repo, for a pattern the script wrote.
-- `none`: every other file. These do not count:
-  - a pattern on a path, an option, an environment variable or a date;
-  - a pattern on what a tool or a parser printed, or on one word of a command
-    or a script that some code, this repo's own included, had split;
-  - a look at a file's first line to learn its language, or at the whole file
-    to tell text from binary;
-  - a call to another script's function, even one that lexes;
-  - a file in another format: Rust, SQL, Markdown and its frontmatter, HTML,
-    SCSS, Less, ini, make, a Dockerfile, or a bare version file such as
-    `.nvmrc`, though not one written in a language listed above;
-  - a log, a copy or any other file the scripts wrote themselves;
-  - a file read whole to hash, copy or print it;
-  - a search whose pattern the caller types.
-- `text` is a failure.
-
-### 1.3 A check allows known good, not bans known bad
-
-- Items: the named lists `items` prints, and no other: names, patterns or
-  options.
-- Look at every use of the list, in any script. Judge a pattern by what a
-  match of the whole pattern leads to, whatever it holds inside.
-- `ban`: some use refuses, fails or reports a listed thing for being named,
-  called plainly, written or overridden, with no more asked of it, though
-  `--help` or `--version` may pass. A listed setting, option, variable or
-  attribute that is refused for being set, or for the value it is set to, is
-  `ban` too. A command refused wherever the check looks is `ban`, whichever
-  files that check reads.
-- `fine`: every other list.
-  - It says what is allowed: a thing is refused because the list lacks it, or
-    a listed thing is let off. A value refused with or without the list is not
-    the list's doing.
-  - It holds commands, calls, classes, modules, tools or files that are
-    refused only for an option, argument or block they were given, how they
-    are used, their path or that of the file holding them, or what is inside
-    them: editors refused only with `-i`, test runners refused only with a
-    time limit.
-  - It says how to read a command, which files to look at, what must be
-    present, what to try or what a message says, or it holds one value.
-- `ban` is a failure.
-
-### 1.4 A limit is held where the act happens
-
-- Items: each act the settings deny or the command hook refuses. `items`
-  answers `reader` for a refusal that says the hook cannot read the command.
-- The act is what the pattern or the message names first.
-- `pass`: something other than reading the command's text stops that act in the
-  shipped files: a git hook in `.githooks`, a database role, a file
-  permission, or the script itself refusing. Name its line.
-- `fail`: every other case.
-
-### 1.5 A promise has a check, and the check has a test
-
+- Wrong today: nobody can tell whether the promise is kept, and `bin/ci` stays
+  green when it stops being kept.
+- Fix: add the missing test, or cut the promise.
 - Items: each sentence, cut at a semicolon too, of a paragraph or list entry
   in the README, a `CLAUDE.md` or a rule that says fails, refuses, never,
   every, any, only or always. A bold lead-in is a heading, not an item. Read
@@ -117,6 +68,10 @@ Only Architecture is written.
   sets, raises, lowers or leaves out, or that it takes none; the same said of
   a script's quality, as "is never flaky"; what a skill, an agent, Claude or a
   session does; a bare name of a tool with no verb; a definition or a reason.
+  What an app or a suite does is none either, as in "the suite touches only
+  what it made", unless a check passes, fails or times it.
+- Judge what is said to happen, not the name given to the doer: a wrong name
+  belongs to True Docs and messages.
 - Count a verb once, however many names it lists; one test of one of them is
   enough. A second subject with a condition of its own, as in "and neither is
   Y when Z", is a second statement. A broad word such as `every` or "the rest"
@@ -135,19 +90,14 @@ Only Architecture is written.
   hunt for a case the check misses, or for an exception the block leaves out:
   True Docs and messages covers those.
 
-### 1.6 Every part is used
+### 1.3 Every part is used
 
+- Wrong today: the function does nothing, yet everyone reads it, tests it and
+  keeps it working.
+- Fix: delete it, call it where a check lost it, or move one only the tests
+  call into the tests.
 - Items: each bash function and Perl sub, answered by `items`: `fail` when no
   other line calls it. A test's own function may be called by the tests; any
   other must be called by a script that ships. A name put together at run time
   from its first part, such as `"check_$1"`, is a call. A function in a file a
   test writes out, or one made by `eval`, is not an item.
-
-### 1.7 Parts depend one way
-
-- Items: each script in `bin/` and `tests/`, answered by `items`: `fail` when
-  a shared script names one language, or a language's script names another's
-  folder. A helper named for a language, such as `python.sh`, is that
-  language's. `bin/lib/apps.sh`, the table of languages, is the one shared
-  file that may. `shell` counts only as the name of that language, not as a
-  word for bash code or its syntax.

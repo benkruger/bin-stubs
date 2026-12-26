@@ -45,8 +45,11 @@ section_strays() {
     rm "$app/$ORPHAN"
   fi
   case "$lang" in
-    typescript) vitest_strays "$app" ;;
-    javascript) javascript_strays "$app" ;;
+    typescript)
+      outside_link "$app" typescript ts ../src/shared
+      vitest_strays "$app"
+      ;;
+    svelte | javascript) outside_link "$app" "$lang" js ../src/shared.js ;;
     rails) rails_strays "$app" ;;
     shell)
       mkdir -p "$app/tools" "$app/test/tools"
@@ -81,14 +84,15 @@ vitest_strays() {
     die "typescript test did not say its Vitest config leaves a source out"
 }
 
-javascript_strays() {
-  local app="$1"
-  doubling "${app%/*}/shared.js"
-  ln -s ../../shared.js "$app/src/shared.js"
-  doubling_twin "$app/tests/shared.test.js" "../src/shared.js" javascript
-  expect_fail leaf "$app" javascript test --all
-  grep -qF "bin/test: src/shared.js links to a file bin/test does not measure in this app" "${LAST_LOG}" ||
-    die "javascript test passed a link to a file outside the app"
+outside_link() {
+  local app="$1" lang="$2" ext="$3" from="$4"
+  doubling "${app%/*}/shared.$ext"
+  ln -s "../../shared.$ext" "$app/src/shared.$ext"
+  doubling_twin "$app/tests/shared.test.$ext" "$from" "$lang"
+  expect_fail leaf "$app" "$lang" test --all
+  grep -qF "bin/test: src/shared.$ext links to a file bin/test does not measure in this app" "${LAST_LOG}" ||
+    die "$lang test passed a link to a file outside the app"
+  rm "$app/src/shared.$ext" "$app/tests/shared.test.$ext"
 }
 
 rails_strays() {

@@ -10,6 +10,12 @@ lang_changed_files() {
   changed_files node_modules dist
 }
 
+node_script() {
+  [[ "$1" == *.js || "$1" == *.mjs || "$1" == *.cjs ]]
+}
+
+is_stray_test() { return 1; }
+
 is_test() {
   ! is_setup_file "$1" || return 1
   case "$1" in
@@ -106,7 +112,7 @@ sources_of_twin() {
   local s
   while IFS= read -r s; do
     if [ -f "$s" ] && is_source "$s" && [ "$(test_for_source "$s")" = "$1" ] &&
-      ! { [ "${root_app:-0}" -eq 1 ] && is_app_dir "$PWD/${s%%/*}"; }; then
+      ! in_sibling_app "$s"; then
       echo "$s"
     fi
   done < <(source_candidates "$1" | awk '!seen[$0]++')

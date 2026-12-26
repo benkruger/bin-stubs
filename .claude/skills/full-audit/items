@@ -5,8 +5,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../bin/lib/tmp.sh
 . "$here/../../../bin/lib/tmp.sh"
 
-LANGUAGES='typescript|javascript|svelte|python|rails|rust|ios|shell'
-LANGUAGE_TABLE=bin/lib/apps.sh
 PROMISES='(^|[^a-z])(fails?|refuses?|never|every|any|only|always)([^a-z]|$)'
 
 cd "${1:?usage: items <folder of the code to audit>}"
@@ -19,10 +17,6 @@ files() {
   find . -type f -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort
 }
 
-shipped() {
-  files | grep -E '^(bin|tests|checks|\.githooks|\.claude/hooks)/'
-}
-
 copies() {
   local out
   out="$(tmp_dir audit-copies)"
@@ -31,53 +25,6 @@ copies() {
   jq -r '.duplicates[]
     | [.firstFile, .secondFile] | map("\(.name):\(.startLoc.line)-\(.endLoc.line)") | sort
     | ["1", (.[0] | split(":")[0]), (.[0] | split(":")[1]), "copied in " + .[1]] | @tsv' "$out/jscpd-report.json" | LC_ALL=C sort
-}
-
-searches() {
-  shipped | awk '{ print "2\t" $0 "\t1\twhole file" }'
-}
-
-lists() {
-  shipped | while IFS= read -r path; do
-    awk -v path="$path" '
-      {
-        name = $0
-        if ($0 ~ /^[ \t]*(my|our) ([$][A-Z_a-z]+|[@%][a-z_]+) = ("-|.*(qw|qr))/ && ($0 ~ /= "-[^ "]* [^ "]/ || $0 ~ /qw\([^ )]+ [^)]/ || $0 ~ /qr.*[A-Za-z)][|][-A-Za-z_(]/) || $0 ~ /^[ \t]*(my|our) %[a-z_]+ = \($/) {
-          sub(/ = .*/, "", name)
-          sub(/^[ \t]*(my|our) /, "", name)
-          print "3\t" path "\t" NR "\t" name
-          next
-        }
-        if ($0 ~ /^[ \t]*[A-Z][A-Z_]+ = ([({]+ *"|%w|[{]"?$|[{]$)/) {
-          sub(/ = .*/, "", name)
-          sub(/^[ \t]*/, "", name)
-          print "3\t" path "\t" NR "\t" name
-          next
-        }
-        shell = $0 ~/^[ \t]*((local|readonly|export|declare)( -[A-Za-z]+)? )?[A-Z][A-Z0-9_]*[a-z]*=(\(|"|\047)/
-        perl = $0 ~ /^[ \t]*((my|our) )?[%@][A-Z][A-Z_]* = (map|qw|\()/
-        if (!shell && !perl) next
-        value = $0
-        sub(/^[^=]*=[ ]*/, "", value)
-        if (shell && value ~ /^"\$[({A-Za-z][^|]*$/) next
-        if (shell && value !~ /^\($/ && value !~ /[|,]|[^ ] [^ ]/) next
-        if (shell) { sub(/=.*/, "", name); sub(/^.*[ \t]/, "", name) }
-        else { sub(/ = .*/, "", name); sub(/^[ \t]*((my|our) )?/, "", name) }
-        print "3\t" path "\t" NR "\t" name
-      }' "$path"
-  done
-}
-
-acts() {
-  jq -r '.permissions.deny[] | "4\t.claude/settings.json\t1\t" + .' .claude/settings.json
-  files | grep -E '^\.claude/hooks/' | while IFS= read -r path; do
-    awk '/Blocked: / {
-      line = $0
-      sub(/^.*Blocked: /, "", line)
-      reads = line ~ /cannot be checked|could not read|cannot see|can read/
-      print "4\t" FILENAME "\t" FNR "\t" line (reads ? "\treader" : "")
-    }' "$path"
-  done
 }
 
 promises() {
@@ -104,7 +51,7 @@ promises() {
       }
       function flush(i) {
         keep(text)
-        if (tolower(block) ~ promises) for (i = 1; i <= n; i++) print "5\t" path "\t" starts[i] "\t" said[i]
+        if (tolower(block) ~ promises) for (i = 1; i <= n; i++) print "2\t" path "\t" starts[i] "\t" said[i]
         text = block = ""
         n = 0
       }
@@ -127,7 +74,7 @@ promises() {
 uses() {
   local words
   words="$(tmp_file audit-words)"
-  files | grep -E '^(bin|tests|test|checks|\.githooks|\.claude/hooks)/' | while IFS= read -r path; do
+  files | grep -E '^((bin|tests|test|checks|\.githooks|\.claude/hooks)/|\.claude/skills/[^/]+/[^/.]+$)' | while IFS= read -r path; do
     awk -v path="$path" '
       ending != "" && $0 ~ ("^[ \t]*" ending "$") { ending = ""; next }
       {
@@ -169,47 +116,13 @@ uses() {
     END {
       for (i = 1; i <= n; i++) {
         ok = called("code", name[i]) || (side[i] == "test" && called("test", name[i]))
-        print "6\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
+        print "3\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
       }
     }' "$words"
 }
 
-languages() {
-  local path own
-  shipped | grep -E '^(bin|tests)/' | while IFS= read -r path; do
-    case "$path" in
-      */lib/python*) own=python ;;
-      */lib/ruby*) own=rails ;;
-      */lib/rust* | */lib/cargo*) own=rust ;;
-      */lib/swift*) own=ios ;;
-      */lib/svelte*) own=svelte ;;
-      *) own="$(printf '%s\n' "$path" | sed -nE "s#^bin/_($LANGUAGES)/.*#\\1#p")" ;;
-    esac
-    awk -v path="$path" -v own="$own" -v all="$LANGUAGES" -v table="$LANGUAGE_TABLE" '
-      BEGIN { count = split(all, names, "|"); verdict = "pass" }
-      path == table { next }
-      {
-        for (i = 1; i <= count; i++) {
-          if (names[i] == own) continue
-          folder = $0 ~ ("_" names[i] "([^A-Za-z]|$)")
-          before = names[i] == "shell" ? "= " : "(^|[^A-Za-z/-])"
-          after = names[i] == "shell" ? " []]" : "([^A-Za-z-]|$)"
-          if (folder || (own == "" && $0 ~ (before names[i] after))) {
-            if (!seen[names[i]]++) named = named (named == "" ? "" : ",") names[i] ":" NR
-            verdict = "fail"
-          }
-        }
-      }
-      END { print "7\t" path "\t1\t" (named == "" ? "names no other language" : named) "\t" verdict }' "$path"
-  done
-}
-
 {
   copies
-  searches
-  lists
-  acts
   promises
   uses
-  languages
 } | sed 's/^/1./' | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n

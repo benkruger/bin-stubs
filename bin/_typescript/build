@@ -1,44 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-if [ -z "${CI:-}" ]; then
-  toolchain_check "$root"
-fi
-packages_check "$PWD" || exit 1
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
+toolchain_ready
+packages_check "$root" || exit 1
 
 tsc="$(node_bin tsc)"
-# shellcheck source=../lib/tmp.sh
-. "$here/../lib/tmp.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
 scratch="$(tmp_dir bin-typescript-build)"
 config="$scratch/shown.json"
 listed="$scratch/listed"
 
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
 # shellcheck source=../lib/tsconfig.sh
 . "$here/../lib/tsconfig.sh"
 # shellcheck source=../lib/warnings.sh
 . "$here/../lib/warnings.sh"
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
 siblings=()
-if [ "$root_app" -eq 1 ]; then
-  for dir in ./*/; do
-    if [ -d "$dir" ] && is_app_dir "$dir"; then
-      dir="${dir%/}"
-      siblings+=("${dir#./}")
-    fi
-  done
-fi
+while IFS= read -r dir; do
+  siblings+=("$dir")
+done < <(sibling_apps)
 
 knob tools
 shown=""
@@ -79,10 +60,7 @@ git ls-files -z --cached --others --exclude-standard -- '*.ts' '*.tsx' '*.mts' '
 sources=()
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
-  top="${path%%/*}"
-  if [ "$root_app" -eq 1 ] && [ "$top" != "$path" ] && is_app_dir "$root/$top"; then
-    continue
-  fi
+  ! in_sibling_app "$path" || continue
   sources+=("$path")
 done <"$scratch/sources"
 

@@ -944,7 +944,7 @@ copies_findings() {
     for script in ci format lint build test dependencies; do
       [ -x "$bin/_$lang/$script" ] || echo "$lang bin/$script is not executable"
     done
-    grep -q '^finish_steps || ' "$bin/_$lang/ci" || echo "$lang ci does not run its steps through bin/lib/steps.sh"
+    grep -q '^run_ci "\$@"$' "$bin/_$lang/ci" || echo "$lang ci does not run its steps through bin/lib/gate.sh"
   done
   for lang in typescript svelte javascript rails; do
     [ -x "$bin/_$lang/open" ] || echo "$lang bin/open is not executable"
@@ -963,9 +963,9 @@ test_copies_match() {
   [ -z "$found" ] || die "$found"
   copy_dir "$BIN_STUBS/bin" "$plant"
   chmod -x "$plant/_rust/lint" "$plant/_rails/qa" "$plant/_typescript/open"
-  grep -v '^finish_steps || ' "$BIN_STUBS/bin/_shell/ci" >"$plant/_shell/ci"
+  grep -v '^run_ci ' "$BIN_STUBS/bin/_shell/ci" >"$plant/_shell/ci"
   grep -v '/lib/sources\.sh"$' "$BIN_STUBS/bin/_python/test" >"$plant/_python/test"
-  want=$(printf '%s\n' "rust bin/lint is not executable" "shell ci does not run its steps through bin/lib/steps.sh" \
+  want=$(printf '%s\n' "rust bin/lint is not executable" "shell ci does not run its steps through bin/lib/gate.sh" \
     "typescript bin/open is not executable" "rails bin/qa is not executable" \
     "python test does not source lib/sources.sh")
   assert_eq "$(copies_findings "$plant")" "$want" "planted copies"
@@ -1180,7 +1180,7 @@ checked_once() {
   ) 2>/dev/null; then
     die "$lang skipped a package check nothing ran"
   fi
-  grep -qxF "export FLOW_CHECKED_APP=\"\$root\"" "$BIN_STUBS/bin/_$lang/ci" || die "$lang ci does not pass its checks to its steps"
+  grep -qF "export FLOW_CHECKED_APP=\"\$root\"" "$BIN_STUBS/bin/lib/gate.sh" || die "$lang ci does not pass its checks to its steps"
 }
 
 test_typescript_checked_once() { checked_once typescript; }

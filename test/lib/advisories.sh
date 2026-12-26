@@ -8,7 +8,7 @@ audits() {
     . "$1/bin/lib/advisories.sh"
     cd "$3"
     audit_start
-    audit_held "$2 audit" main' _ "$BIN_STUBS" "$lang" "$app"
+    audit_held "$2 audit" main "an unsafe package"' _ "$BIN_STUBS" "$lang" "$app"
 }
 
 test_advisories() {
@@ -33,6 +33,9 @@ test_advisories() {
     assert_rc 1 "$lang's audit of an unsafe package"
     grep -qxF "bin/ci: gate RED (main) — $lang audit found an unsafe package (above)." "${LAST_LOG}" ||
       die "$lang's audit did not report an unsafe package: $(cat "${LAST_LOG}")"
+    HTTPS_PROXY=http://127.0.0.1:9 audits "$lang" "$app"
+    grep -qxF "bin/ci: gate RED (main) — the network did not answer $lang audit (above)." "${LAST_LOG}" ||
+      die "$lang's audit did not say the network did not answer: $(cat "${LAST_LOG}")"
   done
   printf 'not a lockfile\n' | tee "$app/uv.lock" >"$app/Cargo.lock"
   for lang in python rust; do

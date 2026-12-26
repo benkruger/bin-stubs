@@ -141,7 +141,7 @@ linked_source() {
   real="$(realpath "$1" 2>/dev/null)" || return 1
   [ "${real#"$top"}" != "$real" ] || return 1
   real="${real#"$top"}"
-  ! { [ "$top" = "$(git rev-parse --show-toplevel)/" ] && is_app_dir "$PWD/${real%%/*}"; } || return 1
+  ! in_sibling_app "$real" || return 1
   is_source "$real" || return 1
   [ -n "$(git ls-files --cached --others --exclude-standard -- ":(literal)$real")" ]
 }
@@ -201,6 +201,37 @@ is_app_dir() {
   done
   [ -x "$d/test/run" ] && return 0
   return 1
+}
+
+at_repo_root() {
+  if [ "${ROOT_ASKED:-}" != "$PWD" ]; then
+    ROOT_ASKED="$PWD"
+    AT_ROOT=0
+    [ "$(pwd -P)" != "$(git rev-parse --show-toplevel 2>/dev/null)" ] || AT_ROOT=1
+  fi
+  [ "$AT_ROOT" -eq 1 ]
+}
+
+in_sibling_app() {
+  local top="${1%%/*}"
+  [ "$top" != "$1" ] || return 1
+  at_repo_root || return 1
+  if [ "${SIBLING_ASKED:-}" != "$PWD/$top" ]; then
+    SIBLING_ASKED="$PWD/$top"
+    IN_SIBLING=0
+    ! is_app_dir "$PWD/$top" || IN_SIBLING=1
+  fi
+  [ "$IN_SIBLING" -eq 1 ]
+}
+
+sibling_apps() {
+  local dir
+  at_repo_root || return 0
+  for dir in */; do
+    if [ -d "$dir" ] && is_app_dir "$PWD/${dir%/}"; then
+      printf '%s\n' "${dir%/}"
+    fi
+  done
 }
 
 lists_package() {

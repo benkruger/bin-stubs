@@ -3,35 +3,19 @@
 AUDIT_SKILL=".claude/skills/full-audit"
 
 audited_repo() {
-  local repo name
+  local repo
   repo="$(new_repo)"
-  mkdir -p "$repo/bin/_rust" "$repo/bin/lib" "$repo/tests/lib" "$repo/test/lib" "$repo/.claude/hooks" "$repo/$AUDIT_SKILL"
-  printf '%s\n' '{"permissions": {"deny": ["Bash(git stash *)"]}}' >"$repo/.claude/settings.json"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "Blocked: use bin/test." >&2' 'echo "Blocked: this cannot be checked." >&2' \
-    >"$repo/.claude/hooks/guard"
+  mkdir -p "$repo/bin" "$repo/tests/lib" "$repo/test/lib" "$repo/$AUDIT_SKILL"
   cat >"$repo/bin/tool" <<'PLANT'
 #!/usr/bin/env bash
-BANNED="npm yarn"
-HOME_DIR="$HOME"
-ONE="npm"
-used() { echo "$BANNED"; }
+used() { echo hi; }
 idle() { die "used by $(used)"; }
 by_name_all() { warn "never idle"; }
 used
 "by_name_$1"
 PLANT
-  printf '%s\n' '#!/usr/bin/env bash' 'ls bin/_python' >"$repo/bin/_rust/lint"
-  printf '%s\n' 'languages="python rust"' >"$repo/bin/lib/apps.sh"
-  printf '%s\n' 'echo rust' >"$repo/bin/lib/shared.sh"
-  for name in python ruby rust swift svelte; do
-    printf 'echo %s\n' "$name" >"$repo/tests/lib/$name.sh"
-  done
-  cat >"$repo/tests/lib/lists.pl" <<'PLANT'
-my $tools = qr/npm|yarn/;
-my %BAD = map { $_ => 1 } qw(npm yarn);
-NAMES = %w[npm yarn]
-sub lonely { return 1 }
-PLANT
+  printf '%s\n' '#!/usr/bin/env bash' 'echo hi' >"$repo/bin/twice"
+  printf '%s\n' 'sub lonely { return 1 }' >"$repo/tests/lib/lists.pl"
   printf '%s\n' '#!/usr/bin/env bash' "cat <<'EOF'" 'planted() { echo hi; }' 'EOF' >"$repo/test/lib/plant.sh"
   cat >"$repo/README.md" <<'PLANT'
 # Tool
@@ -59,7 +43,7 @@ copy_finder() {
 #!/usr/bin/env bash
 while [ "$1" != --output ]; do shift; done
 printf '%s' '{"duplicates": [{"firstFile": {"name": "bin/tool", "startLoc": {"line": 1}, "endLoc": {"line": 9}},
-  "secondFile": {"name": "bin/_rust/lint", "startLoc": {"line": 2}, "endLoc": {"line": 10}}}]}' >"$2/jscpd-report.json"
+  "secondFile": {"name": "bin/twice", "startLoc": {"line": 2}, "endLoc": {"line": 10}}}]}' >"$2/jscpd-report.json"
 EOF
   chmod +x "$WORK/jscpd/jscpd"
   printf '%s\n' "$WORK/jscpd"
@@ -74,28 +58,17 @@ test_audit_items() {
   assert_rc 1 "a computer with no jscpd"
   grep -q "jscpd, which finds copied code, is not installed; run brew install jscpd" "${LAST_LOG}" || die "a missing jscpd was not named"
   PATH="$finder:$PATH" expect_ok "$BIN_STUBS/$AUDIT_SKILL/items" "$repo"
-  assert_eq "$(grep -c '^1\.2' "${LAST_LOG}")" 11 "the scripts that ship"
   cat >"$WORK/want" <<'WANT'
-1.1|bin/_rust/lint|2-10|copied in bin/tool:1-9
-1.3|bin/tool|2|BANNED
-1.3|tests/lib/lists.pl|1|$tools
-1.3|tests/lib/lists.pl|2|%BAD
-1.3|tests/lib/lists.pl|3|NAMES
-1.4|.claude/hooks/guard|2|use bin/test." >&2
-1.4|.claude/hooks/guard|3|this cannot be checked." >&2|reader
-1.4|.claude/settings.json|1|Bash(git stash *)
-1.5|README.md|4|`bin/ci; always` fails a bad file;
-1.5|README.md|4|the rest pass.
-1.5|README.md|4|It runs twice.
-1.6|bin/tool|5|used|pass
-1.6|bin/tool|6|idle|fail
-1.6|bin/tool|7|by_name_all|pass
-1.6|tests/lib/lists.pl|4|lonely|fail
-1.7|bin/_rust/lint|1|python:2|fail
-1.7|bin/lib/shared.sh|1|rust:1|fail
+1.1|bin/tool|1-9|copied in bin/twice:2-10
+1.2|README.md|4|`bin/ci; always` fails a bad file;
+1.2|README.md|4|the rest pass.
+1.2|README.md|4|It runs twice.
+1.3|bin/tool|2|used|pass
+1.3|bin/tool|3|idle|fail
+1.3|bin/tool|4|by_name_all|pass
+1.3|tests/lib/lists.pl|1|lonely|fail
 WANT
-  assert_eq "$(grep -v '^1\.2' "${LAST_LOG}" | grep -v 'names no other language' | tr '\t' '|')" "$(cat "$WORK/want")" \
-    "the items of a small repo"
+  assert_eq "$(tr '\t' '|' <"${LAST_LOG}")" "$(cat "$WORK/want")" "the items of a small repo"
 }
 
 audit_in() {
@@ -124,7 +97,7 @@ test_audit_rounds() {
     assert_rc 2 "audit ${form[*]-}"
   done
   AUDIT_PART_LINES=20 expect_ok audit_in "$repo" "$finder" prepare "$one"
-  grep -qE "^$one: commit [0-9a-f]+, 16 files, 36 items, parts 1 to 6$" "${LAST_LOG}" || die "the audit did not say what it prepared"
+  grep -qE "^$one: commit [0-9a-f]+, 7 files, 8 items, parts 1 to 4$" "${LAST_LOG}" || die "the audit did not say what it prepared"
   cat "$one"/parts/*/files.txt | LC_ALL=C sort | cmp - <(cut -f 1 "$one/sizes.tsv") || die "a file is not in exactly one part"
   assert_eq "$(find "$one/src" -name not-a-bug.md)" "" "the settled findings an auditor sees"
   run_log audit_in "$repo" "$finder" prepare "$one"
@@ -147,8 +120,13 @@ test_audit_rounds() {
   assert_rc 1 "two audits that differ"
   grep -qx "    fail: README.md:4 decides it" "${LAST_LOG}" || die "an answer that changed was not shown with its proof"
   expect_ok audit_in "$repo" "$finder" report "$two"
-  grep -qx "| 1.6 Every part is used | 4 | 2 |" "${LAST_LOG}" || die "the report did not count the findings of a check"
+  grep -qx "| 1.3 Every part is used | 4 | 2 |" "${LAST_LOG}" || die "the report did not count the findings of a check"
   grep -q "idle" "$two/findings.tsv" || die "a finding was not listed"
+  grep -v "^- Fix: " "$one/rubric.md" >"$WORK/unfixable"
+  cp "$WORK/unfixable" "$one/rubric.md"
+  run_log audit_in "$repo" "$finder" report "$one"
+  assert_rc 1 "a check that names no fix"
+  grep -qxF "rubric.md: 1.3 needs a \`Wrong today\` line and a \`Fix\` line" "${LAST_LOG}" || die "a check that names no fix was not named"
   : >"$two/parts/1/answers.tsv"
   run_log audit_in "$repo" "$finder" report "$two"
   assert_rc 1 "an audit with an answer left out"

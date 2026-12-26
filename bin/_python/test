@@ -1,23 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out python "$@"
-# shellcheck source=../lib/tmp.sh
-. "$here/../lib/tmp.sh"
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-# shellcheck source=../lib/deletions.sh
-. "$here/../lib/deletions.sh"
 # shellcheck source=../lib/playwright.sh
 . "$here/../lib/playwright.sh"
-packages_check "$PWD" || exit 1
+packages_check "$root" || exit 1
 
 if [ -d src ]; then
   export PYTHONPATH="${root}/src${PYTHONPATH:+:$PYTHONPATH}"
@@ -43,150 +34,34 @@ else
   pytest_args+=(--cov=.)
 fi
 
+# shellcheck source=../lib/twins.sh
+. "$here/../lib/twins.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
 
-split_arguments python "$@"
-all="$(split_all)"
-options=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
-paths=()
-for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do
-  if [ -d "$arg" ]; then
-    found=0
-    while IFS= read -r path; do
-      if [ -n "$path" ] && { is_source "$path" || is_test "$path" || is_stray_test "$path"; }; then
-        paths+=("$path")
-        found=1
-      fi
-    done < <(named_files "$arg")
-    if [ "$found" -eq 0 ]; then
-      echo "bin/test: $arg holds no source or test" >&2
-      exit 1
-    fi
-  elif [ -e "$(selected_path "$arg")" ]; then
-    paths+=("$arg")
-  else
-    options+=("$arg")
-  fi
-done
-set -- ${paths[@]+"${paths[@]}"}
-
-targets=()
-named=0
-whole=0
-for arg in "$@"; do
-  path="$(selected_path "$arg")"
-  if ! is_source "$path" && ! is_test "$path" && ! is_stray_test "$path"; then
-    echo "bin/test: $path is neither a source nor a test" >&2
-    exit 1
-  fi
-  named=1
-  if is_source "$path" && ! needs_twin "$path"; then
-    whole=1
-    continue
-  fi
-  if is_source "$path"; then
-    twin="$(test_for_source "$path")"
-    if [ ! -f "$twin" ]; then
-      echo "bin/test: no mirrored test for $path → $twin" >&2
-      exit 1
-    fi
-    arg="$twin"
-  fi
-  targets+=("$arg")
-done
+read_words python "$@"
+name_targets
 
 rc=0
 log="$covdata/pytest.log"
-if [ "$named" -eq 1 ] && [ "$whole" -eq 0 ]; then
-  uv run python -m pytest "${pytest_args[@]}" ${options[@]+"${options[@]}"} ${targets[@]+"${targets[@]}"} | tee "$log" || rc=$?
+if [ "${#PATHS[@]}" -gt 0 ] && [ "${#TARGETS[@]}" -eq "${#PATHS[@]}" ]; then
+  uv run python -m pytest "${pytest_args[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} ${TARGETS[@]+"${TARGETS[@]}"} | tee "$log" || rc=$?
   name_missing_inits "$log"
 elif [ -d tests ]; then
-  uv run python -m pytest tests "${pytest_args[@]}" ${options[@]+"${options[@]}"} | tee "$log" || rc=$?
+  uv run python -m pytest tests "${pytest_args[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} | tee "$log" || rc=$?
   name_missing_inits "$log"
 else
   echo "bin/test: no tests/ directory" >&2
   rc=1
 fi
 
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
-
-has_own_test() {
-  local top="$1"
-  [ "$root_app" -eq 1 ] && is_app_dir "$root/$top"
+needs_source() {
+  ! django_migration "$2"
 }
 
-owned_change() {
-  local path="$1" top
-  [ -f "$path" ] || return 1
-  top="${path%%/*}"
-  if [ "$top" != "$path" ] && has_own_test "$top"; then
-    return 1
-  fi
-  return 0
+stray() {
+  echo "bin/test: $1 is a pytest file outside tests/, which bin/test never runs" >&2
 }
-
-already() {
-  local n="$1" t
-  for t in "${required[@]+"${required[@]}"}"; do
-    [ "$t" = "$n" ] && return 0
-  done
-  return 1
-}
-
-required=()
-missing_mirror=()
-orphans=()
-strays=()
-
-if [ "$named" -eq 1 ]; then
-  for arg in "$@"; do
-    arg="$(selected_path "$arg")"
-    if is_source "$arg"; then
-      already "$arg" || required+=("$arg")
-    elif is_test "$arg"; then
-      src="$(source_for_test "$arg")"
-      if [ -f "$src" ] && is_source "$src"; then
-        already "$src" || required+=("$src")
-      elif ! django_migration "$src"; then
-        orphans+=("$arg → $src")
-      fi
-    else
-      strays+=("$arg")
-    fi
-  done
-else
-  if [ "$all" -eq 1 ]; then
-    listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
-  else
-    listing="$(lang_changed_files)"
-  fi
-  while IFS= read -r path; do
-    [ -z "$path" ] && continue
-    owned_change "$path" || continue
-    if is_source "$path"; then
-      already "$path" || required+=("$path")
-      mirror="$(test_for_source "$path")"
-      if [ ! -f "$mirror" ] && needs_twin "$path"; then
-        missing_mirror+=("$path → $mirror")
-      fi
-    elif is_test "$path"; then
-      src="$(source_for_test "$path")"
-      if [ -f "$src" ] && is_source "$src"; then
-        already "$src" || required+=("$src")
-      elif ! django_migration "$src"; then
-        orphans+=("$path → $src")
-      fi
-    elif is_stray_test "$path"; then
-      strays+=("$path")
-    fi
-  done <<<"$listing"
-fi
 
 file_covs() {
   jq -r '.files as $files | $ARGS.positional[] as $want
@@ -196,64 +71,38 @@ file_covs() {
       end' "$covjson" --args "$@"
 }
 
-ratchet=0
-for msg in "${missing_mirror[@]+"${missing_mirror[@]}"}"; do
-  echo "bin/test: no mirrored test for $msg" >&2
-  ratchet=1
-done
-for msg in "${orphans[@]+"${orphans[@]}"}"; do
-  echo "bin/test: no source for test $msg" >&2
-  ratchet=1
-done
-for msg in "${strays[@]+"${strays[@]}"}"; do
-  echo "bin/test: $msg is a pytest file outside tests/, which bin/test never runs" >&2
-  ratchet=1
-done
-
-covs=()
-if [ "${#required[@]}" -gt 0 ]; then
-  if ! jq -e '.files | type == "object"' "$covjson" >/dev/null 2>&1; then
-    echo "bin/test: pytest wrote no coverage report, so it measured nothing" >&2
-    exit 1
-  fi
-  rows="$(file_covs "${required[@]}")"
-  while IFS= read -r row; do
-    covs+=("$row")
-  done <<<"$rows"
-fi
-
-i=0
-for src in "${required[@]+"${required[@]}"}"; do
-  cov="${covs[$i]:-}"
-  i=$((i + 1))
-  if [ "$cov" = "missing" ]; then
+hold_row() {
+  local src="$1" lines="${2%% *}" branches="${2##* }"
+  if [ "$2" = "missing" ]; then
     echo "bin/test: $src has no coverage row (need 100/100)" >&2
-    ratchet=1
-    continue
+    return 1
   fi
-  lines="${cov%% *}"
-  branches="${cov##* }"
-  covered_l="${lines%%/*}"
-  stmts="${lines##*/}"
-  covered_b="${branches%%/*}"
-  brs="${branches##*/}"
-  if [ "$stmts" != "$covered_l" ] || { [ "$brs" != "0" ] && [ "$covered_b" != "$brs" ]; }; then
+  if [ "${lines%%/*}" != "${lines##*/}" ] || [ "${branches%%/*}" != "${branches##*/}" ]; then
     echo "bin/test: $src at ${lines} stmts ${branches} branches (need 100/100)" >&2
-    ratchet=1
+    return 1
   fi
-done
+}
 
-if [ "$all" -eq 1 ] && ! playwright_held; then
+ratchet=0
+collect_twins
+report_twins || ratchet=1
+if [ "${#REQUIRED[@]}" -gt 0 ] && ! jq -e '.files | type == "object"' "$covjson" >/dev/null 2>&1; then
+  echo "bin/test: pytest wrote no coverage report, so it measured nothing" >&2
+  exit 1
+fi
+hold_rows || ratchet=1
+
+if all_files && ! playwright_held; then
   ratchet=1
 fi
 if [ "$ratchet" -ne 0 ]; then
   exit 1
 fi
-if [ "$rc" -ne 0 ] && ! { [ "$rc" -eq 5 ] && [ "$all" -eq 1 ] && [ "${#required[@]}" -eq 0 ]; }; then
+if [ "$rc" -ne 0 ] && ! { [ "$rc" -eq 5 ] && all_files && [ "${#REQUIRED[@]}" -eq 0 ]; }; then
   exit "$rc"
 fi
-if [ "$all" -eq 1 ] && [ "${#required[@]}" -eq 0 ]; then
+if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
   echo "bin/test: --all found no source to hold at 100%" >&2
   exit 1
 fi
-echo "bin/test: coverage bar held on ${#required[@]} source(s)"
+echo "bin/test: coverage bar held on ${#REQUIRED[@]} source(s)"

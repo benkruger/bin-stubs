@@ -318,6 +318,14 @@ shipped_lists() {
     "$1/bin/copy-list" --ignore >"$2/ignore"
 }
 
+tmp_nest() {
+  mkdir -p "$1" "$2"
+  BIN_TMP_RUN="$1"
+  BIN_TMP_HOME="$2"
+  BIN_TMP_OWNER="$$"
+  export BIN_TMP_HOME BIN_TMP_RUN BIN_TMP_OWNER TMPDIR="$1"
+}
+
 start_work() {
   local lists="${BIN_TEST_SHARED:-}/marked"
   # shellcheck source=../../bin/lib/tmp.sh

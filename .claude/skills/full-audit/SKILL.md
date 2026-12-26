@@ -8,8 +8,8 @@ argument-hint: "[fix]"
 
 The audit answers a fixed list of checks, `rubric.md`, for every item in the
 repo, and agents read every file in full. Two audits of the same code give the
-same findings. Run it with no argument; run `fix` to fix the latest audit's
-findings.
+same findings, and every finding is wrong today and can be fixed. Run it with
+no argument; run `fix` to fix the latest audit's findings.
 
 Only the Architecture area is written so far. Say so in every report: the
 other areas `rubric.md` names were not audited. To add or change an area, or
@@ -42,7 +42,9 @@ when two audits differ, follow `maintaining.md`.
    wrong worked-out answer is a fault in the rubric: follow `maintaining.md`.
 5. **Report.** Run `audit report {audit}`. It names an item left with no
    answer, or prints the table of checks to show the user, and writes each
-   finding to `{audit}/findings.tsv`.
+   finding to `{audit}/findings.tsv`. Before showing it, name the fix of every
+   finding. One with no fix, or no harm today, is a fault in the rubric, not
+   in the code: follow `maintaining.md`, and do not report it.
    Leave out a finding the user has settled: one listed in
    `not-a-bug.md` in this skill's folder, which holds what bin-stubs settled,
    or in the repo's own `.claude/not-a-bug.md`. Add an entry only when the
@@ -76,5 +78,5 @@ when two audits differ, follow `maintaining.md`.
    rubric fails or what breaks in normal work. Fix those, then land.
 7. **Measure, don't guess.** A change made for speed lands only with a
    before-and-after timing that shows the gain.
-8. When every group has landed, run the audit again. It finds only what was
-   left on purpose; anything else is fixed or taken to the user.
+8. When every group has landed, run the audit again. It finds close to zero.
+   A finding that is still there was not fixed, or its check is wrong.

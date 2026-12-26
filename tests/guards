@@ -986,7 +986,7 @@ if [ "${#gate_scripts[@]}" -gt 0 ]; then
   while IFS= read -r path; do
     grep -qx 'packages_check() {' "${path%/*}/lib/toolchain.sh" 2>/dev/null || continue
     fail "$path: never runs packages_check; every gate script but bin/dependencies does"
-  done < <(grep_scan packages_check -Lw packages_check -- "${gate_scripts[@]}")
+  done < <(grep_scan packages_check -LwE 'packages_check|run_ci' -- "${gate_scripts[@]}")
 fi
 
 COVERAGE_NARROWED='"codeCoverage"[[:space:]]*:[[:space:]]*(false|\{)|codeCoverageEnabled[[:space:]]*=[[:space:]]*"NO"|onlyGenerateCoverageForSpecifiedTargets[[:space:]]*=[[:space:]]*"YES"'

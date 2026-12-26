@@ -1,70 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="${PATH}:${HOME}/.local/bin"
 export UV_NO_SYNC=1
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-root="$(cd "${APP_DIR:-$here/../..}" && pwd)"
-cd "$root"
-# shellcheck source=lib/toolchain.sh
-. "$here/lib/toolchain.sh"
-# shellcheck source=../lib/deletions.sh
-. "$here/../lib/deletions.sh"
-packages_check "$PWD" || exit 1
-
-all=0
-paths=()
-for arg in "$@"; do
-  case "$arg" in
-    --all) all=1 ;;
-    -*)
-      echo "bin/lint: unknown argument: $arg" >&2
-      exit 2
-      ;;
-    *) paths+=("$arg") ;;
-  esac
-done
-
-# shellcheck source=../lib/apps.sh
-. "$here/../lib/apps.sh"
+# shellcheck source=../lib/start.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
+packages_check "$root" || exit 1
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
-if [ "$all" -eq 1 ]; then
-  listing="$(git -C "$root" ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')"
-elif [ "${#paths[@]}" -gt 0 ]; then
-  listing="$(named_files "${paths[@]}")"
-else
-  listing="$(lang_changed_files)"
-fi
 
-root_app=0
-if [ "$(pwd -P)" = "$(git rev-parse --show-toplevel)" ]; then
-  root_app=1
-fi
-
-has_own_lint() {
-  local top="$1"
-  [ "$root_app" -eq 1 ] && is_app_dir "$root/$top"
-}
-
+list_files python_file "$@"
 files=()
 migrations=()
-while IFS= read -r path; do
-  [ -z "$path" ] && continue
-  [ -f "$path" ] || continue
-  case "$path" in
-    *.py | *.pyi | *.ipynb) ;;
-    *) python_script "$path" || continue ;;
-  esac
-  top="${path%%/*}"
-  if [ "$top" != "$path" ] && has_own_lint "$top"; then
-    continue
-  fi
+for path in ${FILES[@]+"${FILES[@]}"}; do
   if django_migration "$path"; then
     migrations+=("$path")
   else
     files+=("$path")
   fi
-done <<<"$listing"
+done
 
 status=0
 if [ "${#files[@]}" -gt 0 ]; then

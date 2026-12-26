@@ -17,7 +17,7 @@ shell_sources() {
   list="$(shell_scripts | grep -v '^test/' || true)"
   [ -n "$list" ] || return 0
   vendored=""
-  if [ "$SHELL_ROOT_APP" -eq 1 ] && [ -f .gitattributes ]; then
+  if [ -f .gitattributes ] && at_repo_root; then
     vendored="$(printf '%s\n' "$list" | root_vendored)" || return 1
   fi
   while IFS= read -r path; do
