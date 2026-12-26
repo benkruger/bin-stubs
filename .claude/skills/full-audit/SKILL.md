@@ -20,9 +20,10 @@ when two audits differ, follow `maintaining.md`.
 `audit` is the script in this skill's folder.
 
 1. **Prepare.** Commit first: the audit copies the last commit. Run
-   `audit prepare {scratchpad}/audit`, naming a folder that does not exist.
-   It copies the code, prints the items and splits the files into parts, each
-   file in exactly one.
+   `audit prepare`. It makes a new folder in the branch's own temp folder,
+   which `bin/complete` deletes, and prints its path. It copies the code
+   there, lists the items and splits the files into parts, each file in
+   exactly one.
 2. **Launch one new agent per part, all at once,** in the background, each
    with this prompt, only the part's number changed. `{audit}` is the folder
    the script printed.

@@ -62,6 +62,10 @@ run_log() {
   fi
 }
 
+message() {
+  printf '%s\n\ntl;dr\n\nA test needs it.\n\n- notes.md: One more line.\n' "$1"
+}
+
 hook_on() {
   LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
   if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |

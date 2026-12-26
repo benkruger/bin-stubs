@@ -33,7 +33,7 @@ the same code still find the same things.
 1. Stay on one commit until the area is proven.
 2. Run steps 1 to 4 of the audit in `SKILL.md`. Tell the agents nothing of
    other audits or of the answers expected.
-3. Run them again in a new folder with new agents, then
+3. Run them again with new agents, then
    `audit compare {first} {second}`. It prints both proofs of every item whose
    answer differs.
 4. The area is proven when three audits in a row give every item the same

@@ -21,6 +21,7 @@ if ! blocked="$(perl -e '
     brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2 svelte-check
     bundler-audit bundle-audit rustfmt cargo-fmt cargo-clippy cargo-llvm-cov coverage);
   our (%RUNNERS, %RUNNER_DENY, %RUNNER_ALLOW, %GIT_WRITERS, $folder, $folder_known);
+  my $SESSION_FOLDER = qr{/claude-\d+/(?:.*/)?scratchpad(?:/|\z)};
   my %SHELLS = map { $_ => 1 } qw(sh bash zsh dash ksh mksh);
   my %FOREIGN_SHELLS = map { $_ => 1 } qw(csh tcsh fish);
   my %WRAPPERS = map { $_ => 1 } qw(env time command exec nohup nice builtin timeout stdbuf xargs arch
@@ -1198,6 +1199,7 @@ if ! blocked="$(perl -e '
         next if $op eq ">>" && $target->{t} =~ m{(?:\A|/)\.git/info/exclude\z};
         block("git-write") if $op =~ /\A(?:>|&>|<>)/ && $target->{t} =~ m{(?:\A|/)\.git(?:/|\z)};
         block("saved-pass") if $target->{t} =~ m{/ci-passes(?:/|\z)};
+        block("session-folder") if $target->{t} =~ $SESSION_FOLDER;
         next;
       }
       block("parse") if $ctx->{bq};
@@ -1223,6 +1225,7 @@ if ! blocked="$(perl -e '
     local %ASSIGNED = map { (($_->{Name} ? $_->{Name}{Value} : "") // "") => 1 } @{ $cmd->{Assigns} || [] };
     my @args = map { word_info($_) } @{ $cmd->{Args} || [] };
     block("saved-pass") if grep { $_->{t} =~ m{/ci-passes(?:/|\z)} } @args;
+    block("session-folder") if grep { $_->{t} =~ $SESSION_FOLDER } @args;
     return unless @args;
     my $stdin = stdin_script($stmt, $src);
     note_subscripts(\@args, $stdin, $ctx->{comsub});
@@ -1368,6 +1371,9 @@ case "$blocked" in
     ;;
   saved-pass)
     echo "Blocked: .git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
+    ;;
+  session-folder)
+    echo "Blocked: nothing in bin/ wipes the scratchpad in Claude Code's session folder, so files stay there; run bin/scratch and use the folder it prints." >&2
     ;;
   in-place)
     echo "Blocked: sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." >&2

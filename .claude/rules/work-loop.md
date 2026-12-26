@@ -11,9 +11,5 @@ Every change takes one path: a branch folder, a commit per fix, one squash.
   another only for a case a normal repo hit or one that loses work.
 - Run `bin/test <file>` or `bin/ci --changed`; leave full `bin/ci`
   to `bin/commit`.
-- Commit each fix alone with `bin/commit --no-push <branch>`, the message
-  on its standard input; edit nothing while it runs.
-- Land with `bin/complete <branch>`, the message on its standard input,
-  then return to the repo root.
 - Report once at the end, naming each commit and what it fixed.
-<!-- audited: b52b2814040a -->
+<!-- audited: e423867eb07d -->

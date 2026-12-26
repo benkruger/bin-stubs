@@ -164,10 +164,10 @@ test_merge() {
   grep -q "nothing to merge" "${LAST_LOG}" || die "an empty branch was not refused"
 
   printf '\nFeature.\n' >>"$wt/notes.md"
-  expect_ok "$wt/bin/commit" --no-push feature <<<'Add the feature'
+  expect_ok "$wt/bin/commit" --no-push feature <<<"$(message "Add the feature.")"
   printf '# Other\n' >"$repo/other.md"
-  expect_ok "$repo/bin/commit" main <<<'Move main'
-  run_log "$repo/bin/merge" feature <<<'Land the feature'
+  expect_ok "$repo/bin/commit" main <<<"$(message "Move main.")"
+  run_log "$repo/bin/merge" feature <<<"$(message "Land the feature.")"
   assert_rc 1 "main moved on"
   grep -q "main has moved on since feature started" "${LAST_LOG}" || die "a stale branch was not refused"
   grep -qF "run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land feature again" \
@@ -176,8 +176,8 @@ test_merge() {
   [ -z "$(git -C "$wt" status --porcelain)" ] || die "a clean merge of main left something for bin/commit"
 
   base="$(git -C "$repo" rev-parse HEAD)"
-  expect_ok "$repo/bin/merge" feature <<<'Land the feature'
-  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land the feature" "the squash's message"
+  expect_ok "$repo/bin/merge" feature <<<"$(message "Land the feature.")"
+  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land the feature." "the squash's message"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
   assert_eq "$(git -C "$repo" rev-parse 'HEAD^{tree}')" "$(git -C "$repo" rev-parse 'feature^{tree}')" "the squash's tree"
   assert_eq "$(git -C "$origin" rev-parse main)" "$(git -C "$repo" rev-parse HEAD)" "the push of main"
@@ -190,7 +190,7 @@ test_merge() {
   git -C "$wt" add -A
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "red"
   base="$(git -C "$repo" rev-parse HEAD)"
-  run_log "$repo/bin/merge" feature <<<'Land a red feature'
+  run_log "$repo/bin/merge" feature <<<"$(message "Land a red feature.")"
   assert_rc 1 "a red squash"
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a red squash did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a red squash committed"
@@ -202,7 +202,7 @@ test_merge() {
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "green"
   printf '%s\n' '#!/bin/sh' 'exit 1' >"$origin/hooks/pre-receive"
   chmod +x "$origin/hooks/pre-receive"
-  run_log "$repo/bin/merge" feature <<<'Land a feature the remote refuses'
+  run_log "$repo/bin/merge" feature <<<"$(message "Land a feature the remote refuses.")"
   assert_rc 1 "a squash whose push failed"
   grep -q "did not land; main is back where it was" "${LAST_LOG}" || die "a refused push did not say it was undone"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$base" "a refused push left its squash on main"
@@ -213,7 +213,7 @@ test_merge() {
   printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/merge-hung\"" 'sleep 30' >"$repo/checks/hang"
   chmod +x "$repo/checks/hang"
   printf 'checks/hang\n' >>"$repo/.git/info/exclude"
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/merge" feature <<<'Land a feature cut short' \
+  perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/merge" feature <<<"$(message "Land a feature cut short.")" \
     >"$WORK/merge-cut.log" 2>&1 &
   local cut="$!" tries=0
   until [ -e "$WORK/merge-hung" ]; do
@@ -231,30 +231,30 @@ test_merge() {
 
   git -C "$repo" switch -q -c rootwork
   printf '\nRoot work.\n' >>"$repo/notes.md"
-  expect_ok "$repo/bin/commit" --no-push rootwork <<<'Add root work'
+  expect_ok "$repo/bin/commit" --no-push rootwork <<<"$(message "Add root work.")"
   echo "dirty" >"$repo/scratch.txt"
-  run_log "$repo/bin/merge" rootwork <<<'Land root work'
+  run_log "$repo/bin/merge" rootwork <<<"$(message "Land root work.")"
   assert_rc 1 "a dirty root on the branch"
   grep -q "the repo root has uncommitted changes" "${LAST_LOG}" || die "a dirty root on the branch was not refused"
   assert_eq "$(git -C "$repo" branch --show-current)" rootwork "the root after a refused merge"
   rm "$repo/scratch.txt"
   git -C "$repo" branch -q other
   git -C "$repo" switch -q other
-  run_log "$repo/bin/merge" rootwork <<<'Land root work'
+  run_log "$repo/bin/merge" rootwork <<<"$(message "Land root work.")"
   assert_rc 1 "a root on another branch"
   grep -q "the repo root is not on main" "${LAST_LOG}" || die "a root on another branch was not refused"
   git -C "$repo" switch -q rootwork
-  expect_ok "$repo/bin/merge" rootwork <<<'Land root work'
+  expect_ok "$repo/bin/merge" rootwork <<<"$(message "Land root work.")"
   assert_eq "$(git -C "$repo" branch --show-current)" main "the root after landing its own branch"
-  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land root work" "the squash from the root's branch"
+  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Land root work." "the squash from the root's branch"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main from the root's branch"
 
   git -C "$repo" remote remove origin
   git -C "$repo" switch -q -c localwork
   printf '\nLocal work.\n' >>"$repo/notes.md"
-  expect_ok "$repo/bin/commit" --no-push localwork <<<'Add local work'
+  expect_ok "$repo/bin/commit" --no-push localwork <<<"$(message "Add local work.")"
   base="$(git -C "$repo" rev-parse main)"
-  expect_ok "$repo/bin/merge" localwork <<<'Land local work'
+  expect_ok "$repo/bin/merge" localwork <<<"$(message "Land local work.")"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "a squash in a repo with no remote"
 }
 
@@ -345,6 +345,29 @@ EOF
   return 0
 }
 
+test_scratch() {
+  say "bin/scratch makes a folder in the branch's own temp folder, and bin/cleanup deletes it"
+  local repo wt made
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_bin "$repo"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m "bin"
+  expect_ok "$repo/bin/start" feature
+  wt="$repo/.worktrees/feature"
+  litter "$(dirname "$(tmp_home "$repo")")"
+  expect_ok env -u BIN_TMP_HOME -u BIN_TMP_RUN -u BIN_TMP_OWNER "$wt/bin/scratch"
+  made="$(cat "${LAST_LOG}")"
+  [[ "$made" == "$(tmp_home "$wt")/kept/scratch."* ]] || die "bin/scratch made its folder outside the branch's: $made"
+  [ -d "$made" ] || die "bin/scratch deleted the folder it printed"
+  printf 'feature\n' >"$wt/feature.txt"
+  git -C "$wt" add -A
+  git -C "$wt" commit -q -m "feature"
+  git -C "$repo" merge -q --ff-only feature
+  expect_ok "$repo/bin/cleanup" feature
+  [ ! -e "$made" ] || die "bin/cleanup left the folder bin/scratch made"
+}
+
 test_complete() {
   say "bin/complete lands a branch and deletes it"
   local repo origin wt base others
@@ -364,7 +387,7 @@ test_complete() {
   assert_rc 2 "bin/complete with no arguments"
   expect_ok "$repo/bin/start" other
   printf '# Other\n' >"$repo/.worktrees/other/other.md"
-  expect_ok "$repo/.worktrees/other/bin/commit" --no-push other <<<'Add another branch'
+  expect_ok "$repo/.worktrees/other/bin/commit" --no-push other <<<"$(message "Add another branch.")"
   git -C "$repo" merge -q --ff-only other
   git -C "$repo" push -q origin main
   others="$(dirname "$(tmp_home "$repo")")/other/kept"
@@ -376,7 +399,7 @@ test_complete() {
   assert_rc 1 "a branch with nothing new"
   [ -d "$wt" ] || die "bin/complete cleaned up a branch that did not land"
   printf '\nFeature.\n' >>"$wt/notes.md"
-  expect_ok "$wt/bin/commit" --no-push feature <<<'Add the feature'
+  expect_ok "$wt/bin/commit" --no-push feature <<<"$(message "Add the feature.")"
   printf 'Unsaved.\n' >>"$wt/notes.md"
   : >"$wt/stray.md"
   for loose in notes.md stray.md hidden twin detached; do
@@ -400,7 +423,7 @@ test_complete() {
     rm -f "$wt/stray.md"
   done
   base="$(git -C "$repo" rev-parse HEAD)"
-  expect_ok "$wt/bin/complete" feature <<<'Land the feature'
+  expect_ok "$wt/bin/complete" feature <<<"$(message "Land the feature.")"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
   assert_eq "$(git -C "$origin" rev-parse main)" "$(git -C "$repo" rev-parse HEAD)" "the push of main"
   grep -qx "bin/cleanup: removed feature" "${LAST_LOG}" || die "bin/complete did not clean up"
@@ -712,6 +735,13 @@ test_hooks() {
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done
+  for cmd in "mkdir -p /private/tmp/claude-501/s/8544/scratchpad/audit" "echo x >/tmp/claude-501/-repo/8544/scratchpad/x"; do
+    hook_on "$cmd"
+    assert_rc 2 "require-bin should block: $cmd"
+    grep -q "Blocked: nothing in bin/ wipes the scratchpad" "${LAST_LOG}" || die "no session folder block message for: $cmd"
+  done
+  hook_on "cat /private/tmp/claude-501/-repo/8544/tasks/b1.output"
+  assert_rc 0 "require-bin should allow reading a background command's output"
   for cmd in "sed -i '' 's/a/b/' f" "sed -i.bak 's/a/b/' f" "sed -Ei 's/a/b/' f" "sed -n -i 's/a/b/' f" \
     "sed --in-place 's/a/b/' f" "sed --in-place=.bak 's/a/b/' f" "sed -I '' 's/a/b/' f" "gsed -i 's/a/b/' f" \
     "/usr/bin/sed -i '' 's/a/b/' f" "sed -e 's/a/b/' -i f" "perl -pi -e 's/a/b/' f" "perl -0777 -pi -e 's/a/b/' f" \

@@ -179,7 +179,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - A run that was killed leaves its folder; the next run on that branch
   deletes it.
 - What should outlive a run goes in `kept/` there: a failed `bin/qa`'s
-  report and a refused rule review's log. `bin/start` wipes a new branch's
+  report, a refused rule review's log, an audit's files, and the folder
+  `bin/scratch` makes for the agent's own temp files. `bin/start` wipes a new branch's
   folder, `bin/cleanup <branch>` deletes that branch's folder, and anything
   kept for 7 days is deleted.
 - SimpleCov's results and the TypeScript and Svelte builds' scratch config go
@@ -213,9 +214,14 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
 - `.claude/hooks/require-bin` blocks direct toolchain and package-manager
   calls, the git commands that rewrite history, a `git merge` of any branch
-  but `main`, and any command that names a path in `.git/ci-passes/`.
+  but `main`, and any command that names a path in `.git/ci-passes/` or in
+  the scratchpad of Claude Code's session folder, which nothing here wipes.
   `.claude/settings.json` denies the commands that rewrite history too, and
-  denies editing the gate and the sentinels.
+  denies editing the gate, the sentinels and that scratchpad.
+- `bin/commit` takes a message only in one shape: a short sentence for people,
+  then `tl;dr`, why, and a line for each file. It refuses a co-author line, so
+  git's own user is the only author, and `.claude/settings.json` stops Claude
+  Code from adding one.
 - `bin/commit` is the only way to commit. It reviews edited rules, runs
   `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
   refuses any other commit; `bin/start` and `bin/commit` switch it on.
@@ -360,6 +366,8 @@ apps below a top-level folder, and a default branch other than `main`.
   given `-` as its path.
 - `bin/query "<sql>"` runs a read-only database query. It refuses a role that
   can change anything, and says what that role can change.
+- `bin/scratch` makes a folder for temp files in the branch's own temp folder
+  and prints its path; `bin/cleanup` deletes it with the branch.
 - `bin/tune` times `bin/ci` at each setting on this computer and saves the
   fastest in `.ci-knobs`.
 - `bin/merge` squashes a branch onto `main` through `bin/commit`;

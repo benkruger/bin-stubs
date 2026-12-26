@@ -222,23 +222,23 @@ EOF
   chmod +x "$repo/test/bin/deploy_test.sh" "$repo/test/run"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)") $(row_of root "$(summary)")" "PASS PASS" "the gate's first run in the repo"
-  COMMIT_MESSAGE='Add the files from bin-stubs' commit -- --no-push prime
+  commit -- --no-push prime
   assert_rc 0 "the first commit of bin-stubs's files, on a branch at the repo root"
   [ ! -s "$CLAUDE_LOG" ] || die "the first commit sent a rule from bin-stubs to the reviewer: $(sessions)"
   assert_eq "$(git -C "$repo" config --get core.hooksPath)" ".githooks" "the hooks path the first commit set"
   mv "$WORK/own.md" "$repo/.claude/rules/own.md"
-  COMMIT_MESSAGE='Bring back this repo own rule' commit -- --no-push prime
+  commit -- --no-push prime
   assert_rc 0 "the commit that brings back the repo's own rule"
   assert_eq "$(sessions)" "audit " "the review of the repo's own rule"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "the commits left the root dirty: $(git -C "$repo" status --porcelain)"
 
   : >"$CLAUDE_LOG"
-  run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" "$repo/bin/merge" prime <<<'Use bin-stubs'
+  run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" "$repo/bin/merge" prime <<<"$(message "Use bin-stubs.")"
   assert_rc 0 "bin/merge of the branch that brought bin-stubs's files, started with the root on that branch"
   [ ! -s "$CLAUDE_LOG" ] || die "the landing reviewed a rule again: $(sessions)"
   assert_eq "$(git -C "$repo" branch --show-current)" "main" "the branch the root is on after the landing"
   assert_eq "$(git -C "$repo" rev-parse HEAD^)" "$base" "one commit on main"
-  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Use bin-stubs" "the landing's message"
+  assert_eq "$(git -C "$repo" log -1 --format=%s)" "Use bin-stubs." "the landing's message"
   assert_eq "$(git -C "$repo" rev-parse 'HEAD^{tree}')" "$(git -C "$repo" rev-parse 'prime^{tree}')" "the landing's tree"
   assert_eq "$(git -C "$origin" rev-parse main)" "$(git -C "$repo" rev-parse HEAD)" "the push of main"
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "the landing left the root dirty: $(git -C "$repo" status --porcelain)"

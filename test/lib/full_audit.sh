@@ -74,7 +74,7 @@ WANT
 audit_in() {
   local repo="$1" finder="$2"
   shift 2
-  (cd "$repo" && PATH="$finder:$PATH" "$BIN_STUBS/$AUDIT_SKILL/audit" "$@")
+  (cd "$repo" && PATH="$finder:$PATH" BIN_TMP_HOME="$WORK/home" "$BIN_STUBS/$AUDIT_SKILL/audit" "$@")
 }
 
 answer_parts() {
@@ -89,19 +89,17 @@ test_audit_rounds() {
   local repo finder one two form
   repo="$(audited_repo)"
   finder="$(copy_finder)"
-  one="$(cd "$WORK" && pwd -P)/one"
-  two="${one%one}two"
-  for form in "" "unread $one" "sweep $one"; do
+  for form in "" "prepare $WORK/one" "unread $WORK/one" "sweep $WORK/one"; do
     IFS=' ' read -ra form <<<"$form"
     run_log audit_in "$repo" "$finder" ${form[@]+"${form[@]}"}
     assert_rc 2 "audit ${form[*]-}"
   done
-  AUDIT_PART_LINES=20 expect_ok audit_in "$repo" "$finder" prepare "$one"
+  AUDIT_PART_LINES=20 expect_ok audit_in "$repo" "$finder" prepare
+  one="$(sed 's/: commit .*//' "${LAST_LOG}")"
+  [[ "$one" == "$WORK/home/kept/audit."* ]] || die "the audit's folder is outside the branch's: $one"
   grep -qE "^$one: commit [0-9a-f]+, 7 files, 8 items, parts 1 to 4$" "${LAST_LOG}" || die "the audit did not say what it prepared"
   cat "$one"/parts/*/files.txt | LC_ALL=C sort | cmp - <(cut -f 1 "$one/sizes.tsv") || die "a file is not in exactly one part"
   assert_eq "$(find "$one/src" -name not-a-bug.md)" "" "the settled findings an auditor sees"
-  run_log audit_in "$repo" "$finder" prepare "$one"
-  assert_rc 1 "an audit folder that is there already"
 
   jq -Rc --arg src "$one/src/" 'split("\t") | {type: "user", toolUseResult: {file:
     {filePath: ($src + .[0]), startLine: 1, numLines: (.[1] | tonumber)}}}' "$one/sizes.tsv" >"$WORK/reads"
@@ -111,7 +109,8 @@ test_audit_rounds() {
   assert_rc 1 "a file no agent read"
   grep -qx "part [0-9]: README.md: read 0 of 11 lines" "${LAST_LOG}" || die "a file no agent read was not named"
 
-  expect_ok audit_in "$repo" "$finder" prepare "$two"
+  expect_ok audit_in "$repo" "$finder" prepare
+  two="$(sed 's/: commit .*//' "${LAST_LOG}")"
   answer_parts "$one" pass
   answer_parts "$two" pass
   expect_ok audit_in "$repo" "$finder" compare "$one" "$two"

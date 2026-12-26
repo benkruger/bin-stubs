@@ -9,6 +9,17 @@ STAMP_TIMEOUT_SECONDS=60
 SNAPSHOT_MAX_BYTES=1048576
 MAX_RULE_FILE_BYTES=65536
 MAX_FIX_ROUNDS=10
+MAX_SENTENCE_CHARS=100
+TLDR=$'\n\ntl;dr\n\n'
+MESSAGE_SHAPE="Write it as .claude/rules/commits.md says:
+
+One short sentence a person can read.
+
+tl;dr
+
+Why the change was needed and what it does.
+
+- path/to/file: What changed in it."
 AUTHORITY=.claude/rules/rule-authoring.md
 FINDINGS_SCHEMA='{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"requirement":{"type":"string"},"offending":{"type":"string"},"fix":{"type":"string"}},"required":["file","requirement","offending","fix"]}}},"required":["findings"]}'
 FIXES_SCHEMA='{"type":"object","properties":{"files":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},"required":["files"]}'
@@ -603,6 +614,24 @@ review_rules() {
   fi
 }
 
+message_fault() {
+  local first="${1%%$'\n'*}" body
+  body="${1#"$first$TLDR"}"
+  if grep -qiE '^[[:space:]]*co-authored-by:' <<<"$1"; then
+    echo "it names a co-author; the repo's git user is a commit's only author"
+  elif [ "${#first}" -gt "$MAX_SENTENCE_CHARS" ]; then
+    echo "its first line is ${#first} characters (cap $MAX_SENTENCE_CHARS)"
+  elif [[ "$first" != *. ]]; then
+    echo "its first line is not a sentence that ends with a period"
+  elif [ "$body" = "$1" ]; then
+    echo "its first line is not followed by a blank line, tl;dr and a blank line"
+  elif [[ "$body" == "- "* ]]; then
+    echo "nothing after tl;dr says why"
+  elif ! grep -qE '^- [^:]+: .' <<<"$body"; then
+    echo "no line names a file and what changed in it"
+  fi
+}
+
 push=1
 if [ "${1:-}" = --no-push ]; then
   push=0
@@ -627,6 +656,11 @@ esac
 message="$(trim "$(cat)")"
 if [ -z "$message" ]; then
   echo '{"status":"error","step":"message_missing"}'
+  exit 1
+fi
+fault="$(message_fault "$message")"
+if [ -n "$fault" ]; then
+  error_text message "$fault; nothing was committed. $MESSAGE_SHAPE"
   exit 1
 fi
 

@@ -10,4 +10,5 @@ Every tool runs through the `bin/` script that wraps it;
 - See a web app running with `bin/open [app folder]`.
 - Search with `bin/scan`.
 - Read the database only with `bin/query "<sql>"`.
-<!-- audited: c24062714a70 -->
+- Keep your own temp files in the folder `bin/scratch` prints.
+<!-- audited: a71c6ac6cd6b -->

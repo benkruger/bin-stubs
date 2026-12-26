@@ -114,7 +114,7 @@ commit() {
   : >"$CLAUDE_LOG"
   rm -f "$CLAUDE_LOG.prompt" "$CLAUDE_LOG.recheck"
   run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    ${vars[@]+"${vars[@]}"} "$repo/bin/commit" "$@" <<<"${COMMIT_MESSAGE-  Add notes  }"
+    ${vars[@]+"${vars[@]}"} "$repo/bin/commit" "$@" <<<"${COMMIT_MESSAGE-  $(message "Add notes.")  }"
 }
 
 sessions() { cut -d' ' -f1 "$CLAUDE_LOG" | tr '\n' ' '; }
@@ -187,7 +187,7 @@ test_commit() {
   sha="$(commit_json .sha)"
   assert_eq "$sha" "$(git -C "$repo" rev-parse HEAD)" "the printed sha"
   assert_eq "$(git -C "$origin" rev-parse main)" "$sha" "the push to origin"
-  assert_eq "$(git -C "$repo" log -1 --format=%B)" "Add notes" "the trimmed message"
+  assert_eq "$(git -C "$repo" log -1 --format=%B)" "$(message "Add notes.")" "the trimmed message"
   [ ! -s "$CLAUDE_LOG" ] || die "claude ran with no rule edited"
 
   commit_case
@@ -222,6 +222,32 @@ test_commit() {
   assert_rc 1 "a commit with the wrong code"
   [ ! -f "$marker" ] || die "a refused commit left its code for another try"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "a refused commit landed"
+}
+
+refuses_message() {
+  COMMIT_MESSAGE="$1" commit -- main
+  assert_rc 1 "a message where $2"
+  assert_eq "$(commit_json .step)" "message" "a message where $2"
+  commit_json .detail | grep -qF "$2; nothing was committed. Write it as .claude/rules/commits.md says:" ||
+    die "a message was not refused because $2"
+}
+
+test_commit_message() {
+  say "commit takes only a sentence, tl;dr, why and what changed, with no co-author"
+  local repo origin rule finding before good trailer
+  commit_setup
+  commit_case
+  before="$(git -C "$repo" rev-parse HEAD)"
+  printf '\nMore.\n' >>"$repo/notes.md"
+  good="$(message "Add notes.")"
+  trailer="$(printf '%s-Authored-%s: Robot <robot@example.com>' Co By)"
+  refuses_message "$good"$'\n\n'"$trailer" "it names a co-author; the repo's git user is a commit's only author"
+  refuses_message "$(message "$(printf 'x%.0s' $(seq 1 100)).")" "its first line is 101 characters (cap 100)"
+  refuses_message "$(message "Add notes")" "its first line is not a sentence that ends with a period"
+  refuses_message "Add notes." "its first line is not followed by a blank line, tl;dr and a blank line"
+  refuses_message $'Add notes.\n\ntl;dr\n\n- notes.md: More.' "nothing after tl;dr says why"
+  refuses_message $'Add notes.\n\ntl;dr\n\nA test needs it.' "no line names a file and what changed in it"
+  assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "a refused message committed"
 }
 
 test_commit_review() {
@@ -717,7 +743,7 @@ EOF
   slow_to_stop "$repo/checks/slow"
   watch=$((90000 + RANDOM))
   stopped_clean "bin/commit" TERM "$(tmp_home "$repo")" 3 env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main <<<'Add notes'
+    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main <<<"$(message "Add notes.")"
   ! pgrep -f "sleep $watch\$" >/dev/null || die "an interrupted bin/commit left its timeout watcher running"
 
   hurry="$WORK/hurry"

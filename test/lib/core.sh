@@ -4,6 +4,10 @@ settings_findings() {
   local own="$1" primed="$2" list="$3" gate target
   jq -e '.permissions.deny | index("Edit(/.git/ci-passes/**)")' "$own" >/dev/null ||
     echo "this repo's settings do not deny editing the saved passes"
+  jq -e '["Edit(//tmp/claude-*/**/scratchpad/**)", "Edit(//private/tmp/claude-*/**/scratchpad/**)"] - .permissions.deny == []' "$own" >/dev/null ||
+    echo "this repo's settings do not deny editing the session's scratchpad"
+  jq -e '.attribution =={commit: "", sessionUrl: false}' "$own" >/dev/null ||
+    echo "this repo's settings let Claude Code add itself to a commit"
   gate="$(jq -c --slurpfile own "$own" '.permissions.deny - $own[0].permissions.deny' "$primed")"
   jq -e --argjson gate "$gate" --slurpfile own "$own" '(.permissions.deny -= $gate) == $own[0]' "$primed" >/dev/null ||
     echo "a fresh repo's settings are not this repo's plus edit denies"
@@ -45,6 +49,14 @@ test_settings() {
   jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$plant/primed.json" >"$plant/open.json"
   assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
     "this repo's settings do not deny editing the saved passes" "settings that leave the saved passes editable"
+  jq '.permissions.deny -= ["Edit(//tmp/claude-*/**/scratchpad/**)"]' "$own" >"$plant/own.json"
+  jq '.permissions.deny -= ["Edit(//tmp/claude-*/**/scratchpad/**)"]' "$plant/primed.json" >"$plant/open.json"
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
+    "this repo's settings do not deny editing the session's scratchpad" "settings that leave the scratchpad editable"
+  jq 'del(.attribution)' "$own" >"$plant/own.json"
+  jq 'del(.attribution)' "$plant/primed.json" >"$plant/open.json"
+  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
+    "this repo's settings let Claude Code add itself to a commit" "settings that leave a co-author line on"
 }
 
 test_scan() {

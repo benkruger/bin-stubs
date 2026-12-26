@@ -1,4 +1,5 @@
 {
+  "attribution": { "commit": "", "sessionUrl": false },
   "permissions": {
     "allow": ["Bash(bin/*)", "Bash(tests/run)"],
     "deny": [
@@ -26,7 +27,9 @@
       "Bash(git -C * push * -f)",
       "Bash(git -C * push * -f *)",
       "Bash(git -C * push * +*)",
-      "Edit(/.git/ci-passes/**)"
+      "Edit(/.git/ci-passes/**)",
+      "Edit(//tmp/claude-*/**/scratchpad/**)",
+      "Edit(//private/tmp/claude-*/**/scratchpad/**)"
     ]
   },
   "hooks": {
