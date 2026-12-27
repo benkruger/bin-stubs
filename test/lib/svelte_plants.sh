@@ -182,31 +182,6 @@ svelte_apps() {
   assert_eq "$(app_language "$dir")" svelte "the language of a Svelte app with a tsconfig.json"
 }
 
-svelte_inputs_hashed() {
-  local repo="$1" probe="$1/bin/_svelte/hashprobe"
-  cp "$repo/bin/_typescript/hashprobe" "$probe"
-  mkdir -p "$repo/board" "$repo/boardshared"
-  printf 'export const one = 1;\n' >"$repo/boardshared/index.js"
-  printf 'export default {};\n' >"$repo/svelte.config.js"
-  printf '%s\n' '{ "name": "app", "lockfileVersion": 3, "packages": { "": { "name": "app" },' \
-    '"node_modules/shared": { "resolved": "../boardshared", "link": true } } }' >"$repo/board/package-lock.json"
-  printf '{ "devDependencies": { "svelte": "5" } }\n' >"$repo/board/package.json"
-  changes_hash "$repo/board" svelte "$repo/svelte.config.js" || die "a Svelte app's hash missed a change to a svelte.config.js above it"
-  changes_hash "$repo/board" svelte "$repo/boardshared/index.js" ||
-    die "a Svelte app's hash missed a change to a folder its package-lock.json links"
-  mkdir -p "$repo/board/node_modules/.bin"
-  cp "$repo/typescript/node_modules/.bin/tsc" "$repo/board/node_modules/.bin/tsc"
-  printf '{ "extends": "../config/board" }\n' >"$repo/board/tsconfig.json"
-  printf '{ "compilerOptions": { "strict": true } }\n' >"$repo/config/board.json"
-  changes_hash "$repo/board" svelte "$repo/config/board.json" || die "a Svelte app's hash missed the tsconfig it extends"
-  TSC_LISTS="$repo/boardshared/types.ts"
-  printf 'export type One = 1;\n' >"$TSC_LISTS"
-  export TSC_LISTS
-  changes_hash "$repo/board" svelte "$TSC_LISTS" || die "a Svelte app's hash missed a file tsc reads from outside its folder"
-  unset TSC_LISTS
-  rm -r "$repo/board" "$repo/boardshared" "$repo/svelte.config.js" "$repo/config/board.json" "$probe"
-}
-
 tsconfig_probe() {
   bash -c '. "$1"; "${@:2}"' _ "$BIN_STUBS/bin/lib/tsconfig.sh" "$@" 2>&1
 }

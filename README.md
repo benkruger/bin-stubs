@@ -91,6 +91,9 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   part of a value or a command, so only a line that is all comment counts.
   Elsewhere in a Makefile a comment at a line's end fails too, `target: ## help`
   included.
+- **No new languages.** `.languages` lists each language the repo uses. The
+  guards fail a program file in any other, and a program of another language
+  pasted in a shell script. Adding one takes a plan you approved.
 - **Every test runs.** The guards fail a test marked skipped, focused, todo
   or expected to fail. They also fail a setting that leaves tests out of the
   run and a time limit set on a whole suite, higher or lower, in a config or
@@ -114,27 +117,27 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   of the run. Each full run saves how long every twin took in the repo's
   `.git/test-times`.
 - **Sentinels.** Each step that passes writes a sentinel: an empty file in
-  the repo's `.git/ci-passes/`, named for the step and a hash of everything
-  the step reads:
-  - the app's files, its configs and its tool versions, with no git-ignored
-    file but a `.env` its steps load;
-  - the files outside the app that its tools say it reads, such as path
-    dependencies, lockfiles, `tsc`'s file list, the shared configs its own
-    configs extend, what its JavaScript, TypeScript, Svelte and CSS files
-    import or quote by relative path, and the files in the repo its shell
-    scripts name.
+  the repo's `.git/ci-passes/`, named for the step and a hash of:
+  - the files in the app's folder, as git sees them, new files included;
+  - the files in each path the app's `.ci-inputs` lists;
+  - the `bin/` scripts that check the app;
+  - the lockfiles and toolchain pins in the folders above it, and the
+    toolchain's version.
+
+  `.ci-inputs` is a file in the app's folder with one path a line, such as
+  `../shared` or `../.editorconfig`. An app that uses nothing outside its
+  folder needs none. A change to anything it uses and does not list, or that
+  git ignores, does not run it again.
 
   A root app leaves out `README.md`, `CLAUDE.md`, the pages in `.claude/` and
-  `checks/`, and the nested app folders, except the ones its tools say it
-  reads.
+  `checks/`, and the nested app folders, except the ones it lists.
 
   The hash is made again when the steps end: if it changed while they ran, as
   when a file is edited, the run says so and writes no sentinel.
 
   A later run with the same hash skips the step and reports SKIP, on any
   branch and in any worktree, because they all share that one store.
-  A sentinel no run has used for 30 days is deleted. When a tool cannot say
-  what it reads, the hash never matches, so `bin/ci` never skips on a guess.
+  A sentinel no run has used for 30 days is deleted.
 - `bin/start` links or clones main's installed packages into a new worktree,
   which skips on main's sentinels, so a fresh branch starts warm. It copies no
   `.env`, so an app whose steps load one has another hash there, and runs in
@@ -142,7 +145,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   app that installs itself gets a `.venv` of its own there, from the lockfile
   and with no download, so its tests run the branch's code. It names the
   files git ignores that the worktree lacks, such as `.env`, and copies none.
-- `bin/ci --changed` works only on the files changed since the last commit.
+- `bin/ci --changed` makes the same checks as `bin/ci`; only the file list
+  differs: the files changed since the last commit, not every file.
 - `.ci-timeout` records each app's full-run time per machine and per what ran
   with it: the other apps, the repo's suite, or nothing. A run more than 20%
   and 5 seconds over the time recorded for the same company fails, so the gate

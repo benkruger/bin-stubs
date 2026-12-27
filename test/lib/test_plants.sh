@@ -16,17 +16,17 @@ section_test_plants() {
       printf '%s\n' 'const kept = { unit: { test: { exclude: ["node_modules/**", "tests/later.test.ts"] } } };' '' 'export default kept.unit;' \
         >"$app/vitest.config.ts"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
+      grep -qxF "bin/test: Vitest never runs tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
         die "$lang passed a run that left a test file out"
       printf 'export default { test: { projects: ["./vitest.unit.config.ts", { test: { name: "later", include: ["tests/later.test.ts"] } }] } };\n' \
         >"$app/vitest.config.ts"
       printf 'export default { test: { name: "unit", include: ["tests/**"], exclude: ["tests/later.test.ts"] } };\n' \
         >"$app/vitest.unit.config.ts"
       expect_fail leaf "$app" "$lang" test --all
-      ! grep -q "Vitest never ran" "${LAST_LOG}" || die "$lang missed a test file only a second Vitest project runs"
+      ! grep -q "Vitest never runs" "${LAST_LOG}" || die "$lang missed a test file only a second Vitest project runs"
       printf 'export default { test: { projects: ["./vitest.unit.config.ts"] } };\n' >"$app/vitest.config.ts"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
+      grep -qxF "bin/test: Vitest never runs tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
         die "$lang passed a Vitest project that leaves a test file out"
       rm "$app/vitest.config.ts" "$app/vitest.unit.config.ts" "$app/tests/later.test.ts"
       playwright_plants "$app" "$lang"

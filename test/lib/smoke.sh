@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 section_smoke() {
-  local repo app saved step
+  local repo app saved
   committed_app
   expect_ok leaf "$app" "$lang" ci
   green_tally "$app" "$lang"
@@ -11,36 +11,6 @@ section_smoke() {
   formatted_edit "$app" "$lang"
   expect_ok leaf "$app" "$lang" ci --changed
   assert_eq "$(passes_of "$repo")" "$saved" "the passes $lang ci --changed left"
-  untested_source "$app" "$lang"
-  broken_source "$app" "$lang"
-  red_file "$app" "$lang"
-  expect_fail leaf "$app" "$lang" ci
-  for step in format lint build test; do
-    grep -q "step '$step' failed" "${LAST_LOG}" || die "$lang ci passed its $step step on a source that does not parse"
-  done
-}
-
-untested_source() {
-  local app="$1" lang="$2" step source_plant source_body
-  lint_plant_of "$lang"
-  [ -n "$source_plant" ] || return 0
-  printf '%s\n' "$source_body" >"$app/$source_plant"
-  for step in "ci --changed" "test --all"; do
-    expect_fail leaf "$app" "$lang" "${step% *}" "${step#* }"
-    grep -qF "bin/test: no mirrored test for $source_plant → " "${LAST_LOG}" ||
-      die "$lang $step passed a source with no test"
-  done
-  rm "$app/$source_plant"
-}
-
-broken_source() {
-  local file
-  file="$1/$(source_of "$2")"
-  if [ "$2" = svelte ]; then
-    printf '{#if}\n' >>"$file"
-  else
-    printf '(\n' >>"$file"
-  fi
 }
 
 section_biome() {

@@ -213,6 +213,11 @@ each_pin_group() {
 while IFS= read -r line; do
   fail "$line"
 done < <(held_back "${measured[@]+"${measured[@]}"}" 2>>"$scan_errors")
+# shellcheck source=lib/languages.sh
+. "$LIB/languages.sh"
+while IFS= read -r line; do
+  fail "$line"
+done < <(new_languages "${measured[@]+"${measured[@]}"}" 2>>"$scan_errors")
 # shellcheck source=lib/ruby.sh
 . "$LIB/ruby.sh"
 # shellcheck source=lib/rust.sh

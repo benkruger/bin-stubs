@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-PER_LANGUAGE=(smoke root toolchain testbar changed_plants ci_plants unsafe
+PER_LANGUAGE=(smoke same_checks root toolchain testbar changed_plants ci_plants unsafe
   format_plants lint_plants build_plants test_plants source_rules node_warnings named refusals strays docs)
 
 repeated_sections() {
@@ -268,6 +268,20 @@ section_changed_files() {
   changed_readers "$app" "$lang"
   changed_checks "$app" "$lang"
   twinless "$app" "$lang"
+}
+
+test_runs_once() {
+  say "a test two files list runs once in a run"
+  local ran="$WORK/ran" file="$WORK/listed_twice" shared="$WORK/shared"
+  mkdir "$shared"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" \
+    "test_listed_twice() { echo ran >>\"$ran\"; }" 'run_tests test_listed_twice' >"$file"
+  chmod +x "$file"
+  IN_SUITE="" BIN_TEST_SHARED="$shared" expect_ok "$file"
+  IN_SUITE="" BIN_TEST_SHARED="$shared" expect_ok "$file"
+  assert_eq "$(cat "$ran")" ran "the runs of a test two files list"
+  IN_SUITE="" BIN_TEST_SHARED="" expect_ok "$file"
+  assert_eq "$(cat "$ran")" $'ran\nran' "the runs once a file is run on its own"
 }
 
 test_sections_run() {
@@ -587,6 +601,7 @@ own_advisory_db() {
 }
 
 run_section() {
+  first_time "$lang-$1" || return 0
   WORK="$WORK/$1"
   mkdir -p "$WORK"
   cd "$WORK" || return

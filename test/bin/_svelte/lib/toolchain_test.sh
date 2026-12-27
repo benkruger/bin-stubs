@@ -2,4 +2,5 @@
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
-run_tests test_svelte_checked_once
+language_sections typescript toolchain audit
+run_tests test_svelte_checked_once test_node_toolchain_missing test_npm_links test_npm_workspace

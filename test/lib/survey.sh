@@ -220,7 +220,7 @@ test_survey_taken() {
     "Tests: on a disk that ignores case, git saves bin-stubs's tests/ files under this folder" \
     "bin/ci: differs from the file bin-stubs ships" \
     "web/bin/test: a gate script inside an app; the root bin/ runs every app" \
-    "stop .gitignore:$(wc -l <"$repo/.gitignore" | tr -d ' '): .claude/hooks/ keeps $(awk -F '\t' '$4 ~ /^\.claude\/hooks\//' "$LISTED" | wc -l | tr -d ' ') of the files bin-stubs adds out of git, as .claude/hooks/lib/git.pl; narrow that line")" "a repo with its own gate"
+    "stop .gitignore:$(wc -l <"$repo/.gitignore" | tr -d ' '): .claude/hooks/ keeps $(awk -F '\t' '$4 ~ /^\.claude\/hooks\//' "$LISTED" | wc -l | tr -d ' ') of the files bin-stubs adds out of git, as .claude/hooks/require-bin; narrow that line")" "a repo with its own gate"
 
   repo="$(new_repo)"
   survey_put "$repo" test/run checks/pin

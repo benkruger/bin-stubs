@@ -48,7 +48,6 @@ test_gate() {
   printf 'kept\n' >"$repo/app/kept.txt"
   printf '%s\n' '#!/usr/bin/env bash' 'toolchain_check() { return 0; }' "packages_check() { [ -f \"$WORK/packages\" ]; }" \
     >"$repo/bin/_x/lib/toolchain.sh"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/_x/lib/inputs.sh"
   for step in format lint build test; do
     gate_script "$repo/bin/_x/$step" <<<"echo \"$step \$*\" >>\"$ran\""
   done

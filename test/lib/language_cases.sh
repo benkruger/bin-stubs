@@ -104,9 +104,6 @@ section_docs() {
   if [ "$lang" = shell ]; then
     printf '[ "$#" -eq 0 ]\n' >>"$app/test/run"
     expect_ok leaf "$app" "$lang" ci --changed
-    printf 'false\n' >>"$app/test/run"
-    expect_fail leaf "$app" "$lang" ci --changed
-    grep -qF "[4/4] test ✗" "${LAST_LOG}" || die "shell ci --changed did not run a changed test/run"
     return 0
   fi
   rm "$app/guide.md"

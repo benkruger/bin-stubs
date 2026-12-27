@@ -19,6 +19,11 @@ listed() {
 read_words() {
   local lang="$1" arg path before
   shift
+  SETTINGS=0
+  if [ "${1:-}" = --settings ]; then
+    SETTINGS=1
+    shift
+  fi
   split_arguments "$lang" "$@"
   ALL_FILES="$(split_all)"
   OPTIONS=(${SPLIT_OPTIONS[@]+"${SPLIT_OPTIONS[@]}"})
@@ -45,6 +50,14 @@ read_words() {
 
 all_files() {
   [ "$ALL_FILES" -eq 1 ]
+}
+
+checks_settings() {
+  all_files || [ "$SETTINGS" -eq 1 ]
+}
+
+only_settings() {
+  [ "$SETTINGS" -eq 1 ] && [ "${#PATHS[@]}" -eq 0 ]
 }
 
 twin_or_exit() {

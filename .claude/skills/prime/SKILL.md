@@ -258,8 +258,16 @@ when empty:
 
 ## Merging
 
-The repo keeps five kinds of file. Add to them; replace none.
+The repo keeps seven kinds of file. Add to them; replace none.
 
+- `.ci-inputs`: write one in the folder of each app that uses a file outside
+  it, one path a line from that folder: code it imports, a local package, a
+  config its own config extends, or one above it that its tools read, as in
+  `../shared` or `../.editorconfig`. A change there then runs the app again.
+  Show each list in the report. An app that uses nothing outside gets none.
+- `.languages`: write it from what the repo already uses, one language a
+  line: `shell`, and each language `tests/guards` then names. Show the user
+  the list in the report. On a second prime it stays as it is.
 - `.gitignore`: add each line `<B>/bin/copy-list --ignore` prints that it
   lacks.
 - `.gitattributes`: add each line `<B>/bin/copy-list --attributes

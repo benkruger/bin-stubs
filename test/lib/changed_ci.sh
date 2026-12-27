@@ -64,12 +64,12 @@ EOF
     shell)
       grep -qxF "format:--check $src" "$args_log" || die "$lang ci --changed did not format only $src"
       grep -qxF "lint:$src" "$args_log" || die "$lang ci --changed did not lint only $src"
-      grep -qxF "test:test/add_test.sh" "$args_log" || die "$lang ci --changed did not test only the twin"
+      grep -qxF "test:test/run test/add_test.sh" "$args_log" || die "$lang ci --changed did not test only the twin"
       ;;
     typescript | javascript | svelte)
       grep -qxF "format:--check $src" "$args_log" || die "$lang ci --changed did not format only $src"
       grep -qxF "lint:$src" "$args_log" || die "$lang ci --changed did not lint only $src"
-      grep -qxF "test:$src" "$args_log" || die "$lang ci --changed did not test only $src"
+      grep -qxF "test:--settings $src" "$args_log" || die "$lang ci --changed did not test only $src"
       ;;
     python)
       grep -qxF "format:--check $src" "$args_log" || die "$lang ci --changed did not format only $src"

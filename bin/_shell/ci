@@ -7,9 +7,7 @@ set -euo pipefail
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 
-is_stray_test() {
-  [ "$1" = test/run ]
-}
+EVERY_RUN=(test/run)
 
 tally() {
   awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$1"

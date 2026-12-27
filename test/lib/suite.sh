@@ -26,12 +26,6 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/ci_time.sh"
 # shellcheck source=fingerprints.sh
 . "$HERE/lib/fingerprints.sh"
-# shellcheck source=import_reads.sh
-. "$HERE/lib/import_reads.sh"
-# shellcheck source=config_reads.sh
-. "$HERE/lib/config_reads.sh"
-# shellcheck source=hash_places.sh
-. "$HERE/lib/hash_places.sh"
 # shellcheck source=root.sh
 . "$HERE/lib/root.sh"
 # shellcheck source=guards.sh
@@ -76,6 +70,8 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/ci_plants.sh"
 # shellcheck source=smoke.sh
 . "$HERE/lib/smoke.sh"
+# shellcheck source=same_checks.sh
+. "$HERE/lib/same_checks.sh"
 # shellcheck source=changed_plants.sh
 . "$HERE/lib/changed_plants.sh"
 # shellcheck source=changed_ci.sh
@@ -131,7 +127,16 @@ export XDG_CACHE_HOME="$WORK/cache"
 clean_audits
 shipped_shellcheck
 
+NESTED="${IN_SUITE:-}"
+export IN_SUITE=1
+
+first_time() {
+  [ -z "$NESTED" ] && [ -d "${BIN_TEST_SHARED:-}" ] || return 0
+  mkdir "$BIN_TEST_SHARED/ran-$1" 2>/dev/null
+}
+
 run_test() {
+  first_time "$1" || return 0
   WORK="$WORK/$1"
   mkdir -p "$WORK"
   cd "$WORK" || return

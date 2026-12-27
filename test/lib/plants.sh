@@ -4,7 +4,7 @@ kit_plants() {
   local dir
   printf 'root = true\n' >"$1/.editorconfig"
   printf 'elsewhere files=2\n' >"$1/.ci-knobs"
-  for dir in tests/lib bin/lib .claude/hooks/lib; do
+  for dir in tests/lib bin/lib; do
     mkdir -p "$1/$dir"
     printf 'use strict;\n' >"$1/$dir/check.pl"
   done
@@ -21,7 +21,7 @@ green_tally() {
 
 kit_checked() {
   ! grep -qE "\.editorconfig|\.ci-knobs|check\.pl|\.c8rc|\.nycrc" "${LAST_LOG}" || die "$2 failed a kit file or tool config"
-  rm -rf "$1/.editorconfig" "$1/.ci-knobs" "$1/tests/lib" "$1/bin/lib" "$1/.claude/hooks/lib" "$1/.c8rc" "$1/.nycrc"
+  rm -rf "$1/.editorconfig" "$1/.ci-knobs" "$1/tests/lib" "$1/bin/lib" "$1/.c8rc" "$1/.nycrc"
 }
 
 lint_leaves_no_cache() {

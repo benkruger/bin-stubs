@@ -182,23 +182,13 @@ test_npm_workspace() {
   printf '\nexport const spare = (a: number): number => a;\n' >>"$repo/web/src/add.ts"
   expect_fail "$repo/bin/ci"
   assert_rows FAIL web
-  assert_rows PASS api
+  assert_rows SKIP api
   mv "$repo/node_modules/.package-lock.json" "$WORK/installed.json"
   for app in api web; do
     expect_fail "$repo/bin/build" "$app"
     grep -q "node_modules does not match package-lock.json" "${LAST_LOG}" ||
       die "$app built with a workspace install that does not match the lockfile"
   done
-}
-
-uv_lock_from() {
-  (
-    cd "$1"
-    GATE_FROM="$BIN_STUBS/bin/_python/ci"
-    # shellcheck source=../../bin/lib/tree-sentinel.sh
-    . "$BIN_STUBS/bin/lib/tree-sentinel.sh"
-    uv_lock_of
-  )
 }
 
 test_uv_workspace() {
@@ -216,9 +206,6 @@ test_uv_workspace() {
   done
   printf '[tool.uv.workspace]\nmembers = ["api", "core"]\n' >"$repo/pyproject.toml"
   expect_ok "$repo/bin/dependencies"
-  printf 'version = 1\n' >"$repo/api/uv.lock"
-  assert_eq "$(uv_lock_from "$repo/api")" "$(cd "$repo" && pwd -P)/uv.lock" "the lockfile of a member that kept an old one"
-  rm "$repo/api/uv.lock"
   assert_eq "$(grep -c '^Resolved ' "${LAST_LOG}")" 1 "uv installs in one workspace"
   for app in api core; do
     [ ! -e "$repo/$app/.venv" ] || die "$app in a workspace got a .venv of its own"

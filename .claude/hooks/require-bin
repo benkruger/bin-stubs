@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 
 for tool in jq shfmt; do
   if ! command -v "$tool" >/dev/null 2>&1; then
@@ -8,520 +9,607 @@ for tool in jq shfmt; do
   fi
 done
 
-command="$(jq -r '.tool_input.command // empty')"
+command_words() {
+  shfmt -ln bash --to-json <<<"$1" | jq -r '
+def flat: gsub("\n"; "\u0001");
+def plain: gsub("\\\\(?<c>[$`\"\\\\])"; .c);
+def word:
+  reduce (.Parts // [])[] as $p ({t: "", s: "", k: true};
+    ($p.Value // "") as $v
+    | if $p.Type == "Lit" then .t += ($v | gsub("\\\\(?<c>.)"; .c; "s")) | .s += ($v | gsub("\\\\."; "x"; "s"))
+      elif $p.Type == "SglQuoted" then .t += $v
+      elif $p.Type == "DblQuoted" then
+        reduce ($p.Parts // [])[] as $i (.; if $i.Type == "Lit" then .t += ($i.Value | plain) else .t += "$" | .k = false end)
+      else .t += "$" | .s += "*" end)
+  | (.s | test("[*?]|\\[[^\\]]*\\]|\\{[^{}]*(,|\\.\\.)[^{}]*\\}")) as $open
+  | (if .k and ($open | not) then "l" elif ($open | not) and (.t | test("/[^/$]*$")) then "n" else "?" end) + .t | flat;
+def heredoc:
+  all((.Word.Parts // [])[]; .Type == "Lit") as $open
+  | [(.Hdoc.Parts // [])[] | if .Type == "Lit" then .Value else null end]
+  | (if all(. != null) then "l" else "?" end) + (map(. // "$") | add // "" | if $open then plain else . end) | flat;
+.. | objects | select(has("Cmd") or has("Redirs")) | (.Cmd // {}) as $c
+| ((.Redirs // [])[] | if .Hdoc then "H" + heredoc else ">\(.OpPos.Offset // 0) " + (.Word | word) end),
+  ((($c.Assigns // []) + (if $c.Type == "DeclClause" then $c.Args // [] else [] end))[] | select(.Name) | "=" + .Name.Value),
+  (if $c.Type == "CallExpr" then ($c.Args // [])[] | "A" + word else empty end),
+  "E"'
+}
 
-if ! blocked="$(perl -e '
-  use strict;
-  use warnings;
-  use JSON::PP;
-  use IPC::Open2;
+folder=""
+on_branch=""
 
-  our (%RUNNERS, %BUNDLE_VERBS, $folder);
-  my %TOOLS = map { $_ => 1 } qw(bun bunx biome tsc eslint prettier vitest jest c8 ruff pytest mypy rubocop
-    brakeman rspec minitest cargo swift swift-format xcodebuild shellcheck shfmt markdownlint-cli2 svelte-check
-    bundler-audit bundle-audit rustfmt cargo-fmt cargo-clippy cargo-llvm-cov coverage);
-  my $SESSION_FOLDER = qr{/claude-\d+/(?:.*/)?scratchpad(?:/|\z)};
-  my %SHELLS = map { $_ => 1 } qw(sh bash zsh dash);
-  my %WRAPPERS = (
-    (map { $_ => {} } qw(command nohup builtin setsid)),
-    arch => { map { $_ => 1 } qw(-arch -d -e) },
-    caffeinate => { map { $_ => 1 } qw(-t -w) },
-    sudo => { map { $_ => 1 } qw(-u -g -C -D -h -p -r -R -t -T -U) },
-    time => { map { $_ => 1 } qw(-o -f) },
-    stdbuf => { map { $_ => 1 } qw(-i -o -e) },
-    nice => { -n => 1 },
-    timeout => { map { $_ => 1 } qw(-s -k) },
-    exec => { -a => 1 },
-    xargs => { map { $_ => 1 } qw(-a -d -E -I -J -L -n -P -R -S -s) },
-    env => { map { $_ => 1 } qw(-u -C -P -S) },
-    script => { map { $_ => 1 } qw(-c -t -T -I -O -B -E -m) },
-  );
-  my %NODE_VALUE = map { $_ => 1 } qw(-r --require --import --loader --env-file);
-  my %GIT_SAFE_SECTIONS = map { $_ => 1 } qw(user color advice log column i18n status format init fetch);
-  my %GIT_SAFE_KEYS = map { $_ => 1 } qw(core.quotepath core.abbrev core.autocrlf core.safecrlf protocol.version
-    push.default safe.directory);
-  my %GIT_CONFIG_VALUE = map { $_ => 1 } qw(-f -t --file --blob --type --default --comment --value --url);
-  my %GIT_CONFIG_READS = map { $_ => 1 } qw(--get --get-all --get-regexp --get-urlmatch --list -l get list);
-  my %GIT_CONFIG_WRITES = map { $_ => 1 } qw(--add --replace-all --unset --unset-all --rename-section --remove-section
-    set unset rename-section remove-section);
-  my %GIT_COMMIT_MAKERS = map { $_ => 1 } qw(update-ref cherry-pick revert am rebase history filter-branch filter-repo
-    replace);
-  my %MERGE_VALUE = map { $_ => 1 } qw(-m -F -s -X --file --strategy --strategy-option --into-name --cleanup);
-  my %RAILS_THOR = map { $_ => 1 } qw(about app:update application boot console c credentials credentials:diff
-    credentials:edit credentials:fetch credentials:show db:system:change dbconsole db destroy d dev dev:cache
-    devcontainer encrypted encrypted:edit encrypted:show generate g help initializers middleware new notes plugin
-    restart routes runner r secret server s stats unused_routes version -h -? --help -v --version test t);
-  my %ESCAPES = (n => "\n", r => "\r", t => "\t", "\\" => "\\", "\x27" => "\x27", "\"" => "\"");
-
-  sub block {
-    print $_[0];
-    exit 0;
-  }
-
-  sub guard_name {
-    my ($name) = @_;
-    block("check-skip") if $name eq "CI" || $name eq "FLOW_CHECKED_APP";
-    block("git-config") if $name =~ /\AGIT_(?:CONFIG(?:|_GLOBAL|_SYSTEM|_COUNT|_PARAMETERS|_KEY_\d+|_VALUE_\d+)
-      |EXTERNAL_DIFF|EDITOR|SEQUENCE_EDITOR|SSH|SSH_COMMAND|PROXY_COMMAND|ASKPASS|EXEC_PATH)\z/x;
-  }
-
-  sub parse_sh {
-    my ($src) = @_;
-    my $pid = open2(my $out, my $in, "shfmt", "-ln", "bash", "--to-json");
-    binmode $in;
-    binmode $out;
-    print $in $src;
-    close $in;
-    my $json = do { local $/; <$out> };
-    close $out;
-    waitpid($pid, 0);
-    block("parse") if $? != 0;
-    return JSON::PP->new->utf8->decode($json);
-  }
-
-  sub word_info {
-    my ($word) = @_;
-    my ($t, $shape, $known) = ("", "", 1);
-    for my $part (@{ $word->{Parts} || [] }) {
-      my $type = $part->{Type};
-      my $value = $part->{Value} // "";
-      if ($type eq "Lit") {
-        (my $bare = $value) =~ s/\\./x/gs;
-        $value =~ s/\\(.)/$1/gs;
-        $t .= $value;
-        $shape .= $bare;
-      } elsif ($type eq "SglQuoted") {
-        $value =~ s{\\(.)}{$ESCAPES{$1} // "\\$1"}gse if $part->{Dollar};
-        $t .= $value;
-      } elsif ($type eq "DblQuoted") {
-        for my $inner (@{ $part->{Parts} || [] }) {
-          if ($inner->{Type} eq "Lit") {
-            (my $text = $inner->{Value}) =~ s/\\([\$`"\\])/$1/g;
-            $t .= $text;
-          } else {
-            $t .= "\$";
-            $known = 0;
-          }
-        }
-      } else {
-        $t .= "\$";
-        $shape .= "*";
-      }
-    }
-    my $open = $shape =~ /[*?]|\[[^\]]*\]|\{[^{}]*(?:,|\.\.)[^{}]*\}/;
-    my $lit = $known && !$open;
-    my $name;
-    $name = $1 if $lit && $t =~ m{([^/]*)\z} || !$open && $t =~ m{/([^/\$]*)\z};
-    return { t => $t, lit => $lit, name => $name };
-  }
-
-  sub block_tool {
-    my ($word, @rest) = @_;
-    block($word) if $TOOLS{$word} && "@rest" !~ /\A--?(?:version|help)\z/;
-  }
-
-  sub delimiter_quoted {
-    my ($redir) = @_;
-    return grep { $_->{Type} ne "Lit" } @{ $redir->{Word}{Parts} || [] };
-  }
-
-  sub heredoc {
-    my ($redir) = @_;
-    my $quoted = delimiter_quoted($redir);
-    my ($t, $lit) = ("", 1);
-    for my $part (@{ $redir->{Hdoc}{Parts} || [] }) {
-      my $value = $part->{Value} // "";
-      $lit = 0 if $part->{Type} ne "Lit";
-      $value =~ s/\\([\$`\\])/$1/g unless $quoted;
-      $t .= $value;
-    }
-    return { t => $t, lit => $lit };
-  }
-
-  sub bash_heredoc_end {
-    my ($src, $from, $stop, $dash, $join, $token) = @_;
-    my ($i, $n) = ($from, length $src);
-    while ($i < $n) {
-      my ($line, $c) = ("");
-      while ($i < $n && ($c = substr($src, $i, 1)) ne "\n") {
-        if ($c eq "\\" && $join && $i + 1 < $n) {
-          my $d = substr($src, $i + 1, 1);
-          $line .= $c . $d if $d ne "\n";
-          $i += 2;
-        } else {
-          $line .= $c;
-          $i++;
-        }
-      }
-      $line =~ s/\A\t+// if $dash;
-      return $i if $line eq $stop;
-      return -1 if $token && substr($line, 0, length $stop) eq $stop && index($line, ")", length $stop) >= 0;
-      $i++;
-    }
-    return -1;
-  }
-
-  sub check_heredoc_end {
-    my ($redir, $src, $comsub) = @_;
-    my $stop = word_info($redir->{Word})->{t};
-    my ($at, $from, $to) = ($redir->{OpPos}{Offset}, $redir->{Hdoc}{Pos}{Offset}, $redir->{Hdoc}{End}{Offset});
-    return if $from == $to;
-    my $dash = substr($src, $at, 3) eq "<<-";
-    my $end = bash_heredoc_end($src, $from, $stop, $dash, !delimiter_quoted($redir), $comsub);
-    block("parse") if $end < $to;
-  }
-
-  sub stdin_script {
-    my ($stmt, $src) = @_;
-    for my $redir (@{ $stmt->{Redirs} || [] }) {
-      return heredoc($redir) if $redir->{Hdoc};
-      return word_info($redir->{Word}) if substr($src, $redir->{OpPos}{Offset}, 3) eq "<<<";
-    }
-    return;
-  }
-
-  sub check_text {
-    my ($text) = @_;
-    utf8::encode($text);
-    local $folder = $folder;
-    walk(parse_sh($text), $text, 0);
-  }
-
-  sub check_shell {
-    my ($stdin, @args) = @_;
-    my $code = 0;
-    while (@args && $args[0]{t} =~ /\A-([a-zA-Z]*)/) {
-      my $letters = $1;
-      return if $letters =~ /n/;
-      $code = 1 if $letters =~ /c/;
-      splice @args, 0, $letters =~ /[oO]\z/ ? 2 : 1;
-    }
-    return check_text($stdin->{t}) if !@args && $stdin && $stdin->{lit};
-    return check_argv(\@args) unless @args && $code;
-    block("expansion") unless $args[0]{lit};
-    check_text($args[0]{t});
-  }
-
-  sub find_execs {
-    my @args = @_;
-    while (defined(my $w = shift @args)) {
-      next unless $w->{t} =~ /\A-(?:exec|ok)(?:dir)?\z/;
-      my @run;
-      while (@args && $args[0]{t} !~ /\A[;+]\z/) {
-        my $arg = shift @args;
-        push @run, $arg->{t} =~ /\{\}/ ? { %$arg, lit => 0, name => undef } : $arg;
-      }
-      check_argv(\@run);
-    }
-  }
-
-  sub git_config_ok {
-    my ($key) = @_;
-    my ($section) = lc($key) =~ /\A([^.]+)\./;
-    return $GIT_SAFE_KEYS{ lc $key } || (defined $section && $GIT_SAFE_SECTIONS{$section});
-  }
-
-  sub git_subcommand {
-    my ($args, $j, $dirs) = @_;
-    while ($j < @$args) {
-      my $w = $args->[$j];
-      block("expansion") unless $w->{lit};
-      if ($w->{t} eq "-c") {
-        my $value = $args->[$j + 1];
-        block("expansion") unless $value && $value->{lit};
-        my ($key, $setting) = split /=/, $value->{t}, 2;
-        my $no_pager = defined $setting && $key =~ /\A(?:core\.pager|(pager)\..+)\z/i
-          && ($setting =~ /\A(?:cat)?\z/ || ($1 && $setting eq "false"));
-        block("git-config") unless $no_pager || git_config_ok($key);
-        $j += 2;
-      } elsif ($w->{t} =~ /\A(?:-C|--git-dir|--work-tree)\z/) {
-        push @$dirs, map { $_->{t} } grep { defined } @$args[$j, $j + 1];
-        $j += 2;
-      } elsif ($w->{t} =~ /\A-/) {
-        push @$dirs, $w->{t} if $w->{t} =~ /\A(?:--git-dir|--work-tree)=/;
-        $j++;
-      } else {
-        return $j;
-      }
-    }
-    return -1;
-  }
-
-  sub quietly {
-    my @command = @_;
-    open(my $saved, ">&", \*STDERR) or return;
-    open(STDERR, ">", "/dev/null") or return;
-    my $out = "";
-    if (open(my $fh, "-|", @command)) {
-      $out = do { local $/; <$fh> } // "";
-      close $fh;
-    }
-    open(STDERR, ">&", $saved);
-    chomp $out;
-    return $out;
-  }
-
-  sub check_merge {
-    my @rest = @_;
-    return if @rest == 1 && $rest[0]{t} =~ /\A--(?:abort|quit|continue)\z/;
-    my $k = 0;
-    while ($k < @rest) {
-      block("expansion") unless $rest[$k]{lit};
-      if ($rest[$k]{t} =~ /\A-/) {
-        $k = past_options(\@rest, $k, \%MERGE_VALUE);
-        next;
-      }
-      block("merge") unless $rest[$k]{t} =~ /\A(?:[^\/]+\/)?main\z/;
-      $k++;
-    }
-  }
-
-  sub check_config {
-    my ($key, @before);
-    while (defined($key = shift) && $key->{t} =~ /\A(?:-.*|get|list|set|unset|rename-section|remove-section)\z/s) {
-      push @before, $key->{t};
-      shift if $GIT_CONFIG_VALUE{ $key->{t} };
-    }
-    my $writes = grep { $GIT_CONFIG_WRITES{$_} } @before;
-    my $reads = grep { $GIT_CONFIG_READS{$_} } @before;
-    return unless $writes || (@_ && !$reads);
-    block("git-config") unless $key && $key->{lit} && git_config_ok($key->{t});
-  }
-
-  sub git_rest {
-    my ($sub, @rest) = @_;
-    my @texts = map { $_->{t} } @rest;
-    change_branch(@texts) if $sub =~ /\A(?:switch|checkout)\z/;
-    return if git_only_reads($sub, @texts);
-    block("reset") if $sub eq "reset";
-    my $recovery = @texts == 1 && $texts[0] =~ /\A--(?:abort|quit)\z/;
-    block("commit") if $GIT_COMMIT_MAKERS{$sub} && !($recovery && $sub =~ /\A(?:cherry-pick|revert|am|rebase)\z/);
-    block("commit") if $sub eq "branch" && grep { /\A-[a-zA-Z]*[fMC]|\A--force\z/ } @texts;
-    block("commit") if $sub eq "switch" && grep { /\A-[a-zA-Z]*C|\A--force-create/ } @texts;
-    block("commit") if ($sub eq "checkout" || $sub eq "worktree") && grep { /\A-[a-zA-Z]*B/ } @texts;
-    block("discard") if $sub =~ /\A(?:checkout|restore|clean|stash)\z/;
-    block("discard") if $sub eq "switch" && grep { /\A-[a-zA-Z]*f|\A--(?:force|discard-changes)\z/ } @texts;
-    block("discard") if $sub eq "worktree" && @texts && $texts[0] eq "remove" && grep { /\A-[a-zA-Z]*f|\A--force\z/ } @texts;
-    block("pull-rebase") if $sub eq "pull" && grep { /\A(?:-r|--rebase)(?:=(?!false\z).*)?\z/ } @texts;
-    check_merge(@rest) if $sub eq "merge";
-    check_config(@rest) if $sub eq "config";
-  }
-
-  sub check_push {
-    my ($dirs, @texts) = @_;
-    my $mirror = quietly("git", @$dirs, "config", "--type=bool", "--get-regexp", "^remote\\..*\\.mirror\$");
-    my $pushes = quietly("git", @$dirs, "config", "--get-regexp", "^remote\\..*\\.push\$");
-    block("force-push") if $mirror =~ /\s+true\s*$/m || $pushes =~ /\.push\s+\+/m;
-    block("force-push") if grep { /\A(?:\+|--force|--mirror\z|-[^-o]*f)/ } @texts;
-  }
-
-  sub check_git {
-    my ($args, $i) = @_;
-    my @dirs;
-    my $j = git_subcommand($args, $i + 1, \@dirs);
-    return if $j < 0;
-    my $sub = $args->[$j]{t};
-    my @rest = @$args[$j + 1 .. $#$args];
-    block("commit") if $sub eq "commit";
-    block("git-unknown") unless grep { $_ eq $sub } split /\n/, quietly("git", "--list-cmds=main,others");
-    git_rest($sub, @rest);
-    check_pull(\@dirs, @rest) if $sub eq "pull";
-    check_push(\@dirs, map { $_->{t} } @rest) if $sub eq "push";
-    block("force-push") if $sub eq "remote" && grep { $_->{t} =~ /\A--mirror(?:=|\z)/ } @rest;
-  }
-
-  sub unwrapped {
-    my ($args) = @_;
-    my $i = 0;
-    while ($i < @$args) {
-      my ($t, $name) = @{ $args->[$i] }{qw(t name)};
-      if ($i > 0 && $t =~ /\A([A-Za-z_]\w*)=/) {
-        guard_name($1);
-        $i++;
-        next;
-      }
-      block("expansion") unless defined $name;
-      last unless $WRAPPERS{$name};
-      return scalar @$args if $name eq "command" && $i < $#$args && $args->[$i + 1]{t} =~ /\A-[vV]\z/;
-      $i = past_options($args, $i + 1, $WRAPPERS{$name});
-      $i++ if $name eq "timeout" || $name eq "script";
-    }
-    return $i;
-  }
-
-  sub run_by {
-    my ($args, $i, $runner) = @_;
-    my $k = past_options($args, $i + 1, $RUNNERS{$runner});
-    my ($verb, @more) = map { $_->{t} } @$args[$k .. $#$args];
-    if (!defined $verb) {
-      block("package-manager") if $runner eq "bundle" && !grep { $_->{t} =~ /\A(?:--version|-v|--help|-h)\z/ } @$args;
-      return $k;
-    }
-    $verb = $BUNDLE_VERBS{$verb} // $verb if $runner eq "bundle";
-    check_verb($runner, $verb, @more);
-    return $verb =~ /\A(?:exec|run|x)\z/ ? past_options($args, $k + 1, $RUNNERS{$runner}) : $k;
-  }
-
-  sub node_script {
-    my ($args, $i) = @_;
-    my $k = past_options($args, $i + 1, \%NODE_VALUE);
-    my @options = map { $_->{t} } @$args[$i + 1 .. $k - 1];
-    block("node --test") if grep { $_ eq "--test" } @options;
-    return (grep { /\A(?:-e|--eval|-p|--print|-pe)\z/ } @options) ? scalar @$args : $k;
-  }
-
-  sub check_argv {
-    my ($args, $stdin) = @_;
-    my $i = unwrapped($args);
-    return if $i >= @$args;
-    my $word = $args->[$i]{name};
-    my @after = @$args[$i + 1 .. $#$args];
-    my @rest = map { $_->{t} } @after;
-    return check_shell($stdin, @after) if $SHELLS{$word};
-    return check_argv(\@after) if $word eq "." || $word eq "source";
-    return check_text(join " ", @rest) if $word eq "eval";
-    return find_execs(@after) if $word eq "find";
-    return if check_launcher($args, $i, $word);
-    change_folder(@after) if $word =~ /\A(?:cd|pushd|popd)\z/;
-    check_text($rest[0]) if $word eq "trap" && @rest > 1;
-    block("git-write") if writes_git($word, @after);
-    block("in-place") if in_place($word, @rest);
-    if ($RUNNERS{$word}) {
-      $i = run_by($args, $i, $word);
-      return if $i >= @$args;
-      block("expansion") unless defined $args->[$i]{name};
-      ($word = $args->[$i]{name}) =~ s/\@.*//s;
-    }
-    if ($word eq "node" || $word eq "tsx") {
-      my $k = node_script($args, $i);
-      return if $word eq "tsx" || $k >= @$args;
-      block("expansion") unless defined $args->[$k]{name};
-      ($word = $args->[$k]{name}) =~ s/\.[^.]*js\z//;
-      $i = $k;
-    }
-    if ($word eq "ruby") {
-      $i = ruby_script($args, $i + 1);
-      return if $i >= @$args;
-      block("expansion") unless defined $args->[$i]{name};
-      $word = $args->[$i]{name};
-      block("rails test") if $word =~ /\A(?:test_.*|.*_test)\.rb\z/s;
-    }
-    return check_git($args, $i) if $word eq "git";
-    return check_python($args, $i) if $word =~ /\Apython[0-9.]*\z/;
-    check_installer($args, $i, $word);
-    @after = @$args[$i + 1 .. $#$args];
-    @rest = map { $_->{t} } @after;
-    block("stamp-rules") if $word eq "stamp-rules";
-    block("rerun") if $word =~ /\A(?:ci|_root-tests)\z/ && grep { $_ eq "--force" } @rest;
-    block_tool($word, @rest);
-    block("playwright test") if $word eq "playwright" && @rest && $rest[0] eq "test";
-    block("rails test") if $word eq "rails" && @rest && $rest[0] =~ /\A(?:test|t)(?::|\z)/;
-    check_rake(@after) if $word eq "rake" || ($word eq "rails" && @rest && !$RAILS_THOR{ $rest[0] });
-  }
-
-  sub check_stmt {
-    my ($stmt, $src, $comsub) = @_;
-    for my $redir (@{ $stmt->{Redirs} || [] }) {
-      if ($redir->{Hdoc}) {
-        check_heredoc_end($redir, $src, $comsub);
-        next;
-      }
-      my $target = word_info($redir->{Word})->{t};
-      my $op = substr($src, $redir->{OpPos}{Offset}, 2);
-      block("git-write") if $op =~ /\A(?:>(?!&)|&>)/ && git_held(in_folder($target));
-      block("session-folder") if $target =~ $SESSION_FOLDER;
-    }
-    my $cmd = $stmt->{Cmd};
-    for my $assign (@{ $cmd->{Assigns} || [] }, $cmd->{Type} eq "DeclClause" ? @{ $cmd->{Args} || [] } : ()) {
-      guard_name($assign->{Name}{Value}) if $assign->{Name};
-    }
-    return unless $cmd->{Type} eq "CallExpr" && $cmd->{Args};
-    my @args = map { word_info($_) } @{ $cmd->{Args} };
-    block("saved-pass") if grep { $_->{t} =~ m{/ci-passes(?:/|\z)} } @args;
-    block("session-folder") if grep { $_->{t} =~ $SESSION_FOLDER } @args;
-    check_argv(\@args, stdin_script($stmt, $src));
-  }
-
-  sub walk {
-    my ($node, $src, $comsub) = @_;
-    if (ref $node eq "ARRAY") {
-      walk($_, $src, $comsub) for @$node;
-      return;
-    }
-    return unless ref $node eq "HASH";
-    my $type = $node->{Type} // "";
-    local $folder = $folder if $type =~ /\A(?:Subshell|CmdSubst|ProcSubst|FuncDecl)\z/;
-    $comsub = 1 if $type eq "CmdSubst" || $type eq "ProcSubst";
-    check_stmt($node, $src, $comsub) if ref $node->{Cmd} eq "HASH";
-    walk($node->{$_}, $src, $comsub) for sort keys %$node;
-  }
-
-  my ($src, $lib) = @ARGV;
-  require "$lib/$_.pl" for qw(programs git);
-  walk(parse_sh($src), $src, 0);
-' "$command" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib")"; then
-  echo "require-bin hook: could not check the command" >&2
+block() {
+  local say
+  case "$1" in
+    parse) say="the hook could not read this command the way bash does; write it as plain bash." ;;
+    check-skip) say="CI and FLOW_CHECKED_APP make the bin/ scripts skip their toolchain and package checks; run the command without them." ;;
+    git-config) say="this git setting or variable can make git run another program; run git without it, or with a -c key such as user.*, color.* or core.quotepath." ;;
+    git-write) say="writing into .git/ by hand can change what git runs or where it pushes; use git commands instead." ;;
+    git-unknown) say="that is not one of git's own commands; write out the git command an alias stands for." ;;
+    expansion) say="a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in grep -n \"\$name\" README.md." ;;
+    stamp-rules) say="only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." ;;
+    rerun) say="bin/ci --force makes steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." ;;
+    saved-pass) say=".git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." ;;
+    session-folder) say="nothing in bin/ wipes the scratchpad in Claude Code's session folder, so files stay there; run bin/scratch and use the folder it prints." ;;
+    in-place) say="sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." ;;
+    force-push) say="a force push rewrites history others may have; push without forcing." ;;
+    commit) say="commit with bin/commit <branch>, the message on its standard input, which runs bin/ci first, not git commit directly." ;;
+    merge) say="git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch>, the message on its standard input, which runs bin/ci first." ;;
+    pull-rebase) say="git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." ;;
+    reset) say="git reset moves the branch or drops what is staged; leave the tree as it is, since bin/commit stages what it commits." ;;
+    discard) say="git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." ;;
+    package-manager) say="npm, uv and bundle run tests, scripts and installs only through bin/ (bin/test, bin/ci, bin/dependencies); read-only subcommands such as view, ls and outdated stay open." ;;
+    *) say="call the bin/ script that wraps $1 (bin/ci --changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $1 directly." ;;
+  esac
+  echo "Blocked: $say" >&2
   exit 2
-fi
+}
 
-case "$blocked" in
-  "") exit 0 ;;
-  parse)
-    echo "Blocked: the hook could not read this command the way bash does; write it as plain bash." >&2
-    ;;
-  check-skip)
-    echo "Blocked: CI and FLOW_CHECKED_APP make the bin/ scripts skip their toolchain and package checks; run the command without them." >&2
-    ;;
-  git-config)
-    echo "Blocked: this git setting or variable can make git run another program; run git without it, or with a -c key such as user.*, color.* or core.quotepath." >&2
-    ;;
-  git-write)
-    echo "Blocked: writing into .git/ by hand can change what git runs or where it pushes; use git commands instead." >&2
-    ;;
-  git-unknown)
-    echo "Blocked: that is not one of git's own commands; write out the git command an alias stands for." >&2
-    ;;
-  expansion)
-    echo "Blocked: a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in grep -n \"\$name\" README.md." >&2
-    ;;
-  stamp-rules)
-    echo "Blocked: only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." >&2
-    ;;
-  rerun)
-    echo "Blocked: bin/ci --force makes steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
-    ;;
-  saved-pass)
-    echo "Blocked: .git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." >&2
-    ;;
-  session-folder)
-    echo "Blocked: nothing in bin/ wipes the scratchpad in Claude Code's session folder, so files stay there; run bin/scratch and use the folder it prints." >&2
-    ;;
-  in-place)
-    echo "Blocked: sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." >&2
-    ;;
-  force-push)
-    echo "Blocked: a force push rewrites history others may have; push without forcing." >&2
-    ;;
-  commit)
-    echo "Blocked: commit with bin/commit <branch>, the message on its standard input, which runs bin/ci first, not git commit directly." >&2
-    ;;
-  merge)
-    echo "Blocked: git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch>, the message on its standard input, which runs bin/ci first." >&2
-    ;;
-  pull-rebase)
-    echo "Blocked: git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." >&2
-    ;;
-  reset)
-    echo "Blocked: git reset moves the branch or drops what is staged; leave the tree as it is, since bin/commit stages what it commits." >&2
-    ;;
-  discard)
-    echo "Blocked: git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." >&2
-    ;;
-  package-manager)
-    echo "Blocked: npm, uv and bundle run tests, scripts and installs only through bin/ (bin/test, bin/ci, bin/dependencies); read-only subcommands such as view, ls and outdated stay open." >&2
-    ;;
-  *)
-    echo "Blocked: call the bin/ script that wraps $blocked (bin/ci --changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $blocked directly." >&2
-    ;;
+has() {
+  local want="$1" word
+  shift
+  for word in "$@"; do
+    [[ ! "${word:1}" =~ $want ]] || return 0
+  done
+  return 1
+}
+
+skip_options() {
+  local values=" $1 "
+  shift
+  SKIP=0
+  while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    if [[ "$values" == *" ${1:1} "* ]] && [ "$#" -gt 1 ]; then
+      SKIP=$((SKIP + 1))
+      shift
+    fi
+    SKIP=$((SKIP + 1))
+    shift
+  done
+}
+
+name_operands() {
+  local word
+  NAMED=()
+  for word in "$@"; do
+    [[ "${word:1}" == -* ]] || NAMED+=("${word:1}")
+  done
+}
+
+known() { [ "${1:0:1}" != "?" ] || block expansion; }
+literal() { [ "${1:0:1}" = l ] || block expansion; }
+
+name_of() {
+  NAME="${1:1}"
+  NAME="${NAME##*/}"
+}
+
+first_of() {
+  FIRST="${1-l}"
+  FIRST="${FIRST:1}"
+}
+
+guard_name() {
+  case "$1" in
+    CI | FLOW_CHECKED_APP) block check-skip ;;
+    GIT_CONFIG | GIT_CONFIG_GLOBAL | GIT_CONFIG_SYSTEM | GIT_CONFIG_COUNT | GIT_CONFIG_PARAMETERS | GIT_CONFIG_KEY_* | GIT_CONFIG_VALUE_* | \
+      GIT_EXTERNAL_DIFF | GIT_EDITOR | GIT_SEQUENCE_EDITOR | GIT_SSH | GIT_SSH_COMMAND | GIT_PROXY_COMMAND | GIT_ASKPASS | GIT_EXEC_PATH)
+      block git-config
+      ;;
+  esac
+}
+
+guard_path() {
+  [[ ! "$1" =~ /claude-[0-9]+/(.*/)?scratchpad(/|$) ]] || block session-folder
+}
+
+git_held() {
+  local path="$1"
+  [[ "$folder/" != *.git/* ]] || path="$folder/$path"
+  [[ "$path" =~ (^|/)\.git/+((hooks|ci-passes)(/|$)|config$) ]]
+}
+
+change_folder() {
+  name_operands "$@"
+  [ "${#NAMED[@]}" -gt 0 ] || return 0
+  on_branch=""
+  case "${NAMED[0]}" in
+    [/~$]*) folder="${NAMED[0]}" ;;
+    *) folder="${folder:-.}/${NAMED[0]}" ;;
+  esac
+}
+
+config_ok() {
+  case "$1" in
+    user.* | color.* | advice.* | log.* | column.* | i18n.* | status.* | format.* | init.* | fetch.*) return 0 ;;
+    core.quote[pP]ath | core.abbrev | core.autocrlf | core.safecrlf | protocol.version | push.default | safe.directory) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_setting() {
+  case "$1" in
+    core.pager= | core.pager=cat | pager.*=false | pager.*=cat) ;;
+    *) config_ok "${1%%=*}" || block git-config ;;
+  esac
+}
+
+check_config() {
+  local reads=0 writes=0
+  while [ "$#" -gt 0 ]; do
+    case "${1:1}" in
+      --get | --get-all | --get-regexp | --get-urlmatch | --list | -l | get | list) reads=1 ;;
+      --add | --replace-all | --unset | --unset-all | --rename-section | --remove-section | set | unset | rename-section | remove-section) writes=1 ;;
+      -f | -t | --file | --blob | --type | --default | --comment | --value | --url) shift ;;
+      -*) ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [ "$writes" -eq 1 ] || { [ "$#" -gt 1 ] && [ "$reads" -eq 0 ]; } || return 0
+  literal "${1:-?}"
+  config_ok "${1:1}" || block git-config
+}
+
+check_merge() {
+  [ "$#" -ne 1 ] || [[ ! "${1:1}" =~ ^--(abort|quit|continue)$ ]] || return 0
+  while [ "$#" -gt 0 ]; do
+    skip_options "-m -F -s -X --file --strategy --strategy-option --into-name --cleanup" "$@"
+    shift "$SKIP"
+    [ "$#" -gt 0 ] || return 0
+    literal "$1"
+    [[ "${1:1}" =~ ^([^/]+/)?main$ ]] || block merge
+    shift
+  done
+}
+
+check_pull() {
+  local ref refs=()
+  ! has '^(-r|--rebase)(=([^f].*)?)?$' "$@" || block pull-rebase
+  while [ "$#" -gt 0 ]; do
+    skip_options "-s -X -o -j --strategy --strategy-option --server-option --jobs --depth --deepen" "$@"
+    shift "$SKIP"
+    [ "$#" -gt 0 ] || break
+    refs+=("${1:1}")
+    shift
+  done
+  for ref in ${refs[@]+"${refs[@]:1}"}; do
+    [[ ! "$ref" =~ \$|^\+?((refs/)?heads/)?(main|HEAD)(:|$) ]] || continue
+    [ -n "$on_branch" ] ||
+      on_branch="$(git -C "${folder:-.}" ${dirs[@]+"${dirs[@]}"} symbolic-ref --short HEAD 2>/dev/null)" || on_branch=other
+    [ "$on_branch" != main ] || block merge
+  done
+}
+
+check_git() {
+  local sub dirs=()
+  while [ "$#" -gt 0 ]; do
+    literal "$1"
+    case "${1:1}" in
+      -c)
+        literal "${2:-?}"
+        check_setting "${2:1}"
+        shift
+        ;;
+      -C | --git-dir | --work-tree)
+        first_of "${@:2}"
+        dirs+=("${1:1}" "$FIRST")
+        shift
+        ;;
+      -*) ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [ "$#" -gt 0 ] || return 0
+  sub="${1:1}"
+  shift
+  first_of "$@"
+  case "$sub" in
+    commit) block commit ;;
+    reset) block reset ;;
+    restore) block discard ;;
+    config) check_config "$@" ;;
+    merge) check_merge "$@" ;;
+    pull) check_pull "$@" ;;
+    push) ! has '^(\+|--force|--mirror$|-[^-o]*f)' "$@" || block force-push ;;
+    remote) ! has '^--mirror(=|$)' "$@" || block force-push ;;
+    stash) [[ "$FIRST" =~ ^(list|show)$ ]] || block discard ;;
+    clean) has '^(--dry-run$|-[^-e]*n)' "$@" || block discard ;;
+    branch) ! has '^-[a-zA-Z]*[fMC]|^--force$' "$@" || block commit ;;
+    worktree)
+      ! has '^-[a-zA-Z]*B' "$@" || block commit
+      [ "$FIRST" != remove ] || ! has '^-[a-zA-Z]*f|^--force$' "$@" || block discard
+      ;;
+    switch | checkout)
+      ! has '^-[a-zA-Z]*[BC]|^--force-create' "$@" || block commit
+      name_operands "$@"
+      on_branch=other
+      [ "${NAMED[*]-}" != main ] || on_branch=main
+      if [ "$sub" = switch ]; then
+        ! has '^-[a-zA-Z]*f|^--(force|discard-changes)$' "$@" || block discard
+      elif ! has '^-b$' "$@" || has '^-([^bq-]|-[^q]|-$|[bq].)' "$@"; then
+        block discard
+      fi
+      ;;
+    cherry-pick | revert | am | rebase) [[ "$# $FIRST" =~ ^1\ --(abort|quit)$ ]] || block commit ;;
+    update-ref | history | filter-branch | filter-repo | replace) block commit ;;
+    *) git --list-cmds=main,others | grep -xF -- "$sub" >/dev/null || block git-unknown ;;
+  esac
+}
+
+check_npm() {
+  local verb="$1"
+  shift
+  name_operands "$@"
+  case "$verb" in
+    exec | x)
+      skip_options "$NPM_VALUES" "$@"
+      shift "$SKIP"
+      run_package "$@"
+      ;;
+    install | i)
+      has '^(-g|--global)$' "$@" && [[ "${NAMED[*]-}" =~ ^npm(@[^ ]*)?$ ]] || block package-manager
+      ;;
+    version) [ "${#NAMED[@]}" -eq 0 ] || block package-manager ;;
+    audit) ! has '^fix$' "$@" || block package-manager ;;
+    access | adduser | add-user | bugs | issues | cache | completion | config | c | deprecate | diff | dist-tag | dist-tags | docs | home | \
+      doctor | explain | why | find-dupes | fund | get | help | help-search | init | create | ll | la | login | logout | ls | list | org | \
+      outdated | owner | author | pack | ping | pkg | prefix | profile | query | repo | root | sbom | search | find | s | se | set | star | \
+      stars | team | token | undeprecate | unstar | view | info | show | v | whoami | trust | hook) ;;
+    *) block package-manager ;;
+  esac
+}
+
+check_uv() {
+  local verb="$1"
+  shift
+  name_operands "$@"
+  case "$verb ${NAMED[0]-}" in
+    "run "*)
+      skip_options "$UV_VALUES" "$@"
+      shift "$SKIP"
+      run_words "$@"
+      ;;
+    "sync "* | "add "* | "remove "* | "lock "*) has '^--(check|dry-run)$' "$@" || block package-manager ;;
+    "pip install" | "pip uninstall" | "pip sync" | "pip compile" | "tool install" | "tool upgrade") block package-manager ;;
+  esac
+}
+
+check_bundle() {
+  local all=("$@")
+  skip_options "--gemfile -j --jobs -r --retry --path --with --without" "$@"
+  shift "$SKIP"
+  first_of "$@"
+  case "$FIRST" in
+    "") has '^(--version|-v|--help|-h)$' ${all[@]+"${all[@]}"} || block package-manager ;;
+    install | i | update | add | lock | remove | clean | cache | package | pack | binstubs) block package-manager ;;
+    exec | e) run_words "${@:2}" ;;
+  esac
+}
+
+run_package() {
+  [ "$#" -gt 0 ] || return 0
+  known "$1"
+  name_of "$1"
+  run_words "l${NAME%%@*}" "${@:2}"
+}
+
+check_node() {
+  skip_options "-r --require --import --loader --env-file" "$@"
+  ! has '^--test$' "${@:1:$SKIP}" || block "node --test"
+  ! has '^(-e|--eval|-p|--print|-pe)$' "${@:1:$SKIP}" || return 0
+  shift "$SKIP"
+  [ "$#" -gt 0 ] || return 0
+  known "$1"
+  name_of "$1"
+  check_tool "${NAME%.*js}" "${@:2}"
+}
+
+check_ruby() {
+  while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    [[ ! "${1:1}" =~ ^-[^-IrCE]*e ]] || return 0
+    [[ ! "${1:1}" =~ ^-[^-IrCE]*[IrCE]$ ]] || [ "$#" -eq 1 ] || shift
+    shift
+  done
+  [ "$#" -gt 0 ] || return 0
+  known "$1"
+  name_of "$1"
+  [[ ! "$NAME" =~ (^test_.*|_test)\.rb$ ]] || block "rails test"
+  run_words "$@"
+}
+
+check_python() {
+  while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    if [[ "${1:1}" =~ ^-[^-m]*m(.*)$ ]]; then
+      shift
+      [ -z "${BASH_REMATCH[1]}" ] || set -- "l${BASH_REMATCH[1]}" "$@"
+      [ "$#" -gt 0 ] || return 0
+      literal "$1"
+      check_installer "$@"
+      check_tool "${1:1}" "${@:2}"
+      return 0
+    fi
+    shift
+  done
+}
+
+check_installer() {
+  [[ "${1:1}" =~ ^(pipx?|gem)[0-9.]*$ ]] || return 0
+  shift
+  name_operands "$@"
+  [[ ! "${NAMED[0]-}" =~ ^(install|uninstall|update)$ ]] || block package-manager
+}
+
+check_tasks() {
+  local word tasks=()
+  for word in "$@"; do
+    [[ "${word:1}" =~ ^[A-Za-z_]+= ]] || tasks+=("$word")
+  done
+  [ "${#tasks[@]}" -gt 0 ] || block "rake test"
+  ! has '^zeitwerk:check$' "${tasks[@]}" || block "zeitwerk:check"
+  ! has '^(test|default)(:|\[|$)' "${tasks[@]}" || block "rake test"
+}
+
+check_tool() {
+  local name="$1" word
+  shift
+  first_of "$@"
+  case "$name" in
+    bun | bunx | biome | tsc | eslint | prettier | vitest | jest | c8 | ruff | pytest | mypy | rubocop | brakeman | rspec | minitest | cargo | \
+      swift | swift-format | xcodebuild | shellcheck | shfmt | markdownlint-cli2 | svelte-check | bundler-audit | bundle-audit | rustfmt | \
+      cargo-fmt | cargo-clippy | cargo-llvm-cov | coverage)
+      [[ "$# $FIRST" =~ ^1\ --?(version|help)$ ]] || block "$name"
+      ;;
+    playwright) [ "$FIRST" != test ] || block "playwright test" ;;
+    stamp-rules) block stamp-rules ;;
+    ci | _root-tests) ! has '^--force$' "$@" || block rerun ;;
+    rake)
+      for word in "$@"; do
+        literal "$word"
+      done
+      check_tasks "$@"
+      ;;
+    rails)
+      case "$FIRST" in
+        test | test:* | t) block "rails test" ;;
+        "" | generate | g | destroy | d | runner | r | new | plugin | help) ;;
+        *) check_tasks "$@" ;;
+      esac
+      ;;
+  esac
+}
+
+check_edit() {
+  local want words=()
+  case "$1" in
+    sed | gsed) want='^-[^-efl]*[iI]|^--in-place(=|$)' ;;
+    awk | gawk) want='^(-i|--include=)?inplace$' ;;
+    *) want='^-[^-IMmxCdDVFeErKWT]*i' ;;
+  esac
+  if [ "$1" = perl ] || [ "$1" = ruby ]; then
+    shift
+    while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+      words+=("$1")
+      shift
+    done
+    set -- ruby ${words[@]+"${words[@]}"}
+  fi
+  ! has "$want" "${@:2}" || block in-place
+}
+
+check_writer() {
+  local word name="$1"
+  shift
+  name_operands "$@"
+  [ "${#NAMED[@]}" -gt 0 ] || return 0
+  case "$name" in
+    cp | ln | install) NAMED=("${NAMED[${#NAMED[@]} - 1]}") ;;
+  esac
+  for word in "${NAMED[@]}"; do
+    ! git_held "$word" || block git-write
+  done
+}
+
+check_shell() {
+  local code=0 letters
+  while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    letters="${1:2}"
+    [[ "$letters" != -* ]] || letters=""
+    [[ "$letters" != *n* ]] || return 0
+    [[ "$letters" != *c* ]] || code=1
+    [[ "$letters" != *[oO] ]] || shift
+    shift
+  done
+  if [ "$#" -eq 0 ]; then
+    check_text "$stdin"
+  elif [ "$code" -eq 1 ]; then
+    literal "$1"
+    check_text "${1:1}"
+  else
+    run_words "$@"
+  fi
+}
+
+check_find() {
+  local run
+  while [ "$#" -gt 0 ]; do
+    if [[ "${1:1}" =~ ^-(exec|ok)(dir)?$ ]]; then
+      run=()
+      while [ "$#" -gt 1 ] && [[ "${2:1}" != [\;+] ]]; do
+        shift
+        run+=("$1")
+      done
+      run_words ${run[@]+"${run[@]}"}
+    fi
+    shift
+  done
+}
+
+wrapper_values() {
+  case "$1" in
+    command | nohup | builtin | setsid) VALUES="" ;;
+    arch) VALUES="-arch -d -e" ;;
+    caffeinate) VALUES="-t -w" ;;
+    sudo) VALUES="-u -g -C -D -h -p -r -R -t -T -U" ;;
+    time) VALUES="-o -f" ;;
+    stdbuf) VALUES="-i -o -e" ;;
+    nice) VALUES="-n" ;;
+    timeout) VALUES="-s -k" ;;
+    exec) VALUES="-a" ;;
+    xargs) VALUES="-a -d -E -I -J -L -n -P -R -S -s" ;;
+    env) VALUES="-u -C -P -S" ;;
+    script) VALUES="-c -t -T -I -O -B -E -m" ;;
+    *) return 1 ;;
+  esac
+}
+
+NPM_VALUES="-C --prefix -w --workspace --registry --loglevel --omit --include --cache --userconfig --tag --otp --depth --package"
+UV_VALUES="--extra --group --no-group --only-group --env-file --with --with-editable --with-requirements --package --python-platform --index \
+--default-index --index-url --extra-index-url --cache-dir -p --python --directory --project --config-file --from -c --constraints"
+
+run_words() {
+  local name
+  while [ "$#" -gt 0 ]; do
+    if [[ "${1:1}" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]]; then
+      guard_name "${BASH_REMATCH[1]}"
+      shift
+      continue
+    fi
+    known "$1"
+    name_of "$1"
+    name="$NAME"
+    wrapper_values "$name" || break
+    shift
+    first_of "$@"
+    [[ "$name $FIRST" != "command "-[vV] ]] || return 0
+    skip_options "$VALUES" "$@"
+    shift "$SKIP"
+    case "$name" in
+      timeout | script) [ "$#" -eq 0 ] || shift ;;
+    esac
+  done
+  [ "$#" -gt 0 ] || return 0
+  shift
+  first_of "$@"
+  case "$name" in
+    sh | bash | zsh | dash) check_shell "$@" ;;
+    . | source) run_words "$@" ;;
+    eval) check_text "$(printf '%s ' "${@#?}")" ;;
+    trap) [ "$#" -lt 2 ] || check_text "${1:1}" ;;
+    find) check_find "$@" ;;
+    cd | pushd | popd) change_folder "$@" ;;
+    cp | mv | ln | install | tee | rm) check_writer "$name" "$@" ;;
+    sed | gsed | awk | gawk | perl) check_edit "$name" "$@" ;;
+    ruby)
+      check_edit ruby "$@"
+      check_ruby "$@"
+      ;;
+    rustup | rbenv | poetry | pipx)
+      case "$name $FIRST" in
+        "rustup run") run_words "${@:3}" ;;
+        "rbenv exec" | "poetry run" | "pipx run") run_words "${@:2}" ;;
+        *) check_installer "l$name" "$@" ;;
+      esac
+      ;;
+    npm)
+      skip_options "$NPM_VALUES" "$@"
+      shift "$SKIP"
+      [ "$#" -eq 0 ] || check_npm "${1:1}" "${@:2}"
+      ;;
+    uv)
+      skip_options "$UV_VALUES" "$@"
+      shift "$SKIP"
+      [ "$#" -eq 0 ] || check_uv "${1:1}" "${@:2}"
+      ;;
+    bundle) check_bundle "$@" ;;
+    npx | uvx | xcrun)
+      case "$name" in
+        npx) VALUES="-p $NPM_VALUES" ;;
+        uvx) VALUES="$UV_VALUES" ;;
+        *) VALUES="--sdk -sdk --toolchain -toolchain" ;;
+      esac
+      skip_options "$VALUES" "$@"
+      shift "$SKIP"
+      run_package "$@"
+      ;;
+    node) check_node "$@" ;;
+    tsx) ! has '^--test$' "${1:-l}" || block "node --test" ;;
+    git) check_git "$@" ;;
+    python*) check_python "$@" ;;
+    pip* | gem) check_installer "l$name" "$@" ;;
+    *) check_tool "$name" "$@" ;;
+  esac
+}
+
+check_redirect() {
+  local at="${1%% *}" word="${1#* }" op
+  op="${src:at:3}"
+  case "$op" in
+    "<<<") [ "${word:0:1}" != l ] || stdin="${word:1}" ;;
+    ">&"*) ;;
+    ">"* | "&>"*) ! git_held "${word:1}" || block git-write ;;
+  esac
+  guard_path "${word:1}"
+}
+
+check_text() {
+  local src="$1" records line stdin="" words=()
+  records="$(command_words "$src")" || block parse
+  while IFS= read -r line; do
+    line="${line//$'\001'/$'\n'}"
+    case "$line" in
+      =*) guard_name "${line:1}" ;;
+      ">"*) check_redirect "${line:1}" ;;
+      Hl*) stdin="${line:2}" ;;
+      A*)
+        guard_path "${line:2}"
+        [[ ! "${line:2}" =~ /ci-passes(/|$) ]] || block saved-pass
+        words+=("${line:1}")
+        ;;
+      E)
+        run_words ${words[@]+"${words[@]}"}
+        words=()
+        stdin=""
+        ;;
+    esac
+  done <<<"$records"
+}
+
+check_request() {
+  local command
+  command="$(jq -r '.tool_input.command // empty')"
+  check_text "$command"
+}
+
+set +e
+(
+  set -e
+  check_request
+)
+rc=$?
+set -e
+case "$rc" in
+  0 | 2) exit "$rc" ;;
 esac
+echo "require-bin hook: could not check the command" >&2
 exit 2

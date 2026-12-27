@@ -80,6 +80,10 @@ set -euo pipefail
 for arg in "$@"; do
   case "$arg" in
     --coverage.reportsDirectory=*) dir="${arg#*=}" ;;
+    --json=*)
+      jq -n --arg file "$PWD/${LISTED:-tests/a.test.ts}" '[{file: $file}]' >"${arg#*=}"
+      exit 0
+      ;;
   esac
 done
 jq -n --arg file "$PWD/src/a.ts" --argjson pct "$PCT" '{($file): ({pct: $pct} as $p | {functions: $p, lines: $p, branches: $p, statements: $p})}' \
@@ -88,8 +92,7 @@ jq -n --arg file "$PWD/src/a.ts" '{($file): {s: ([range(12)] | map({key: "\(.)",
   statementMap: ([range(12)] | map({key: "\(.)", value: {start: {line: (. + 1)}}}) | from_entries),
   f: {"0": 0}, fnMap: {"0": {loc: {start: {line: 40}}}}, b: {"0": [1, 0]},
   branchMap: {"0": {locations: [{start: {line: 50}}, {start: {line: 51}}]}}}}' >"$dir/coverage-final.json"
-printf '%s\n' "${RESULTS:-{\}}" | jq --arg name "$PWD/tests/a.test.ts" \
-  '{numPassedTests: 3, testResults: [{name: $name}]} + .' >"$dir/results.json"
+printf '{ "numPassedTests": 3 }\n' >"$dir/results.json"
 EOF
   chmod +x "$app/node_modules/.bin/vitest"
   PCT=100 run_log vitest_probe "$app" --all
@@ -99,10 +102,10 @@ EOF
   assert_rc 1 "a Vitest run below 100%"
   grep -qxE "bin/test: src/a.ts at 99.50 functions, .* \(need 100% each\); not covered: line 1, 2, 40, 51" "${LAST_LOG}" ||
     die "the Vitest run did not name the source below the bar and its uncovered lines"
-  PCT=100 RESULTS='{ "testResults": [] }' run_log vitest_probe "$app" --all
+  PCT=100 LISTED=other.test.ts run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run that leaves a test file out"
-  grep -qF "Vitest never ran tests/a.test.ts" "${LAST_LOG}" || die "the Vitest run did not name the test file left out"
-  PCT=100 RESULTS='{ "testResults": [] }' run_log vitest_probe "$app" --all -t one
+  grep -qF "Vitest never runs tests/a.test.ts" "${LAST_LOG}" || die "the Vitest run did not name the test file left out"
+  PCT=100 LISTED=other.test.ts run_log vitest_probe "$app" --all -t one
   assert_rc 0 "a Vitest run told which tests to run"
   rm "$app/tests/a.test.ts"
   PCT=100 run_log vitest_probe "$app" --all

@@ -167,6 +167,7 @@ prime_repo() {
   local repo="$1"
   shift
   printf '# Project\n' >"$repo/CLAUDE.md"
+  printf '%s\n' shell typescript svelte python ruby rust swift >"$repo/.languages"
   copy_listed "$repo" . "$@"
   prime_settings "$@" >"$repo/.claude/settings.json"
   "$SHIPPED/bin/copy-list" --attributes "$@" >"$repo/.gitattributes"

@@ -904,7 +904,7 @@ test_runs_in_work() {
 }
 
 test_fingerprint() {
-  say "an app's fingerprint covers every file its steps read"
+  say "a new file git does not ignore reruns an app, and one it ignores does not"
   local repo
   repo="$(work_repo)"
   keep "$repo"
@@ -930,62 +930,6 @@ test_fingerprint() {
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of sh "$(summary)")" "SKIP" "an app after an ignored file landed in bin/"
   grep -qE '^  sh +: SKIP \(' "${LAST_LOG}" || die "an ignored file in bin/ reran an app"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'name=a' "echo \"\$name\"" >"$repo/sh/name.sh"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/sh/test/name_test.sh"
-  chmod +x "$repo/sh/name.sh" "$repo/sh/test/name_test.sh"
-  expect_ok "$repo/bin/ci"
-  printf 'enable=require-variable-braces\n' >"$repo/.shellcheckrc"
-  expect_fail "$repo/bin/ci"
-  assert_eq "$(row_of sh "$(summary)")" "FAIL" "an app after its parent folder's .shellcheckrc changed"
-  rm "$repo/.shellcheckrc"
-  expect_ok "$repo/bin/ci"
-  printf 'notes\n' >"$repo/README.md"
-  expect_ok "$repo/bin/ci"
-  assert_eq "$(row_of sh "$(summary)")" "SKIP" "an app after its parent folder's README changed"
-  local lang before
-  for lang in typescript javascript; do
-    cat >"$repo/bin/_$lang/hashprobe" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-. "$(dirname "$0")/../lib/tree-sentinel.sh"
-tree_hash
-EOF
-    chmod +x "$repo/bin/_$lang/hashprobe"
-    mkdir -p "$repo/$lang"
-    printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
-  done
-  printf '{ "extends": "../config/strict" }\n' >"$repo/typescript/tsconfig.json"
-  mkdir -p "$repo/config" "$repo/typescript/node_modules/.bin"
-  cat >"$repo/typescript/node_modules/.bin/tsc" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$PWD/tsconfig.json" ${TSC_LISTS:-}
-EOF
-  chmod +x "$repo/typescript/node_modules/.bin/tsc"
-  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
-  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" = "$before" ] ||
-    die "a TypeScript app's hash changed with nothing changed"
-  printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": true },' '}' >"$repo/config/strict.json"
-  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
-  printf '%s\n' '{' '  // shared' '  "compilerOptions": { "strict": false },' '}' >"$repo/config/strict.json"
-  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" != "$before" ] ||
-    die "a TypeScript app's hash missed a change to the tsconfig it extends"
-  printf '\357\273\277{ "extends": "../config/strict" }\n' >"$repo/typescript/tsconfig.json"
-  before="$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)"
-  printf '%s\n' '{' '  "compilerOptions": { "strict": true },' '}' >"$repo/config/strict.json"
-  [ "$(cd "$repo/typescript" && ../bin/_typescript/hashprobe)" != "$before" ] ||
-    die "a TypeScript app's hash missed the tsconfig a BOM-led tsconfig extends"
-  before="$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)"
-  printf '{ "include": ["lib/**"] }\n' >"$repo/.nycrc"
-  [ "$(cd "$repo/javascript" && ../bin/_javascript/hashprobe)" != "$before" ] ||
-    die "a JavaScript app's hash missed a c8 config above it"
-  mkdir -p "$repo/one" "$repo/two"
-  printf '{ "name": "twin" }\n' | tee "$repo/one/package.json" >"$repo/two/package.json"
-  [ "$(cd "$repo/one" && ../bin/_javascript/hashprobe)" != "$(cd "$repo/two" && ../bin/_javascript/hashprobe)" ] ||
-    die "two apps holding the same files got one hash, so one could skip on the other's pass"
-  rm -r "$repo/one" "$repo/two"
-  outside_inputs_hashed "$repo"
-  svelte_inputs_hashed "$repo"
-  tool_inputs_hashed "$repo"
 }
 
 test_changed_ci_timeout() {

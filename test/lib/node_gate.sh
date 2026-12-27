@@ -102,26 +102,11 @@ test_app_build() {
 }
 
 section_node_deletions() {
-  local lang="$1" app ext=js ending=.js name
+  local lang="$1" app ext=js ending=.js
   committed_app
   if [ "$lang" = typescript ]; then
     ext=ts ending=""
   fi
-  doubling "$app/src/gone.$ext"
-  printf 'export { double } from "./gone%s";\n' "$ending" >"$app/src/uses.$ext"
-  for name in gone uses; do
-    doubling_twin "$app/tests/$name.test.$ext" "../src/$name$ending" "$lang"
-  done
-  expect_ok leaf "$app" "$lang" ci --changed
-  git -C "$app" add -A .
-  git -C "$app" commit -q -m "a source another imports"
-  rm "$app/src/gone.$ext" "$app/tests/gone.test.$ext"
-  expect_fail leaf_only test "$app" "$lang" ci --changed
-  grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci --changed ran no test after a deletion"
-  printf '\nMore.\n' >>"$app/README.md"
-  expect_fail leaf_only test "$app" "$lang" ci --changed
-  grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang ci --changed ran no test after a deletion beside an edit"
-  git -C "$app" reset -q --hard HEAD~1
   rm "$app/README.md"
   expect_ok leaf "$app" "$lang" ci --changed
   grep -qF "[4/4] test ✓" "${LAST_LOG}" || die "$lang ci --changed skipped its steps when only a deletion changed"

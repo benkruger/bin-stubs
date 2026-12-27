@@ -14,7 +14,7 @@ set -euo pipefail
 AUDIT_TOOL="npm audit"
 AUDIT_FINDS="a moderate or worse advisory"
 CHANGED_TESTS=sources
-RETEST_DELETED=1
+EVERY_RUN=(--settings)
 STEP_WARNINGS="$NODE_WARNINGS"
 TEST_FLAGS=(--all)
 

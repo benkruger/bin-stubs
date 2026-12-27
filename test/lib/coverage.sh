@@ -62,9 +62,14 @@ mark_script() {
 }
 
 mark_repo() {
-  local repo="$1" points="$2" path sum id=0 known pids=() pid
-  local -A first=()
+  local repo="$1" points="$2" wanted="$3" path sum id=0 known pids=() pid
+  local -A first=() asked=()
   mkdir -p "$points"
+  if [ "$wanted" != --all ]; then
+    while IFS= read -r path; do
+      asked[$(cksum <"$repo/$path")]=1
+    done <<<"$wanted"
+  fi
   cp "$HERE/lib/hit.pl" "${points%/*}/hits.pl"
   cp "$HERE/lib/hit_jq.sh" "${points%/*}/hits.jq"
   chmod +x "${points%/*}/hits.jq"
@@ -73,6 +78,7 @@ mark_repo() {
     IFS= read -r known <"$repo/$path" || continue
     [ "$known" = '#!/usr/bin/env bash' ] || [ "${path%.pl}" != "$path" ] || continue
     sum="$(cksum <"$repo/$path")"
+    [ "$wanted" = --all ] || [ -n "${asked[$sum]-}" ] || continue
     if [ -n "${first[$sum]-}" ]; then
       printf '%s\t%s\n' "${first[$sum]}" "$path" >>"$points/same"
       continue
@@ -82,7 +88,7 @@ mark_repo() {
     mark_script "$repo" "$points" "$path" "$id" &
     pids+=("$!")
   done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks .claude/hooks .claude/skills ':!tests/run')
-  for pid in "${pids[@]}"; do
+  for pid in ${pids[@]+"${pids[@]}"}; do
     wait "$pid" || return 1
   done
   [ ! -f "$points/same" ] || while IFS=$'\t' read -r known path; do
@@ -103,14 +109,14 @@ marked_repo() {
   git -C "$repo" config user.email bin-stubs@example.com
   git -C "$repo" config user.name bin-stubs
   git -C "$repo" add -A
-  mark_repo "$repo" "$dir/points" || return 1
+  mark_repo "$repo" "$dir/points" "$(<"$BIN_TEST_SHARED/sources")" || return 1
   git -C "$repo" add -A
   git -C "$repo" commit -q -m marked
 }
 
 marked_scripts() {
   local dir="${BIN_TEST_SHARED:-}/marked" tries=0
-  [ -f "${BIN_TEST_SHARED:-}/every-test" ] || return 0
+  [ -f "${BIN_TEST_SHARED:-}/sources" ] || return 0
   if mkdir "$dir" 2>/dev/null; then
     if (set -e && marked_repo "$dir" && shipped_lists "$dir/bin-stubs" "$dir") >"$dir/log" 2>&1; then
       : >"$dir/hits"
@@ -134,7 +140,7 @@ marked_scripts() {
 coverage_findings() {
   local dir="$1"
   LC_ALL=C sort -u "$dir/hits" >"$dir/reached"
-  cat "$dir/points"/*.tsv | awk -F '\t' 'FILENAME == ARGV[1] { hit[$1] = 1; next }
+  find "$dir/points" -name '*.tsv' -exec cat {} + | awk -F '\t' 'FILENAME == ARGV[1] { hit[$1] = 1; next }
     !($1 in hit) { print $2 ":" $3 ": no test runs this " $4 ": " $5 }' "$dir/reached" - | LC_ALL=C sort
 }
 
@@ -210,7 +216,11 @@ SCRIPT
   cp "$repo/bin/tool" "$repo/bin/twin"
   chmod +x "$repo/bin/tool" "$repo/bin/twin"
   git -C "$repo" add bin
-  mark_repo "$repo" "$dir/points"
+  cp -R "$repo" "$WORK/one"
+  mark_repo "$WORK/one" "$WORK/one-marked/points" bin/part.pl
+  [ "$(cut -f 2 "$WORK/one-marked/points"/*.tsv | sort -u)" = bin/part.pl ] || die "a script the run was not given was marked"
+  cmp "$repo/bin/tool" "$WORK/one/bin/tool" || die "a script the run was not given was changed"
+  mark_repo "$repo" "$dir/points" --all
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
   export HITS="$dir/hits"
   assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a\nheredoc a\nnode a\nnode a\nruby a\npython a\nchild a' "what a marked script prints"

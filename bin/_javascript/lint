@@ -18,7 +18,7 @@ biome_files=()
 ungated=0
 for path in "${FILES[@]}"; do
   case "$path" in
-    *.md | tests/lib/*.pl | bin/*.pl | bin/*.txt | .claude/hooks/lib/*.pl) ;;
+    *.md | tests/lib/*.pl | bin/*.pl | bin/*.txt) ;;
     *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.html | *.htm | *.yml | *.yaml | *.scss | \
       *.graphql | *.gql | *.webmanifest) biome_files+=("$path") ;;
     *.less | *.json5 | .babelrc) ;;

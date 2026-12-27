@@ -50,7 +50,7 @@ place() {
   TARGET="$path"
   case "$path" in
     bin/copy-list | bin/survey | bin/_*/survey.txt | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
-    test/* | checks/* | README.md | CLAUDE.md | .gitignore | .ci-knobs | .ci-timeout | .claude/settings.json) GROUP=own ;;
+    test/* | checks/* | README.md | CLAUDE.md | .gitignore | .languages | .ci-inputs | .ci-knobs | .ci-timeout | .claude/settings.json) GROUP=own ;;
     bin/_*/*)
       lang="${path#bin/_}"
       GROUP="${lang%%/*}"

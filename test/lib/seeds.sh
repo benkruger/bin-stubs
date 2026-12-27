@@ -862,18 +862,6 @@ changed_checks() {
   assert_rc 2 "$lang format given an unknown flag"
   grep -qxF "bin/format: unknown argument: --chek" "${LAST_LOG}" || die "$lang format took an unknown flag as a path"
   rm -f "$app/$lint_plant" "$app/${lint_twin:-$lint_plant}"
-  case "$lang" in
-    rust | ios | shell) ;;
-    *) return 0 ;;
-  esac
-  red_file "$app" "$lang"
-  expect_fail leaf "$app" "$lang" ci --changed
-  case "$lang" in
-    rust) grep -qF "test red ... FAILED" "${LAST_LOG}" ;;
-    ios) grep -qF "red()" "${LAST_LOG}" ;;
-    shell) true ;;
-  esac || die "$lang ci --changed did not run its tests"
-  rm -f "$app/tests/red.rs" "$app/Tests/AppTests/RedTests.swift" "$app/red" "$app/test/red_test.sh"
 }
 
 whole_app() {
@@ -1250,9 +1238,7 @@ coverage_gap() {
   fi
   cp "$app/$file" "$WORK/gap.keep"
   printf '%s\n' "$body" >"$app/$file"
-  expect_fail leaf_only test "$app" "$lang" ci --force
-  grep -q "step 'test' failed" "${LAST_LOG}" || die "$lang passed a source below its coverage bar"
-  grep -qE "$report" "${LAST_LOG}" || die "$lang did not report the source below its coverage bar"
+  both_catch "a source below its coverage bar" test "step 'test' failed" "$report"
   mv "$WORK/gap.keep" "$app/$file"
 }
 

@@ -8,6 +8,7 @@ set -euo pipefail
 . "$here/lib/sources.sh"
 
 twins=()
+sources=()
 passed=()
 runner=0
 named=0
@@ -20,6 +21,7 @@ add_source() {
     exit 1
   fi
   twins+=("$twin")
+  sources+=("$1")
 }
 
 tool_only=0
@@ -38,6 +40,7 @@ for arg in "$@"; do
     while IFS= read -r file; do
       if is_test "$file"; then
         twins+=("$file")
+        sources+=("$(source_for_test "$file")")
         found=1
       elif [ -n "$(printf '%s\n' "$file" | shell_sources)" ]; then
         add_source "$file"
@@ -56,6 +59,7 @@ for arg in "$@"; do
       exit 1
     fi
     twins+=("$path")
+    sources+=("$src")
     named=1
   elif [ -f "$path" ] && is_source "$path"; then
     add_source "$path"
@@ -120,7 +124,7 @@ run_twins() {
   local dir i rc fail=0 order=()
   dir="$(tmp_dir bin-shell-test)"
   mkdir "$dir/shared"
-  [ "$record" -eq 0 ] || [ "$#" -gt 0 ] || : >"$dir/shared/every-test"
+  [ "$runner" -eq 0 ] || [ "$#" -gt 0 ] || printf '%s\n' "${sources[@]}" >"$dir/shared/sources"
   mkfifo "$dir/slots"
   exec 3<>"$dir/slots"
   for ((i = 0; i < jobs; i++)); do
@@ -151,41 +155,34 @@ run_twins() {
       fail=1
     fi
   done
-  [ "$fail" -ne 0 ] || [ "$record" -eq 0 ] || export BIN_TEST_SHARED="$dir/shared"
+  [ "$fail" -ne 0 ] || [ "$runner" -eq 0 ] || export BIN_TEST_SHARED="$dir/shared"
   return "$fail"
 }
 
-if [ "$named" -eq 1 ]; then
-  rc=0
-  run_twins ${passed[@]+"${passed[@]}"} || rc=1
-  if [ "$runner" -eq 1 ]; then
-    test/run ${passed[@]+"${passed[@]}"} || rc=1
+if [ "$named" -eq 0 ] && [ "$runner" -eq 0 ]; then
+  findings="$(twin_findings)"
+  if [ -n "$findings" ]; then
+    printf '%s\n' "$findings" | sed 's/^/bin\/test: /' >&2
+    exit 1
   fi
-  [ "$rc" -ne 0 ] || echo "bin/test: ${#twins[@]} passed"
-  exit "$rc"
+  while IFS= read -r twin; do
+    twins+=("$twin")
+  done < <(shell_tests)
+  sources=(--all)
+  record=1
+  runner=1
 fi
-
-if [ ! -x test/run ]; then
+if [ "$runner" -eq 1 ] && [ ! -x test/run ]; then
   echo "bin/test: no executable test/run" >&2
   exit 1
 fi
-if [ "$runner" -eq 1 ]; then
-  exec test/run ${passed[@]+"${passed[@]}"}
-fi
 
-findings="$(twin_findings)"
-if [ -n "$findings" ]; then
-  printf '%s\n' "$findings" | sed 's/^/bin\/test: /' >&2
-  exit 1
-fi
-while IFS= read -r twin; do
-  twins+=("$twin")
-done < <(shell_tests)
 rc=0
-record=1
 if [ "${#twins[@]}" -gt 0 ]; then
   run_twins ${passed[@]+"${passed[@]}"} || rc=1
 fi
-test/run ${passed[@]+"${passed[@]}"} || rc=1
+if [ "$runner" -eq 1 ]; then
+  test/run ${passed[@]+"${passed[@]}"} || rc=1
+fi
 [ "$rc" -ne 0 ] || echo "bin/test: ${#twins[@]} passed"
 exit "$rc"

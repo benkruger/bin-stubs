@@ -33,20 +33,13 @@ hook_allows() { hook_answers 0 "" "$@"; }
 
 hook_blocks() { hook_answers 2 "Blocked: $1" "${@:2}"; }
 
-test_hook_parts() {
-  say "require-bin refuses every command when its own part is missing"
-  local dir="$WORK/partless" part
-  mkdir -p "$dir/lib"
-  cp "$BIN_STUBS/.claude/hooks/require-bin" "$dir/require-bin"
-  for part in "$BIN_STUBS"/.claude/hooks/lib/*.pl; do
-    cp "$BIN_STUBS"/.claude/hooks/lib/*.pl "$dir/lib/"
-    run_log "$dir/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
-    assert_rc 0 "require-bin beside its parts"
-    rm "$dir/lib/${part##*/}"
-    run_log "$dir/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
-    assert_rc 2 "require-bin without lib/${part##*/}"
-    grep -qx "require-bin hook: could not check the command" "${LAST_LOG}" || die "require-bin did not say it could not check"
-  done
+test_hook_unread() {
+  say "require-bin refuses a command it could not read"
+  run_log "$BIN_STUBS/.claude/hooks/require-bin" < <(printf '{"tool_input":{"command":"ls"}}\n')
+  assert_rc 0 "require-bin on a whole request"
+  run_log "$BIN_STUBS/.claude/hooks/require-bin" < <(printf '{"tool_input":\n')
+  assert_rc 2 "require-bin on a request cut short"
+  grep -qx "require-bin hook: could not check the command" "${LAST_LOG}" || die "require-bin did not say it could not check"
 }
 
 test_hook_tools() {

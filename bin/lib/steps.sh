@@ -22,7 +22,11 @@ steps_init() {
   STEPS_WARNINGS="$5"
   [ -z "$STEPS_WARNINGS" ] || unset NO_COLOR NODE_DISABLE_COLORS
   STEPS_NO_RECORD=0
-  [ "${6:-}" != "--no-record" ] || STEPS_NO_RECORD=1
+  STEPS_END=" — sentinel written"
+  if [ "${6:-}" = "--no-record" ]; then
+    STEPS_NO_RECORD=1
+    STEPS_END=""
+  fi
   trap 'tmp_stop 5; exit 130' INT TERM HUP
   knob steps
   POOL=0
@@ -51,23 +55,22 @@ start_step() {
   STEP_LOGS+=("$step_log")
 }
 
-STEPS_END="sentinel written"
 save_steps() {
   local name
-  if [ "$(tree_hash again)" = "$STEPS_HASH" ]; then
+  if [ "$(tree_hash)" = "$STEPS_HASH" ]; then
     for name in "$@"; do
       pass_save "$name" "$STEPS_HASH"
     done
     return 0
   fi
-  STEPS_END="no sentinel: the hash of what the steps read changed during the run"
+  STEPS_END=" — no sentinel: the hash of what the steps read changed during the run"
   for name in "$@"; do
     pass_unsaved "$name"
   done
 }
 
 say_green() {
-  echo "bin/ci: gate green ($STEPS_BRANCH)${1:+ — $1} — $STEPS_END."
+  echo "bin/ci: gate green ($STEPS_BRANCH)${1:+ — $1}$STEPS_END."
 }
 
 finish_steps() {

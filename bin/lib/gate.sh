@@ -12,12 +12,13 @@ AUDIT_TOOL=""
 AUDIT_FINDS="an unsafe package"
 CHANGED_TESTS=twins
 CHECK_WHOLE=0
-RETEST_DELETED=0
+EVERY_RUN=()
 STEP_WARNINGS=""
 BUILD_FLAGS=()
 TEST_FLAGS=()
 
 needs_twin() { return 0; }
+is_stray_test() { return 1; }
 setup_files() { return 0; }
 before_steps() { return 0; }
 after_steps() { return 0; }
@@ -55,7 +56,7 @@ open_run() {
 end_steps() {
   local red=0
   finish_steps || red=1
-  [ "$red" -ne 0 ] || "$@"
+  [ "$red" -ne 0 ] || after_steps
   hold_audit || red=1
   [ "$red" -eq 0 ] || exit 1
 }
@@ -90,71 +91,59 @@ pair_tests() {
   fi
 }
 
-changed_run() {
-  local listing deleted path passed checked=()
+changed_lists() {
+  local listing deleted path
   check_packages
   diff_listing || exit 1
   listing="$(lang_changed_files)"
   deleted="$(deleted_paths)"
-  [ -n "$listing$deleted" ] || return 0
+  [ -n "$listing$deleted" ] || exit 0
   CHANGED=()
-  TESTS=()
   while IFS= read -r path; do
     [ -z "$path" ] || CHANGED+=("$path")
   done <<<"$listing"
-  if [ "$CHANGED_TESTS" != whole ]; then
-    pair_tests
-    [ -n "$listing" ] || [ "$RETEST_DELETED" -eq 1 ] || return 0
-  fi
-
-  open_run
-  start_audit
-  steps_init 1 "" "$GATE_LOG" "$BRANCH" "$STEP_WARNINGS" --no-record
-  checked=(${CHANGED[@]+"${CHANGED[@]}"})
-  [ "$CHECK_WHOLE" -eq 0 ] || checked=(--all)
-  if [ "${#checked[@]}" -gt 0 ]; then
-    start_step format "$here/format" --check "${checked[@]}"
-    start_step lint "$here/lint" "${checked[@]}"
-  else
-    start_step format true
-    start_step lint true
-  fi
-  start_step build "$here/build" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
-  if [ "$CHANGED_TESTS" = whole ] || { [ -n "$deleted" ] && [ "$RETEST_DELETED" -eq 1 ]; }; then
-    start_step test "$here/test" ${TEST_FLAGS[@]+"${TEST_FLAGS[@]}"}
-  elif [ "${#TESTS[@]}" -gt 0 ]; then
-    start_step test "$here/test" "${TESTS[@]}"
-  else
-    start_step test true
-  fi
-  end_steps true
-  passed="$(tally "$GATE_LOG")"
-  echo "bin/ci: gate green ($BRANCH)${passed:+ — $passed}."
+  [ "$CHECK_WHOLE" -eq 1 ] || FILES=(${CHANGED[@]+"${CHANGED[@]}"})
+  [ "$CHANGED_TESTS" != whole ] || return 0
+  TESTS=(${EVERY_RUN[@]+"${EVERY_RUN[@]}"})
+  pair_tests
+  [ "${#TESTS[@]}" -gt 0 ] || TEST_STEP=(true)
 }
 
-full_run() {
-  local force="$1" hash
-  ROOT_APP=""
-  ! at_repo_root || ROOT_APP=1
-  # shellcheck source=../lib/tree-sentinel.sh
-  . "$here/../lib/tree-sentinel.sh"
-  hash="$(tree_hash)"
-  if [ "$force" -eq 0 ] && passes_held "$hash" format lint build test; then
-    start_audit
-    hold_audit || exit 1
-    return 0
+run_steps() {
+  local force="$1" changed="$2" hash="" record=() format=("$here/format" --check) lint=("$here/lint")
+  FILES=(--all)
+  TESTS=(${TEST_FLAGS[@]+"${TEST_FLAGS[@]}"})
+  TEST_STEP=("$here/test")
+  if [ "$changed" -eq 1 ]; then
+    changed_lists
+    record=(--no-record)
+  else
+    ROOT_APP=""
+    ! at_repo_root || ROOT_APP=1
+    # shellcheck source=../lib/tree-sentinel.sh
+    . "$here/../lib/tree-sentinel.sh"
+    hash="$(tree_hash)"
+    if [ "$force" -eq 0 ] && passes_held "$hash" format lint build test; then
+      start_audit
+      hold_audit || exit 1
+      return 0
+    fi
   fi
 
   open_run
   check_packages
   before_steps
   start_audit
-  steps_init "$force" "$hash" "$GATE_LOG" "$BRANCH" "$STEP_WARNINGS"
-  start_step format "$here/format" --check --all
-  start_step lint "$here/lint" --all
+  steps_init "$force" "$hash" "$GATE_LOG" "$BRANCH" "$STEP_WARNINGS" ${record[@]+"${record[@]}"}
+  if [ "${#FILES[@]}" -eq 0 ]; then
+    format=(true)
+    lint=(true)
+  fi
+  start_step format "${format[@]}" ${FILES[@]+"${FILES[@]}"}
+  start_step lint "${lint[@]}" ${FILES[@]+"${FILES[@]}"}
   start_step build "$here/build" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
-  start_step test "$here/test" ${TEST_FLAGS[@]+"${TEST_FLAGS[@]}"}
-  end_steps after_steps
+  start_step test "${TEST_STEP[@]}" ${TESTS[@]+"${TESTS[@]}"}
+  end_steps
   say_green "$(tally "$GATE_LOG")"
 }
 
@@ -182,9 +171,5 @@ run_ci() {
 
   BRANCH="$(git branch --show-current)"
   check_toolchain
-  if [ "$changed" -eq 1 ]; then
-    changed_run
-  else
-    full_run "$force"
-  fi
+  run_steps "$force" "$changed"
 }

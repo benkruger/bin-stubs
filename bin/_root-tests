@@ -76,7 +76,7 @@ else
 fi
 
 if [ "$changed" -eq 0 ]; then
-  if [ "$(tree_hash again)" = "$pre_hash" ]; then
+  if [ "$(tree_hash)" = "$pre_hash" ]; then
     pass_save suite "$pre_hash"
   else
     pass_unsaved suite
