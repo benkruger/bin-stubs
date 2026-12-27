@@ -6,8 +6,6 @@ export UV_NO_SYNC=1
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out python "$@"
-# shellcheck source=../lib/playwright.sh
-. "$here/../lib/playwright.sh"
 packages_check "$root" || exit 1
 
 if [ -d src ]; then
@@ -92,9 +90,6 @@ if [ "${#REQUIRED[@]}" -gt 0 ] && ! jq -e '.files | type == "object"' "$covjson"
 fi
 hold_rows || ratchet=1
 
-if all_files && ! playwright_held; then
-  ratchet=1
-fi
 if [ "$ratchet" -ne 0 ]; then
   exit 1
 fi

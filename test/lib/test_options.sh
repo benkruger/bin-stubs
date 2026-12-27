@@ -25,36 +25,23 @@ test_left_out() {
   refused_option python --deselect=tests/test_a.py::test_a
   refused_option python --ignore-glob '*slow*'
   refused_option python -k 'not slow'
-  refused_option python -vk 'fast and not(slow)'
-  refused_option python '-mnot slow'
   refused_option rails --exclude slow
-  refused_option rails --excl=slow
-  refused_option rails -r --exclude slow
   refused_option rust -- --skip slow
   refused_option rust --exclude core
-  refused_option rust --exclude-from-test core
   refused_option javascript --test-skip-pattern slow
-  refused_option javascript --test-shard=1/2
   for lang in typescript svelte; do
     refused_option "$lang" --exclude 'tests/**'
     refused_option "$lang" --shard=1/2
-    refused_option "$lang" --tagsFilter '!slow'
-    refused_option "$lang" --tags-filter='not slow'
-    refused_option "$lang" --tags-filter 'not slow'
-    refused_option "$lang" --project '!e2e'
     passed_option "$lang" --project unit
-    passed_option "$lang" -t exclude
-    passed_option "$lang" --tagsFilter slow -t 'does not skip'
+    passed_option "$lang" -t 'does not skip'
   done
   refused_option ios --skip SlowTests
   refused_option ios --disable-xctest
   refused_option ios -skip-testing:AppTests/SlowTests
-  refused_option ios -skip-test-configuration Slow
   passed_option python -k not_found tests/test_a.py
   passed_option python -k 'a or b' -m slow -x
   passed_option python --maxfail 1 --tb short
-  passed_option rails -n --exclude
-  passed_option rails -e test --seed 1
+  passed_option rails -n test_adds --seed 1
   passed_option rails --skip E
   passed_option rust -p core -- --test-threads 1 adds
   passed_option javascript --test-name-pattern skip

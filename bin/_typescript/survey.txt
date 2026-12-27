@@ -1,0 +1,3 @@
+needs node npm
+manifest package.json
+config biome.json

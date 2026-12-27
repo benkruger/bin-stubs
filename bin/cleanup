@@ -29,18 +29,12 @@ worktree_of() {
 }
 
 [ "$branch" != main ] || kept "every branch lands on it"
-if [ -z "$branch" ] || [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" != "refs/heads/$branch" ]; then
+if [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" != "refs/heads/$branch" ]; then
   echo "bin/cleanup: no branch $branch" >&2
   exit 1
 fi
 [ "$branch" != "$(git branch --show-current)" ] || kept "checked out at the repo root"
-worktree=""
-if worktree="$(worktree_of "$branch")"; then
-  case "$worktree" in
-    "$ROOT/.worktrees/"*) ;;
-    *) kept "checked out at $worktree" ;;
-  esac
-fi
+worktree="$(worktree_of "$branch")" || worktree=""
 merged="$(git merge-tree --write-tree main "$branch" 2>/dev/null | head -n 1 || true)"
 [ "$merged" = "$(git rev-parse 'main^{tree}')" ] || kept "its work is not in main"
 if [ -n "$worktree" ]; then
@@ -48,7 +42,7 @@ if [ -n "$worktree" ]; then
   if [[ "$created" == "branch: Created from "* && "$created" != *$'\n'* ]]; then
     kept "started but nothing committed"
   fi
-  if [ -d "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain --untracked-files=normal)" ]; then
+  if [ -d "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain)" ]; then
     kept "uncommitted changes in $worktree"
   fi
   git worktree remove "$worktree"
@@ -56,9 +50,6 @@ fi
 git branch -q -D "$branch"
 echo "bin/cleanup: removed $branch"
 name="${worktree##*/}"
-name="${name:-$branch}"
-if [ ! -e ".worktrees/$name" ]; then
-  # shellcheck source=lib/tmp.sh
-  . "$ROOT/bin/lib/tmp.sh"
-  tmp_drop "$name"
-fi
+# shellcheck source=lib/tmp.sh
+. "$ROOT/bin/lib/tmp.sh"
+tmp_drop "${name:-${branch##*/}}"

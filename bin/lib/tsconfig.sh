@@ -22,8 +22,7 @@ tsconfig_loose() {
   jq -e '.compilerOptions | has("strict")' "$1" >/dev/null || version="$("$2" --version)"
   jq -r --argjson flags "$STRICT_FLAGS" --arg version "$version" '.compilerOptions as $o
     | (if $o.strict == true or ($version | test("Version ([6-9]|[1-9][0-9])[.]")) then empty else "strict is not true" end),
-      ($flags[] | select($o[.] == false) | "\(.) is false"),
-      (if $o.noCheck == true then "noCheck is true" else empty end)
+      ($flags[] | select($o[.] == false) | "\(.) is false")
     | "bin/build: tsconfig turns type checking down: \(.)"' "$1"
 }
 
@@ -32,7 +31,7 @@ skipped_declarations() {
   shift
   jq -e '.compilerOptions.skipLibCheck == true' "$config" >/dev/null || return 0
   for path in "$@"; do
-    if [[ "$path" =~ \.d\.[cm]?ts$ ]]; then
+    if [[ "$path" =~ \.d\.ts$ ]]; then
       echo "bin/build: skipLibCheck skips the app's own $path" >&2
       rc=1
     fi

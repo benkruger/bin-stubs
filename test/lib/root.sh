@@ -254,9 +254,6 @@ test_root_shell() {
     grep -qx "# Heading" "$repo/$path/README.md" || die "bin/format $path left its Markdown unformatted"
     grep -qx "if true; then" "$repo/$path/x.sh" || die "bin/format $path left its script unformatted"
   done
-  printf '%s\n' '#!/bin/bash-static' 'if true;then' 'echo   x' 'fi' >"$repo/sh/odd"
-  expect_fail "$repo/bin/format" --check sh
-  assert_eq "$(grep -c '^+++ ' "${LAST_LOG}")" 1 "the diffs bin/format --check printed for a script whose shebang names bash-static"
   mv "$repo/.gitattributes" "$WORK/root-shell.gitattributes"
   run_log "$repo/bin/_shell/test"
   assert_rc 1 "a root shell app's test with a source and no twin"

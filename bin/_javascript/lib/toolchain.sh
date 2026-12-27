@@ -6,35 +6,15 @@
 export NODE_DISABLE_COMPILE_CACHE=1
 unset NODE_NO_WARNINGS npm_config_loglevel NPM_CONFIG_LOGLEVEL npm_config_node_options NPM_CONFIG_NODE_OPTIONS
 
-node_options_kept() {
-  local option skip=0 given=() kept=()
-  read -r -a given <<<"${NODE_OPTIONS:-}"
-  for option in ${given[@]+"${given[@]}"}; do
-    if [ "$skip" -eq 1 ]; then
-      skip=0
-      continue
-    fi
-    case "$option" in
-      --no-warnings | --no-deprecation | --disable-warning=* | --redirect-warnings=*) ;;
-      --disable-warning | --redirect-warnings) skip=1 ;;
-      *) kept+=("$option") ;;
-    esac
-  done
-  printf '%s' "${kept[*]-}"
-}
-NODE_OPTIONS="$(node_options_kept)"
-export NODE_OPTIONS
-
 pm_version() {
-  local name="$1" path link pkg found hops=0
+  local name="$1" path link pkg found
   path="$(command -v "$name")" || return 1
-  while [ -L "$path" ] && [ "$hops" -lt 40 ]; do
+  while [ -L "$path" ]; do
     link="$(readlink "$path")"
     case "$link" in
       /*) path="$link" ;;
       *) path="${path%/*}/$link" ;;
     esac
-    hops=$((hops + 1))
   done
   pkg="${path%/bin/*}/package.json"
   if [ "$pkg" != "$path/package.json" ] && [ -f "$pkg" ] &&
@@ -92,7 +72,7 @@ toolchain_check() {
   name="${manager%%@*}"
   version="${manager#*@}"
   version="${version%%+*}"
-  if [ "$name" != npm ] || [ "$version" = "$manager" ]; then
+  if [ "$name" != npm ]; then
     echo "toolchain: package.json pins ${manager:-no packageManager}; pin npm with: npm pkg set packageManager=npm@\$(npm --version)" >&2
     return 1
   fi

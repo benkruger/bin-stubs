@@ -15,7 +15,7 @@ fi
 branch="$1"
 case "$branch" in
   */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
-  "" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
+  "" | main) refuse "unsafe branch name: '$branch'" ;;
 esac
 git check-ref-format --branch "$branch" >/dev/null 2>&1 || refuse "unsafe branch name: '$branch'"
 
@@ -26,7 +26,6 @@ if git rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
   refuse "branch $branch already exists"
 fi
 worktree=".worktrees/$branch"
-[ ! -e "$worktree" ] || refuse "$worktree already exists"
 
 if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
   git pull -q --ff-only
@@ -51,8 +50,8 @@ while IFS= read -r -d '' venv; do
   grep -qxF "/$rel" "$exclude" || printf '/%s\n' "$rel" >>"$exclude"
   linked=$((linked + 1))
 done < <(find . \( -path ./.worktrees -o -name node_modules \) -prune -o -type d -name .venv -print0 -prune)
-# shellcheck source=lib/own-venv.sh
-. "$ROOT/bin/lib/own-venv.sh"
+# shellcheck source=lib/apps.sh
+. "$ROOT/bin/lib/apps.sh"
 own_venvs "$worktree" "$ROOT/bin"
 
 clone_into() {

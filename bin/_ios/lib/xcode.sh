@@ -10,7 +10,7 @@ xcode_projects() {
     return 0
   fi
   while IFS= read -r project; do
-    [[ "$project" == */Pods/* ]] || printf '%s\n' "${project%/project.pbxproj}"
+    printf '%s\n' "${project%/project.pbxproj}"
   done < <(workspace_projects "$1")
 }
 
@@ -36,13 +36,12 @@ xcode_scheme() {
 }
 
 xcode_left_out() {
-  local only="${1:-}" container="${XCODE_ARGS[1]}" scheme project plan named projects=()
+  local container="${XCODE_ARGS[1]}" scheme project plan named projects=()
   named="$(xcode_schemes "$container" | while IFS= read -r scheme; do
-    [ -z "$only" ] || [ "${scheme##*/}" = "$only.xcscheme" ] || continue
     perl -ne 'print "$1\n" while /\bBlueprintName\s*=\s*"([^"]*)"/g' "$scheme"
     while IFS= read -r plan; do
       plan="$(dirname "${scheme%/xcshareddata/*}")/$plan"
-      [ ! -f "$plan" ] || jq -r '.testTargets[]?.target.name' "$plan"
+      jq -r '.testTargets[]?.target.name' "$plan"
     done < <(perl -ne 'print "$1\n" while /\breference\s*=\s*"container:([^"]*)"/g' "$scheme")
   done)"
   [ -n "$named" ] || return 0
@@ -53,10 +52,9 @@ xcode_left_out() {
     plutil -convert json -o - "$project/project.pbxproj"
   done | jq -rs --arg named "$named" '
     def file: (.path // .name // "") | split("/") | last;
-    [.[].objects | . as $all | .[] | select((.isa // "") | test("^PBX(Native|Aggregate|Legacy)Target$"))
+    [.[].objects | . as $all | .[] | select(.isa == "PBXNativeTarget")
       | {
           name,
-          native: (.isa == "PBXNativeTarget"),
           product: ($all[.productReference // ""] // {} | file),
           needs: [.dependencies[]? | $all[.] | $all[.target // ""].name // .name // $all[.targetProxy // ""].remoteInfo],
           files: [.buildPhases[]? | $all[.].files[]? | $all[.] | $all[.fileRef // ""] // empty | file]
@@ -65,7 +63,7 @@ xcode_left_out() {
         | [$targets[] | select(.name | IN($names[]))] as $on
         | $names + [$on[].needs[]] + [$targets[] | select(.product != "" and (.product | IN($on[].files[]))) | .name] | unique;
     ($named | split("\n") | unique | until(. == reached; reached)) as $built
-    | $targets[] | select(.native and (.name | IN($built[]) | not)) | .name'
+    | $targets[] | .name | select(IN($built[]) | not)'
 }
 
 xcode_container() {
@@ -114,10 +112,6 @@ xcode_pins_aside() {
 
 xcode_destination() {
   local derived="$1" destination
-  if [ -n "${IOS_DESTINATION:-}" ]; then
-    printf '%s\n' "$IOS_DESTINATION"
-    return 0
-  fi
   destination="$(xcodebuild -showdestinations "${XCODE_ARGS[@]}" -disableAutomaticPackageResolution -derivedDataPath "$derived" 2>/dev/null |
     awk '/Ineligible destinations/ { exit }
       match($0, /\{ platform:(iOS Simulator|macOS), (arch:[^,]+, )?id:[0-9A-F-]+,/) {
@@ -130,7 +124,7 @@ xcode_destination() {
         exit
       }')"
   if [ -z "$destination" ]; then
-    echo "xcodebuild lists no iOS Simulator or Mac to run ${XCODE_ARGS[3]} on; set IOS_DESTINATION" >&2
+    echo "xcodebuild lists no iOS Simulator or Mac to run ${XCODE_ARGS[3]} on" >&2
     return 1
   fi
   printf '%s\n' "$destination"

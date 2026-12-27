@@ -25,7 +25,7 @@ check_every() {
   local i rc
   for ((i = $1; i < ${#files[@]}; i += jobs)); do
     rc=0
-    node --check "${files[$i]}" >"$checked/$i.out" 2>"$checked/$i.err" || rc=$?
+    node --check "${files[$i]}" 2>"$checked/$i.err" || rc=$?
     printf '%s\n' "$rc" >"$checked/$i.rc"
     [ "$rc" -eq 0 ] || { cat "${files[$i]}" && printf '\n\n\n'; } | tee "$checked/refused/$i.js" >"$checked/refused/$i.jsx"
   done
@@ -41,7 +41,7 @@ format_refused() {
 }
 
 is_formatted() {
-  [ -f "$1" ] && [ -n "$(tail -c 2 "$1" | tr -d '\n')" ]
+  [ -n "$(tail -c 2 "$1" | tr -d '\n')" ]
 }
 
 holds_jsx() {
@@ -63,7 +63,6 @@ for i in "${!files[@]}"; do
   if [ "$rc" -ne 0 ] && holds_jsx "$i"; then
     continue
   fi
-  [ ! -s "$checked/$i.out" ] || cat "$checked/$i.out"
   [ ! -s "$checked/$i.err" ] || cat "$checked/$i.err" >&2
   [ "$rc" -eq 0 ] || status=1
 done

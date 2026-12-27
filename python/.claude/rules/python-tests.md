@@ -1,7 +1,7 @@
 ---
 paths:
-  - "**/*.{py,pyi}"
-  - "**/{pyproject.toml,pytest.ini,.pytest.ini,pytest.toml,.pytest.toml}"
+  - "**/*.py"
+  - "**/{pyproject.toml,pytest.ini,.pytest.ini}"
 ---
 # Python Tests
 
@@ -15,4 +15,4 @@ Each Python source has a twin test.
   the rest.
 - A Django migration needs no twin and keeps Django's first line.
 - A limit uses `pytest.mark.timeout(n)`.
-<!-- audited: 9da345417c63 -->
+<!-- audited: 9dff1d4010a2 -->

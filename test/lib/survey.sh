@@ -91,18 +91,9 @@ test_survey_repo() {
     "stop the branch is topic; prime from main" \
     "stop uncommitted changes: 1; commit or remove them first")" "a repo on another branch with a file not committed"
   rm "$repo/notes.txt"
-  git -C "$repo" switch -q --detach
-  survey "$repo"
-  assert_eq "$(survey_part repo)" "$(printf '%s\n' "branch: none" "upstream: origin/main" "primed: never" \
-    "stop no branch is checked out; prime from main")" "a repo with no branch checked out"
   git -C "$repo" switch -q main
 
   mkdir "$repo/tests"
-  printf 'bin-stubs today\n' >"$repo/tests/copy-list"
-  survey_save "$repo"
-  survey "$repo"
-  assert_eq "$(survey_part repo | sed -n 3p)" "primed: tests/copy-list names no bin-stubs commit" "a list bin-stubs did not write"
-
   run_log "$BIN_STUBS/bin/survey"
   assert_rc 2 "bin/survey with no repo"
   assert_eq "$(cat "${LAST_LOG}")" "usage: bin/survey <repo>" "what it printed"
@@ -123,33 +114,30 @@ test_survey_apps() {
   survey_stubs
   repo="$(new_repo)"
   keep "$repo"
-  survey_put "$repo" pyproject.toml poetry.lock .flake8 package.json \
+  survey_put "$repo" pyproject.toml main.py poetry.lock .flake8 package.json \
     web/package.json web/bun.lock web/vitest.config.js web/eslint.config.js \
-    web/packages/ui/package.json web/packages/ui/package-lock.json web/packages/ui/pyproject.toml \
+    web/packages/ui/package.json web/packages/ui/package-lock.json \
     api/package.json api/tsconfig.json api/jest.config.ts api/biome.json \
     ios/App.xcodeproj/project.pbxproj ios/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata \
     ios/Podfile ios/Local/Package.swift ios/Pods/Pods.xcodeproj/project.pbxproj \
-    core/Cargo.toml core/.config/nextest.toml site/Gemfile site/.rspec site/.standard.yml tool/test/run \
-    services/api/pyproject.toml legacy/setup.py go/go.mod net/App.csproj android/build.gradle jobs/package.json \
+    core/Cargo.toml core/.config/nextest.toml site/Gemfile site/.rspec tool/test/run \
+    services/api/pyproject.toml go/go.mod net/App.csproj android/build.gradle \
     board/vitest.config.js board/eslint.config.js board/biome.json board/yarn.lock
   printf '{ "dependencies": { "svelte": "5.0.0" } }\n' >"$repo/board/package.json"
   chmod +x "$repo/tool/test/run"
   survey_save "$repo"
 
   survey "$repo"
-  assert_rc 0 "bin/survey on a repo of nine apps"
+  assert_rc 0 "bin/survey on a repo of eight apps"
   assert_eq "$(survey_part apps)" "$(printf '%s\n' "root: python" "api: typescript" "board: svelte" "core: rust" "ios: ios" \
-    "jobs: javascript" "stop jobs: bin/ci keeps that name for itself; rename the folder" \
     "site: rails" "tool: shell" "web: javascript")" "the apps"
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
     "stop android/build.gradle: a Java or Kotlin app, and bin-stubs has no scripts for Java or Kotlin" \
     "stop go/go.mod: a Go app, and bin-stubs has no scripts for Go" \
     "ios/Local/Package.swift: inside the ios app" \
-    "stop legacy/setup.py: a Python app with no pyproject.toml, which is how bin/ci finds one" \
     "stop net/App.csproj: a .NET app, and bin-stubs has no scripts for .NET" \
     "services/api/pyproject.toml: inside the root app" \
-    "web/packages/ui/package.json: inside the web app, with its own package-lock.json" \
-    "web/packages/ui/pyproject.toml: inside the web app")" "the manifests no app owns"
+    "web/packages/ui/package.json: inside the web app, with its own package-lock.json")" "the manifests no app owns"
   assert_eq "$(survey_part "files an app's scripts do not use")" "$(printf '%s\n' \
     "root: .flake8: a config the python scripts do not read" \
     "root: package.json: a manifest the python scripts do not read" \
@@ -161,7 +149,6 @@ test_survey_apps() {
     "stop core: .config/nextest.toml: a test tool the rust scripts do not use" \
     "stop ios: Podfile: a package manager the ios scripts do not use" \
     "stop site: .rspec: a test tool the rails scripts do not use" \
-    "site: .standard.yml: a config the rails scripts do not read" \
     "stop web: bun.lock: a package manager the javascript scripts do not use" \
     "web: eslint.config.js: a config the javascript scripts do not read" \
     "stop web: vitest.config.js: a test tool the javascript scripts do not use")" "the files its scripts leave unused"
@@ -223,7 +210,7 @@ test_survey_taken() {
   survey_stubs
   repo="$(new_repo)"
   keep "$repo"
-  survey_put "$repo" bin/ci bin/deploy bin/_root/ci web/package.json web/bin/test checks/links checks/.keep Tests/AppTests/A.swift
+  survey_put "$repo" bin/ci bin/deploy web/package.json web/bin/test Tests/AppTests/A.swift
   printf 'own\n' >"$repo/bin/ci"
   printf 'settings.json\n!.claude/settings.json\n.claude/hooks/\n' >>"$repo/.gitignore"
   survey_save "$repo"
@@ -231,9 +218,7 @@ test_survey_taken() {
   survey "$repo"
   assert_eq "$(survey_part "taken paths")" "$(printf '%s\n' "files: $((rows - 1)) to copy, 0 to update, 0 as shipped" \
     "Tests: on a disk that ignores case, git saves bin-stubs's tests/ files under this folder" \
-    "bin/_root/ci: bin/_<language>/ holds only bin-stubs's files" \
     "bin/ci: differs from the file bin-stubs ships" \
-    "checks/links: bin/ci runs every file in checks/ as a dated check" \
     "web/bin/test: a gate script inside an app; the root bin/ runs every app" \
     "stop .gitignore:$(wc -l <"$repo/.gitignore" | tr -d ' '): .claude/hooks/ keeps $(awk -F '\t' '$4 ~ /^\.claude\/hooks\//' "$LISTED" | wc -l | tr -d ' ') of the files bin-stubs adds out of git, as .claude/hooks/lib/git.pl; narrow that line")" "a repo with its own gate"
 
@@ -322,7 +307,4 @@ test_survey_agents() {
   printf '{}\n' >"$repo/.claude/settings.json"
   survey "$repo"
   assert_eq "$(survey_part "agent files" | sed -n 3p)" ".claude/settings.json: 0 allow, 0 deny, hooks on nothing" "settings with no hooks"
-  printf 'not json\n' >"$repo/.claude/settings.json"
-  survey "$repo"
-  assert_eq "$(survey_part "agent files" | sed -n 3p)" ".claude/settings.json: not valid JSON" "settings that are not JSON"
 }

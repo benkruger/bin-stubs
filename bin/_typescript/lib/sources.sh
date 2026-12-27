@@ -21,7 +21,7 @@ is_test() {
 
 is_stray_test() {
   case "$1" in
-    e2e/* | node_modules/* | */node_modules/*) return 1 ;;
+    e2e/*) return 1 ;;
     *.test.[jt]s | *.test.[cm][jt]s | *.test.[jt]sx | *.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) ;;
     *) return 1 ;;
   esac
@@ -30,9 +30,8 @@ is_stray_test() {
 
 is_source() {
   ! is_node_setting "$1" || return 1
-  ! linked_source "$1" || return 1
   case "$1" in
-    tests/* | e2e/* | node_modules/* | dist/* | public/* | coverage/* | */node_modules/*) return 1 ;;
+    tests/* | e2e/* | dist/* | public/* | coverage/*) return 1 ;;
     *.d.ts | *.d.mts | *.d.cts) return 1 ;;
     *.test.[jt]s | *.test.[cm][jt]s | *.test.[jt]sx) return 1 ;;
     *.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) return 1 ;;

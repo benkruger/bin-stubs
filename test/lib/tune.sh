@@ -203,18 +203,21 @@ test_tune_real_gate() {
   cat >"$repo/bin/_shell/test" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+. "$(dirname "$0")/../lib/cpus.sh"
+knob files
+knob batches
 f="${BIN_KNOB_FILES:--}" s="${BIN_KNOB_STEPS:--}"
 printf '%s %s %s\n' "$f" "$s" "${BIN_KNOB_BATCHES:--}" >>"$TUNE_LOG"
-echo "$((50 + 10 * (2 - f) + 4 * (s - 1)))" >>"$CLOCK"
+echo "$((50 + 10 * (8 - f) + 4 * (s - 1)))" >>"$CLOCK"
 EOF
   git -C "$repo" add -A
   git -C "$repo" commit -q -m fixture
-  tune_run "$repo" 1
-  assert_rc 0 "bin/tune on one shell app and one core"
-  assert_eq "$(cat "$repo/.ci-knobs")" "$id files=2 steps=1 batches=1" "the saved settings"
-  assert_eq "$(wc -l <"$WORK/tune.log" | tr -d ' ')" 19 "the runs of the test step"
-  grep -qE "^ +50 +3 +- +2 +1 +1 +- +-  fastest, saved$" "${LAST_LOG}" || die "bin/tune did not list its fastest setting: $(cat "${LAST_LOG}")"
-  grep -qE "^ +72 +3 +- +1 +4 +1 +- +-  the formula$" "${LAST_LOG}" || die "bin/tune did not list the formula's setting: $(cat "${LAST_LOG}")"
+  tune_run "$repo" 4
+  assert_rc 0 "bin/tune on one shell app"
+  assert_eq "$(cat "$repo/.ci-knobs")" "$id files=8 steps=1 batches=4" "the saved settings"
+  assert_eq "$(wc -l <"$WORK/tune.log" | tr -d ' ')" 27 "the runs of the test step"
+  grep -qE "^ +50 +3 +- +8 +1 +4 +- +-  fastest, saved$" "${LAST_LOG}" || die "bin/tune did not list its fastest setting: $(cat "${LAST_LOG}")"
+  grep -qE "^ +102 +3 +- +4 +4 +4 +- +-  the formula$" "${LAST_LOG}" || die "bin/tune did not list the formula's setting: $(cat "${LAST_LOG}")"
 }
 
 skill_findings() {

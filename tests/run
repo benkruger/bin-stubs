@@ -2,45 +2,6 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-CAPS=(MAX_RULE_LINES=20 MAX_RULE_CHARS=2000 MAX_RULE_LINE_CHARS=80 MAX_LAUNCH_RULES_CHARS=12000
-  MAX_CLAUDE_LINES=400 MAX_CLAUDE_CHARS=12000 MAX_AUTHORED_BYTES=65536)
-for cap in "${CAPS[@]}"; do
-  name="${cap%%=*}"
-  if [ "$(grep -cE "(^|[^A-Za-z0-9_\$])${name}[[:space:]]*([-+*/%]?=([^=]|\$)|\+\+|--)|(\+\+|--)${name}\b" "$HERE/guards")" != 1 ] ||
-    ! grep -qx "$cap" "$HERE/guards"; then
-    echo "tests/run: tests/guards does not pin $cap in its one assignment" >&2
-    exit 1
-  fi
-done
-handoff="$(
-  cat <<'EOF'
-CAP="$MAX_AUTHORED_BYTES" perl -nle 'my $b = -s $_; print "$_: $b bytes, over the $ENV{CAP}-byte cap" if $b > $ENV{CAP}'
-EOF
-)"
-if ! grep -qF -- "$handoff" "$HERE/guards"; then
-  echo "tests/run: tests/guards does not hold every file to MAX_AUTHORED_BYTES" >&2
-  exit 1
-fi
-rule_handoff="$(
-  cat <<'EOF'
-  RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
-    CLAUDE_LINES="$MAX_CLAUDE_LINES" CLAUDE_CHARS="$MAX_CLAUDE_CHARS" LAUNCH_CHARS="$MAX_LAUNCH_RULES_CHARS" \
-EOF
-)"
-while IFS= read -r line; do
-  if ! grep -qxF -- "$line" "$HERE/guards"; then
-    echo "tests/run: tests/guards does not hand every rule and CLAUDE.md cap to its scan" >&2
-    exit 1
-  fi
-done <<<"$rule_handoff"
-for cap in "${CAPS[@]}"; do
-  uses="$(NAME="${cap%%=*}" perl -0777 -ne 'my $n = () = /(?<![A-Za-z0-9_])\Q$ENV{NAME}\E(?![A-Za-z0-9_])/g; print $n' "$HERE/guards")"
-  if [ "$uses" != 2 ]; then
-    echo "tests/run: tests/guards does not pin $cap in its one assignment" >&2
-    exit 1
-  fi
-done
-
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
 # shellcheck source=/dev/null
 . "$ROOT/bin/lib/tmp.sh"

@@ -27,7 +27,7 @@ untested_source() {
   printf '%s\n' "$source_body" >"$app/$source_plant"
   for step in "ci --changed" "test --all"; do
     expect_fail leaf "$app" "$lang" "${step% *}" "${step#* }"
-    grep -qF "bin/${step% *}: no mirrored test for $source_plant → " "${LAST_LOG}" ||
+    grep -qF "bin/test: no mirrored test for $source_plant → " "${LAST_LOG}" ||
       die "$lang $step passed a source with no test"
   done
   rm "$app/$source_plant"

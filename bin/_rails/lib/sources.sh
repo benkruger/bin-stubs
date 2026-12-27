@@ -86,12 +86,8 @@ minitest_file() {
 
     def call_parts(node)
       case node[0]
-      when :command then [nil, ident(node[1]), node[2]]
-      when :command_call then [node[1], ident(node[3]), node[4]]
-      when :method_add_arg
-        call = node[1]
-        return [nil, ident(call[1]), node[2]] if call[0] == :fcall
-        [call[1], ident(call[3]), node[2]] if call[0] == :call
+      when :command then [ident(node[1]), node[2]]
+      when :method_add_arg then [ident(node[1][1]), node[2]]
       end
     end
 
@@ -99,12 +95,10 @@ minitest_file() {
       return false unless node.is_a?(Array)
       if node[0] == :class
         return true if BASES.include?(const_path(node[2]))
-      elsif %i[command command_call method_add_arg].include?(node[0])
-        receiver, name, args = call_parts(node)
+      elsif %i[command method_add_arg].include?(node[0])
+        name, args = call_parts(node)
         strings = collect(args) { |n| n[1] if n[0] == :@tstring_content }
-        consts = collect(args) { |n| const_path(n) }
         return true if %w[require require_relative load].include?(name) && strings.any? { |s| s.match?(HELPER) }
-        return true if name == "new" && const_path(receiver) == "Class" && consts.any? { |c| BASES.include?(c) }
       end
       node.any? { |child| minitest?(child) }
     end
@@ -115,7 +109,7 @@ minitest_file() {
 
 is_stray_test() {
   case "$1" in
-    test/* | vendor/* | tmp/* | log/* | coverage/*) return 1 ;;
+    test/* | vendor/*) return 1 ;;
     *_test.rb) ! is_source "$1" && ! in_sibling_app "$1" && [ -f "$1" ] && minitest_file "$1" ;;
     *) return 1 ;;
   esac

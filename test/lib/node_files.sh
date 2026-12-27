@@ -11,12 +11,10 @@ passes_checks() {
 
 npm_lockfiles() {
   local app="$1" lang="$2"
-  cp "$app/package-lock.json" "$app/npm-shrinkwrap.json"
-  passes_checks "$app" "$lang" package-lock.json npm-shrinkwrap.json
-  expect_ok leaf "$app" "$lang" format npm-shrinkwrap.json
-  cmp -s "$app/package-lock.json" "$app/npm-shrinkwrap.json" || die "$lang bin/format rewrote a lockfile npm writes"
-  rm "$app/npm-shrinkwrap.json"
   cp "$app/package-lock.json" "$WORK/lock.keep"
+  passes_checks "$app" "$lang" package-lock.json
+  expect_ok leaf "$app" "$lang" format package-lock.json
+  cmp -s "$app/package-lock.json" "$WORK/lock.keep" || die "$lang bin/format rewrote a lockfile npm writes"
   jq '.name = "renamed"' "$WORK/lock.keep" >"$app/package-lock.json"
   expect_ok leaf "$app" "$lang" ci --changed
   mv "$WORK/lock.keep" "$app/package-lock.json"
@@ -27,7 +25,7 @@ plain_files() {
   mkdir -p "$app/docs" "$app/db" "$app/src/assets" "$app/.github/workflows" "$app/tests/__snapshots__" "$app/.husky" "$app/patches"
   for name in LICENSE LICENSE-MIT .npmrc .dockerignore .env.example .env.production Makefile CODEOWNERS docs/robots.txt \
     db/init.sql netlify.toml tests/__snapshots__/add.test.js.snap .vercelignore .gcloudignore .tool-versions .python-version \
-    .gitmodules CHANGELOG AUTHORS nginx.conf Caddyfile docs/ads.txt db/rows.csv; do
+    .gitmodules CHANGELOG AUTHORS nginx.conf Caddyfile db/rows.csv; do
     printf 'plain text\n' >"$app/$name"
   done
   : >"$app/src/assets/.gitkeep"

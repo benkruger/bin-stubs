@@ -65,16 +65,13 @@ while IFS= read -r -d '' path; do
 done <"$scratch/sources"
 
 jq -r '.files[]? | sub("^\\./"; "")' "$config" >"$listed"
-outside=""
-if [ "${#sources[@]}" -gt 0 ]; then
-  outside="$(printf '%s\n' "${sources[@]}" | awk -v listed="$listed" '
-    BEGIN { while ((getline line < listed) > 0) seen[line] = 1 }
-    !($0 in seen)')"
-fi
+outside="$(printf '%s\n' "${sources[@]}" | awk -v listed="$listed" '
+  BEGIN { while ((getline line < listed) > 0) seen[line] = 1 }
+  !($0 in seen)')"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   echo "bin/build: $path is outside tsconfig's files, so tsc never checks it" >&2
   status=1
 done <<<"$outside"
-skipped_declarations "$config" "${sources[@]+"${sources[@]}"}" || status=1
+skipped_declarations "$config" "${sources[@]}" || status=1
 exit "$status"

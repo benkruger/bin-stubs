@@ -10,8 +10,6 @@ fi
 . "$ROOT/bin/lib/tmp.sh"
 # shellcheck source=lib/apps.sh
 . "$ROOT/bin/lib/apps.sh"
-# shellcheck source=lib/own-venv.sh
-. "$ROOT/bin/lib/own-venv.sh"
 trap 'tmp_stop 15; exit 130' INT TERM HUP
 
 ID="$("$ROOT/bin/_ci-timeout" --machine)"
@@ -33,7 +31,13 @@ note_app() {
   LANGS+="$lang "
 }
 
-has() { [[ "$LANGS" == *" $1 "* ]]; }
+reads_knob() {
+  local lang
+  for lang in $LANGS; do
+    ! grep -rqE "^[[:space:]]*knob $1\$" "$ROOT/bin/_$lang" || return 0
+  done
+  return 1
+}
 
 among() {
   local want="$1" item
@@ -42,14 +46,6 @@ among() {
     [ "$item" != "$want" ] || return 0
   done
   return 1
-}
-
-distinct() {
-  local value out=""
-  for value in "$@"; do
-    [[ " $out " == *" $value "* ]] || out="${out:+$out }$value"
-  done
-  printf '%s\n' "$out"
 }
 
 note_app "$ROOT"
@@ -62,7 +58,6 @@ if [ "$APPS" -eq 0 ]; then
 fi
 
 half=$((CORES / 2))
-[ "$half" -ge 1 ] || half=1
 most="$APPS"
 [ "$most" -le "$CORES" ] || most="$CORES"
 TRY=(- - "1 2 4" - - -)
@@ -73,19 +68,19 @@ if [ "$most" -gt 1 ]; then
   [ "${BASE[0]}" -le 4 ] || BASE[0]=4
   [ "${BASE[0]}" -le "$most" ] || BASE[0]="$most"
 fi
-if has shell; then
-  TRY[1]="$(distinct "$half" "$CORES" "$(((CORES * 3 + 1) / 2))" "$((CORES * 2))")"
+if reads_knob files; then
+  TRY[1]="$half $CORES $(((CORES * 3 + 1) / 2)) $((CORES * 2))"
   BASE[1]="$CORES"
 fi
-if has shell || has javascript; then
-  TRY[3]="$(distinct 1 "$half" "$CORES")"
+if reads_knob batches; then
+  TRY[3]="1 $half $CORES"
   BASE[3]="$CORES"
 fi
 if git -C "$ROOT" grep --untracked -q -E -e '^[[:space:]]*knob tests[[:space:]]*$' -- ':(exclude)bin/' 2>/dev/null; then
   TRY[4]="1 2 4 8 0"
   BASE[4]=0
 fi
-if has rails || has typescript; then
+if reads_knob tools; then
   TRY[5]="1 0"
   BASE[5]=0
 fi
@@ -104,13 +99,13 @@ make_copy() {
   branch="$(git -C "$ROOT" branch --show-current)"
   git clone -q --shared --no-checkout "$common" "$COPY"
   for entry in "$ROOT"/* "$ROOT"/.[!.]* "$ROOT"/..?*; do
-    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    [ -e "$entry" ] || continue
     case "${entry##*/}" in
       .git | .worktrees) continue ;;
     esac
     cp -cRP "$entry" "$COPY/" 2>/dev/null || cp -RP "$entry" "$COPY/"
   done
-  [ ! -f "$common/info/exclude" ] || cp "$common/info/exclude" "$COPY/.git/info/exclude"
+  cp "$common/info/exclude" "$COPY/.git/info/exclude"
   git -C "$COPY" update-ref "refs/heads/${branch:-tune}" "$sha"
   git -C "$COPY" symbolic-ref HEAD "refs/heads/${branch:-tune}"
   git -C "$COPY" read-tree "$sha"

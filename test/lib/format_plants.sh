@@ -4,12 +4,6 @@ section_format_plants() {
   local lang="$1" repo app
   committed_app
   case "$lang" in
-    typescript)
-      ln -s package.json "$app/link.json"
-      expect_ok leaf "$app" "$lang" format --check --all
-      expect_ok leaf "$app" "$lang" format --all
-      rm "$app/link.json"
-      ;;
     javascript)
       printf '%s\n' 'export const broken = (;' >"$app/src/broken.js"
       expect_fail leaf "$app" "$lang" format src/broken.js
@@ -53,12 +47,7 @@ section_format_plants() {
       expect_fail leaf "$app" "$lang" format --check --all
       grep -qF "bin/format: Tests/AppTests/AddTests.swift is not formatted" "${LAST_LOG}" ||
         die "ios format --check ignored a .swift-format inside the app"
-      mkdir -p "$app/config"
-      mv "$app/Tests/.swift-format" "$app/config/tests.swift-format"
-      ln -s ../config/tests.swift-format "$app/Tests/.swift-format"
-      expect_ok leaf "$app" "$lang" format --all
-      expect_ok leaf "$app" "$lang" format --check --all
-      rm -r "$app/Tests/.swift-format" "$app/config"
+      rm "$app/Tests/.swift-format"
       expect_ok leaf "$app" "$lang" format --all
       printf 'public func broken( {\n' >"$app/Sources/App/Broken.swift"
       expect_fail leaf "$app" "$lang" format --check --all

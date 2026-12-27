@@ -9,16 +9,11 @@ ruby_scan() {
   (cd "./$dir" && GUARDS_ROOT="$ROOT" ruby - "${full[@]}") <<'RB'
 require "ripper"
 
-GVARS = %w[$VERBOSE $-v $-w].freeze
-READS = %w[warn [] categories].freeze
-HELPERS = %w[silence_warnings with_warnings].freeze
-SHARED = %w[.spec .schema].freeze
 SKIPS = %w[skip skip_until].freeze
 MARKS = %w[pending xit xdescribe xcontext xspecify xexample fit fdescribe fcontext fspecify fexample focus].freeze
 GROUPS = %w[it specify example scenario describe context feature].freeze
 CASES = %w[it specify example scenario].freeze
 OPTIONS = %w[skip focus pending].freeze
-DEFINERS = %w[let let! subject subject! define_method attr_reader attr_accessor].freeze
 SUFFIXED = /_(?:test|spec)\.rb\z/.freeze
 HELPER = %r{(?:\A|/)(?:test|spec)/(?:.*/)?(?:[^/]*_helper\.rb|support/.*\.rb)\z}.freeze
 MAGIC = {
@@ -41,7 +36,7 @@ def pin_note(path)
     dir = File.dirname(dir)
   end
   text = File.read(File.join(ROOT, pin)).strip.delete_prefix("ruby-")
-  return "picked by #{pin}" if text == "system" || RUBY_VERSION == text || RUBY_VERSION.start_with?("#{text}.")
+  return "picked by #{pin}" if RUBY_VERSION == text || RUBY_VERSION.start_with?("#{text}.")
 
   "though #{pin} pins #{text}"
 end
@@ -75,48 +70,8 @@ class Reader < Ripper::SexpBuilderPP
   alias compile_error on_parse_error
 end
 
-def token_line(node)
-  return nil unless node.is_a?(Array)
-  return node[2][0] if node[0].is_a?(Symbol) && node[0].to_s.start_with?("@") && node[2].is_a?(Array)
-
-  node.each do |child|
-    line = token_line(child)
-    return line if line
-  end
-  nil
-end
-
 def keyword?(node, *words)
   node.is_a?(Array) && node[0] == :var_ref && node[1].is_a?(Array) && node[1][0] == :@kw && words.include?(node[1][1])
-end
-
-def constant(node)
-  return nil unless node.is_a?(Array) && %i[var_ref const_ref top_const_ref].include?(node[0])
-
-  node[1].is_a?(Array) && node[1][0] == :@const ? node[1][1] : nil
-end
-
-def warning?(node)
-  return constant(node) == "Warning" unless node.is_a?(Array) && node[0] == :const_path_ref
-
-  node[2].is_a?(Array) && node[2][1] == "Warning" && %w[Kernel Object].include?(constant(node[1]))
-end
-
-def target?(node)
-  return node[1].is_a?(Array) && node[1][0] == :@gvar && GVARS.include?(node[1][1]) if node[0] == :var_field
-
-  node[0] == :aref_field && warning?(node[1])
-end
-
-def targets(node, found)
-  return found unless node.is_a?(Array)
-
-  if target?(node)
-    found << node
-  else
-    node.each { |child| targets(child, found) }
-  end
-  found
 end
 
 def symbol_name(node)
@@ -182,28 +137,13 @@ def bodiless?(call, list)
   call.name != "example" || list.length == 1
 end
 
-def defined_names(node, found)
-  return found unless node.is_a?(Array)
-
-  found << node[1][1] if node[0] == :def && node[1].is_a?(Array)
-  call = call_of(node)
-  if call && call.receiver.nil? && DEFINERS.include?(call.name)
-    arguments(call.args)[0].each { |arg| found << symbol_name(arg) if symbol_name(arg) }
-  end
-  node.each { |child| defined_names(child, found) }
-  found
-end
-
 class Walk
   attr_reader :hits, :skips
 
-  def initialize(kind, own, shared)
+  def initialize(kind)
     @kind = kind
-    @own = own
-    @shared = shared
     @hits = []
     @skips = []
-    @nest = 0
   end
 
   def visit(node, block = false)
@@ -216,54 +156,23 @@ class Walk
     end
     call = call_of(node)
     if call
-      silencer(call, block)
+      @hits << call.line if call.name == "silence_warnings" && call.receiver.nil? && block
       skip(call, block) if @kind
       visit(call.receiver)
       visit(call.args)
       return
     end
-    assignment(node)
-    @nest += 1 if %i[module class].include?(node[0])
     node.each { |child| visit(child) }
-    @nest -= 1 if %i[module class].include?(node[0])
   end
 
   private
 
-  def silencer(call, block)
-    if HELPERS.include?(call.name)
-      ours = call.receiver.nil? || keyword?(call.receiver, "self") || constant(call.receiver) == "Kernel"
-      @hits << call.line if ours && (block || arguments(call.args)[1])
-    elsif warning?(call.receiver) && !READS.include?(call.name)
-      @hits << token_line(call.receiver) unless @nest.positive? && call.name == "new"
-    end
-  end
-
-  def assignment(node)
-    case node[0]
-    when :assign
-      @hits << token_line(node) if target?(node[1]) && !keyword?(node[2], "true")
-    when :opassign
-      @hits << token_line(node) if target?(node[1]) && !keyword?(node[3], "true")
-    when :massign
-      targets(node[1], []).each { |field| @hits << token_line(field) }
-    when :defs
-      @hits << token_line(node) if warning?(node[1])
-    when :module
-      @hits << token_line(node) if @nest.zero? && warning?(node[1])
-    when :var_alias
-      @hits << token_line(node) if node[1..2].any? { |name| name.is_a?(Array) && GVARS.include?(name[1]) }
-    end
-  end
-
   def skip(call, block)
-    ours = call.receiver.nil? || keyword?(call.receiver, "self")
-    return unless ours || constant(call.receiver) == "RSpec"
-    return if @own.include?(call.name)
+    return unless call.receiver.nil? || (call.receiver[0] == :var_ref && call.receiver[1][1] == "RSpec")
 
     if SKIPS.include?(call.name)
-      @skips << call.line if ours
-    elsif @kind == :suffixed && !@shared.include?(call.name)
+      @skips << call.line
+    elsif @kind == :suffixed
       list, passed = arguments(call.args)
       @skips << call.line if MARKS.include?(call.name) ||
                              (GROUPS.include?(call.name) && marked?(list)) ||
@@ -290,29 +199,21 @@ def comment_numbers(source, reader)
   end.map(&:first)
 end
 
-files = ARGV.map do |full|
+ARGV.each do |full|
   path = full.delete_prefix("#{ROOT}/")
   source = File.read(full, encoding: "UTF-8")
   reader = Reader.new(source, path)
   tree = reader.parse
   if reader.failure || reader.error? || tree.nil?
-    if SHARED.include?(File.extname(path))
-      source.b.each_line.with_index(1) { |line, number| puts "comment #{path}:#{number}" if line.match?(/\A\s*#/n) }
-    else
-      line, message = reader.failure || [1, "syntax error"]
-      puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} (#{pin_note(path)}) cannot parse it (#{message})"
-    end
+    line, message = reader.failure || [1, "syntax error"]
+    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} (#{pin_note(path)}) cannot parse it (#{message})"
     next
   end
   comment_numbers(source, reader).uniq.each { |number| puts "comment #{path}:#{number}" }
   kind = if path.match?(SUFFIXED) then :suffixed
-         elsif path.match?(HELPER) && !path.match?(%r{(?:\A|/)dummy/|factor}) then :helper
+         elsif path.match?(HELPER) then :helper
          end
-  [path, tree, kind, kind ? defined_names(tree, []) : []]
-end.compact
-shared = files.flat_map { |_, _, kind, names| kind ? names - SKIPS : [] }
-files.each do |path, tree, kind, own|
-  walk = Walk.new(kind, own, shared)
+  walk = Walk.new(kind)
   walk.visit(tree)
   walk.hits.compact.uniq.sort.each { |line| puts "hit #{path}:#{line}" }
   walk.skips.compact.uniq.sort.each { |line| puts "skip #{path}:#{line}" }

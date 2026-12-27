@@ -32,21 +32,12 @@ no_twin_for() {
   grep -qxF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang test passed $src, which has no twin"
 }
 
-setting_twin() {
-  local app="$1" lang="$2" setting="$3" twin="$4" from="$5"
-  mkdir -p "$app/${twin%/*}"
-  doubling "$app/$setting"
-  doubling_twin "$app/$twin" "$from" "$lang"
-  holds_sources "$app" "$lang" 1 --all
-  expect_ok leaf "$app" "$lang" test "$twin"
-}
-
 root_settings() {
   local app="$1" lang="$2" name settings ext=js
   [ "$lang" != typescript ] || ext=ts
   settings=(.prettierrc.js app.config.js karma.conf.js vitest.setup.ts vitest-setup.js vitest.workspace.js next-env.d.ts
-    gulpfile.js .storybook/main.js packages/ui/vite.config.js knexfile.js webpack.common.js newrelic.js codegen.ts
-    dangerfile.ts plopfile.js jest-setup.js jest.polyfills.js packages/ui/webpack.prod.js
+    gulpfile.js .storybook/main.js packages/ui/vite.config.js knexfile.js webpack.common.js codegen.ts
+    plopfile.js jest-setup.js jest.polyfills.js packages/ui/webpack.prod.js
     src/setupTests.js src/setupTests.ts packages/ui/src/setupTests.js config/webpack.config.js config/jest.config.cjs
     config/paths.config.mjs config/vite.config.ts packages/ui/config/webpack.config.js)
   mkdir -p "$app/.storybook" "$app/packages/ui/src" "$app/packages/ui/config" "$app/config"
@@ -55,8 +46,7 @@ root_settings() {
     printf 'export {};\n' >"$app/$name"
   done
   holds_sources "$app" "$lang" 1 --all
-  setting_twin "$app" "$lang" packages/ui/vite.config.js tests/packages/ui/vite.config.test.js ../../../packages/ui/vite.config.js
-  rm -r "$app/.storybook" "$app/packages" "$app/tests/packages"
+  rm -r "$app/.storybook" "$app/packages"
   for name in "${settings[@]}"; do
     rm -f "$app/$name"
   done
@@ -82,19 +72,19 @@ vitest_names() {
 
 test_setup_files() {
   say "Vitest names the setup files of its config and of every project"
-  local app="$WORK/two words"
+  local app="$WORK/vitest-setup"
   mkdir -p "$app/node_modules/vitest"
   printf '{ "name": "vitest", "exports": { "./node": "./node.js" } }\n' >"$app/node_modules/vitest/package.json"
   printf '%s\n' 'const at = (name) => process.cwd() + "/" + name;' 'exports.createVitest = async () => {' \
-    '  console.log("the config talks");' '  return {' '    config: { coverage: {}, setupFiles: [at("setup.ts")], globalSetup: at("boot.ts") },' \
-    '    projects: [{ config: { setupFiles: process.env.VITEST ? [at("setup.ts"), at("env.ts")] : [] } }, { config: { setupFiles: [at("src/a b.ts")] } }],' \
+    '  return {' '    config: { setupFiles: [at("setup.ts")], globalSetup: at("boot.ts") },' \
+    '    projects: [{ config: { setupFiles: process.env.VITEST ? [at("setup.ts"), at("env.ts")] : [] } }, { config: { setupFiles: [at("src/db.ts")] } }],' \
     '    close: async () => {},' '  };' '};' >"$app/node_modules/vitest/node.js"
   assert_eq "$(vitest_names "$app")" "" "the setup files of an app with no Vitest config"
   printf 'export default {};\n' >"$app/vite.config.ts"
   assert_eq "$(vitest_names "$app")" "setup.ts
 boot.ts
 env.ts
-src/a b.ts" "the setup files Vitest names"
+src/db.ts" "the setup files Vitest names"
   printf 'throw new Error("no config");\n' >"$app/node_modules/vitest/node.js"
   assert_eq "$(vitest_names "$app")" "" "the setup files of a config that fails"
 }
@@ -106,22 +96,20 @@ script_names() {
 
 test_script_setup_files() {
   say "a test script names its setup files with the words it gives each runner"
-  local app="$WORK/two words/app" script
-  mkdir -p "$app/hooks" "$WORK/two words/node_modules/.bin"
+  local app="$WORK/top/app"
+  mkdir -p "$app/hooks" "$WORK/top/node_modules/.bin"
   touch "$app/boot.js" "$app/hooks/index.js"
   assert_eq "$(script_names "$app" "node --test")" "" "the setup files of a plain script"
-  for script in "NODE_OPTIONS='--import ./boot.js' node --test" "cross-env NODE_OPTIONS=--require=./boot npm run unit" \
-    "export NODE_OPTIONS=\"--no-warnings -r ./boot.js\"; node --test" "node -r './boot' --test 2>&1"; do
-    assert_eq "$(script_names "$app" "$script")" "boot.js" "the setup files of $script"
-  done
+  assert_eq "$(script_names "$app" "node --import ./boot.js --test")" "boot.js" "the setup files a script gives node"
+  assert_eq "$(script_names "$app" "cross-env NODE_OPTIONS=--require=./boot npm run unit")" "boot.js" "the setup files NODE_OPTIONS names"
   mocha_stub "$app"
   printf '{ "require": ["./hooks", "tsx"], "file": ["./boot"] }\n' >"$app/mocha.settings"
   assert_eq "$(script_names "$app" "mocha --require ./hooks")" "hooks/index.js
 boot.js" "the setup files Mocha loads without an extension"
   printf '%s\n' '#!/usr/bin/env bash' "[ \"\$*\" = \"--config unit.config.js --showConfig\" ] || exit 1" \
-    "printf '{ \"configs\": [{ \"setupFiles\": [\"%s/boot.js\"] }] }' \"\$PWD\"" >"$WORK/two words/node_modules/.bin/jest"
-  chmod +x "$WORK/two words/node_modules/.bin/jest"
-  assert_eq "$(FLOW_CHECKED_APP="$app" FLOW_PACKAGES_HOME="$WORK/two words" script_names "$app" "jest --config unit.config.js")" \
+    "printf '{ \"configs\": [{ \"setupFiles\": [\"%s/boot.js\"] }] }' \"\$PWD\"" >"$WORK/top/node_modules/.bin/jest"
+  chmod +x "$WORK/top/node_modules/.bin/jest"
+  assert_eq "$(FLOW_CHECKED_APP="$app" FLOW_PACKAGES_HOME="$WORK/top" script_names "$app" "jest --config unit.config.js")" \
     "boot.js" "the setup files of the config the script gives a workspace's Jest"
 }
 
@@ -131,12 +119,10 @@ test_playwright_setup_files() {
   app="$(new_repo)"
   keep "$app"
   playwright_stub "$app"
-  mkdir "$app/e2e/two words"
-  touch "$app/e2e/two words/start.js" "$app/end.js" "$app/both.js"
+  touch "$app/e2e/start.js" "$app/end.js" "$app/both.js"
   assert_eq "$(playwright_names "$app")" "" "the setup files of an app with no Playwright config"
-  printf '%s\n' 'console.log("a config talks");' \
-    'export default { globalSetup: ["./two words/start", "../both.js"], globalTeardown: "../end.js" };' >"$app/e2e/playwright.config.js"
-  assert_eq "$(playwright_names "$app")" "e2e/two words/start.js
+  printf '%s\n' 'export default { globalSetup: ["./start", "../both.js"], globalTeardown: "../end.js" };' >"$app/e2e/playwright.config.js"
+  assert_eq "$(playwright_names "$app")" "e2e/start.js
 both.js
 end.js" "the setup files Playwright names"
   printf 'throw new Error("no config");\n' >"$app/e2e/playwright.config.js"

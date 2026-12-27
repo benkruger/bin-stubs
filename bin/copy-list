@@ -5,14 +5,13 @@ cd "$ROOT"
 
 languages=()
 for dir in bin/_*/; do
-  [ -d "$dir" ] || continue
   dir="${dir%/}"
   languages+=("${dir#bin/_}")
 done
 
 is_language() {
   local lang
-  for lang in "${languages[@]+"${languages[@]}"}"; do
+  for lang in "${languages[@]}"; do
     [ "$lang" != "$1" ] || return 0
   done
   return 1
@@ -28,7 +27,7 @@ esac
 wanted=()
 for arg in "$@"; do
   if ! is_language "$arg"; then
-    echo "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are ${languages[*]-}" >&2
+    echo "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are ${languages[*]}" >&2
     exit 2
   fi
   wanted+=("$arg")
@@ -50,7 +49,7 @@ place() {
   local path="$1" lang
   TARGET="$path"
   case "$path" in
-    bin/copy-list | bin/survey | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
+    bin/copy-list | bin/survey | bin/_*/survey.txt | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
     test/* | checks/* | README.md | CLAUDE.md | .gitignore | .ci-knobs | .ci-timeout | .claude/settings.json) GROUP=own ;;
     bin/_*/*)
       lang="${path#bin/_}"
@@ -72,9 +71,7 @@ groups=()
 targets=()
 sources=()
 while IFS= read -r path; do
-  if [ ! -f "$path" ] || [ -L "$path" ]; then
-    continue
-  fi
+  [ -f "$path" ] || continue
   if ! place "$path"; then
     echo "bin/copy-list: $path: nothing says whether repos get it" >&2
     failed=1
@@ -124,10 +121,6 @@ case "$output" in
     ;;
   ignore)
     dirs="$(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' tests/guards)"
-    if [ -z "$dirs" ]; then
-      echo "bin/copy-list: tests/guards names no OUTPUT_DIRS" >&2
-      exit 1
-    fi
     for dir in $dirs .worktrees; do
       printf '%s/\n' "$dir"
     done

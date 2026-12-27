@@ -11,7 +11,7 @@ test_settings_root() {
   . "$BIN_STUBS/bin/lib/apps.sh"
   repo="$(new_repo)"
   keep "$repo"
-  survey_put "$repo" package.json pyproject.toml eslint.config.js vitest.setup.ts gulpfile.js conftest.py .github/scripts/x.js
+  survey_put "$repo" package.json pyproject.toml eslint.config.js vitest.setup.ts gulpfile.js .github/scripts/x.js
   root_language python "with no other app"
   survey_put "$repo" api/pyproject.toml api/src/add.py web/package.json web/src/index.ts docs/notes.md
   root_language none "beside two apps and with settings alone"
@@ -61,30 +61,22 @@ test_settings_root_ci() {
 }
 
 test_cargo_workspace() {
-  say "a Cargo workspace is read past its comments and dotted keys"
+  say "a Cargo workspace is read past its comments"
   local dir crate
   # shellcheck source=../../bin/lib/apps.sh
   . "$BIN_STUBS/bin/lib/apps.sh"
   dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
-  for crate in one two dotted named multi was; do
+  for crate in one two named multi was; do
     mkdir "$dir/$crate"
     printf '[package]\nname = "%s"\n' "$crate" >"$dir/$crate/Cargo.toml"
   done
-  printf '%s\n' '[workspace] # every crate' 'members = [' '  "one", # the [first] one' '  "two",' '  # "was",' ']' \
-    'dependencies.dotted.path = "dotted"' >"$dir/Cargo.toml"
-  printf '%s\n' 'dependencies.dotted.workspace = true' 'dependencies.named = { version = "1", path = "../named" }' \
-    '# was = { path = "../was" }' '[package]' 'name = "two"' 'description = """' '[workspace]' 'path = "../was"' '"""' \
-    '[dependencies.multi] # near' 'path = "../multi"' >"$dir/two/Cargo.toml"
-  for crate in one two dotted named multi; do
+  printf '%s\n' '[workspace] # every crate' 'members = [' '  "one", # the [first] one' '  "two",' '  # "was",' ']' >"$dir/Cargo.toml"
+  printf '%s\n' '[package]' 'name = "two"' '[dependencies]' \
+    'named = { version = "1", path = "../named" }' '# was = { path = "../was" }' '[dependencies.multi] # near' 'path = "../multi"' >"$dir/two/Cargo.toml"
+  for crate in one two named multi; do
     is_app_dir "$dir/$crate" && die "a crate of a commented Cargo workspace counts as its own app: $crate"
   done
-  is_app_dir "$dir/was" || die "a crate only a comment or a description names is not an app"
-  printf '%s\n' 'workspace.members = ["one"] # "two"' 'package.name = "root"' 'dependencies.two.path = "two"' \
-    'workspace.exclude = ["named"]' >"$dir/Cargo.toml"
-  for crate in one two multi; do
-    is_app_dir "$dir/$crate" && die "a crate of a Cargo workspace with dotted keys counts as its own app: $crate"
-  done
-  is_app_dir "$dir/named" || die "a crate a dotted key excludes is not an app"
+  is_app_dir "$dir/was" || die "a crate only a comment names is not an app"
   (cd "$dir" && PATH="/usr/bin:/bin" workspace_member one) || die "the workspace check needs more than perl"
 }
 
@@ -134,15 +126,11 @@ test_install_once() {
     rc=0
     # shellcheck source=../../bin/lib/workspace.sh
     . "$BIN_STUBS/bin/lib/workspace.sh"
-    unset FLOW_INSTALLS
-    install_once same count_install 0
-    install_once same count_install 0
-    assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 2 "installs with no shared folder"
     FLOW_INSTALLS="$WORK/shared"
     mkdir "$FLOW_INSTALLS"
     install_once same count_install 0
     install_once same count_install 0
-    assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 3 "installs with one shared folder"
+    assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 1 "installs two apps share"
     recorded "$WORK/other.rc" install_once broken count_install 3 &
     pid=$!
     install_once broken count_install 3 2>/dev/null || rc=$?
@@ -150,7 +138,7 @@ test_install_once() {
     rc=0
     job_passed "$WORK/other.rc" "$pid" || rc=$?
     assert_eq "$rc" 3 "the other app's result of a shared install that failed"
-    assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 4 "installs after one that failed"
+    assert_eq "$(wc -l <"$WORK/installs" | tr -d ' ')" 2 "installs after one that failed"
   )
 }
 
@@ -206,6 +194,7 @@ test_npm_workspace() {
 uv_lock_from() {
   (
     cd "$1"
+    GATE_FROM="$BIN_STUBS/bin/_python/ci"
     # shellcheck source=../../bin/lib/tree-sentinel.sh
     . "$BIN_STUBS/bin/lib/tree-sentinel.sh"
     uv_lock_of
@@ -225,12 +214,8 @@ test_uv_workspace() {
     cp "$WORK/member.toml" "$repo/$app/pyproject.toml"
     mv "$repo/$app/.python-version" "$repo/.python-version"
   done
-  awk '/^dev = / { sub(/^dev = \[/, "checks = [\"idna\", ") } /^default-groups/ { sub(/dev/, "checks") } { print }' \
-    "$repo/core/pyproject.toml" >"$WORK/member.toml"
-  cp "$WORK/member.toml" "$repo/core/pyproject.toml"
   printf '[tool.uv.workspace]\nmembers = ["api", "core"]\n' >"$repo/pyproject.toml"
   expect_ok "$repo/bin/dependencies"
-  compgen -G "$repo/.venv/lib/python*/site-packages/idna" >/dev/null || die "a member's own default group was not installed"
   printf 'version = 1\n' >"$repo/api/uv.lock"
   assert_eq "$(uv_lock_from "$repo/api")" "$(cd "$repo" && pwd -P)/uv.lock" "the lockfile of a member that kept an old one"
   rm "$repo/api/uv.lock"

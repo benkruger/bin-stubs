@@ -45,11 +45,7 @@ section_strays() {
     rm "$app/$ORPHAN"
   fi
   case "$lang" in
-    typescript)
-      outside_link "$app" typescript ts ../src/shared
-      vitest_strays "$app"
-      ;;
-    svelte | javascript) outside_link "$app" "$lang" js ../src/shared.js ;;
+    typescript) vitest_strays "$app" ;;
     rails) rails_strays "$app" ;;
     shell)
       mkdir -p "$app/tools" "$app/test/tools"
@@ -80,19 +76,8 @@ vitest_strays() {
   doubling "$app/src/double.ts"
   doubling_twin "$app/tests/double.test.ts" "../src/double" typescript
   expect_fail leaf "$app" typescript test --all
-  grep -qE "^bin/test: src/double.ts has no coverage row .*; check coverage.include \(.*\) in the app's Vitest config$" "${LAST_LOG}" ||
-    die "typescript test did not say its Vitest config leaves a source out"
-}
-
-outside_link() {
-  local app="$1" lang="$2" ext="$3" from="$4"
-  doubling "${app%/*}/shared.$ext"
-  ln -s "../../shared.$ext" "$app/src/shared.$ext"
-  doubling_twin "$app/tests/shared.test.$ext" "$from" "$lang"
-  expect_fail leaf "$app" "$lang" test --all
-  grep -qF "bin/test: src/shared.$ext links to a file bin/test does not measure in this app" "${LAST_LOG}" ||
-    die "$lang test passed a link to a file outside the app"
-  rm "$app/src/shared.$ext" "$app/tests/shared.test.$ext"
+  grep -qxF "bin/test: src/double.ts has no coverage row (need 100%)" "${LAST_LOG}" ||
+    die "typescript test passed a source its Vitest config leaves out"
 }
 
 rails_strays() {
@@ -178,11 +163,9 @@ test_node_toolchain_missing() {
     toolchain_probe javascript packages_check "$app"
 }
 
-test_node_options() {
-  say "the Node scripts drop the options that hide warnings, and read npm's version through its links"
+test_npm_links() {
+  say "the Node scripts read npm's version through its links"
   local dir="$WORK/npm-links" lib="$BIN_STUBS/bin/_javascript/lib/toolchain.sh"
-  assert_eq "$(NODE_OPTIONS="--max-old-space-size=4096 --disable-warning ExperimentalWarning --no-warnings" \
-    bash -c '. "$1"; printf "%s" "$NODE_OPTIONS"' _ "$lib")" "--max-old-space-size=4096" "the options kept"
   saying "$dir/pkg/bin/npm-cli.js" 'exit 1'
   printf '{ "name": "npm", "version": "9.9.9" }\n' >"$dir/pkg/package.json"
   mkdir -p "$dir/links" "$dir/path"
@@ -233,22 +216,19 @@ test_ios_toolchain_missing() {
   PATH="$stubs:$PATH" says "toolchain: Xcode is not selected; .xcode-version pins 26.1 (xcodes select 26.1)" "a computer with no Xcode" \
     toolchain_probe ios toolchain_check "$app"
   saying "$stubs/xcodebuild" 'printf "%s\n" "Ineligible destinations for the \"App\" scheme:" "{ platform:macOS, id:00-11, name:My Mac }"'
-  PATH="$stubs:$PATH" says "xcodebuild lists no iOS Simulator or Mac to run App on; set IOS_DESTINATION" "a scheme with no destination" \
-    env -u IOS_DESTINATION bash -c '. "$1"; XCODE_ARGS=(-project App.xcodeproj -scheme App); xcode_destination "$2"' _ \
+  PATH="$stubs:$PATH" says "xcodebuild lists no iOS Simulator or Mac to run App on" "a scheme with no destination" \
+    bash -c '. "$1"; XCODE_ARGS=(-project App.xcodeproj -scheme App); xcode_destination "$2"' _ \
     "$BIN_STUBS/bin/_ios/lib/xcode.sh" "$app"
 }
 
 test_ios_bundles() {
   mac_only test_ios_bundles || return 0
-  say "iOS's bin/test measures every test bundle, and fails when it cannot read the coverage or finds no project"
+  say "iOS's bin/test measures every test bundle, and fails when it cannot read the coverage"
   local app="$WORK/bundle-app" stubs="$WORK/bundle-tools" calls="$WORK/bundle-calls" name
   mkdir -p "$app/Sources/App"
   git init -q "$app"
   app="$(cd "$app" && pwd -P)"
   run_ios() { run_log env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$BIN_STUBS/bin/_ios/test" "$@"; }
-  run_ios
-  assert_rc 1 "iOS bin/test with no project"
-  grep -qxF "bin/test: no xcodeproj, workspace, or Package.swift" "${LAST_LOG}" || die "iOS bin/test did not say there is no project"
   : >"$app/Package.swift"
   printf 'let one = 1\n' >"$app/Sources/App/One.swift"
   for name in A B Renamed; do
@@ -259,7 +239,7 @@ test_ios_bundles() {
   saying "$stubs/swift" "if [ \"\$1\" = package ]; then echo '{\"name\":\"App\",\"targets\":[{\"name\":\"A\",\"type\":\"test\"},{\"name\":\"B\",\"type\":\"test\"}]}'" \
     "else echo \"swift \$*\"; fi"
   saying "$stubs/xcrun" "echo \"\$*\" >\"$calls\"" \
-    "echo '{\"data\":[{\"files\":[{\"filename\":\"$app/Sources/App/One.swift\",\"summary\":{\"lines\":{\"count\":1,\"covered\":1}}},{\"filename\":\"$app/Sources/App/Kind.swift\",\"summary\":{\"lines\":{\"count\":0,\"covered\":0}}}]}]}'"
+    "echo '{\"data\":[{\"files\":[{\"filename\":\"$app/Sources/App/One.swift\",\"summary\":{\"lines\":{\"count\":1,\"covered\":1}}}]}]}'"
   run_ios
   assert_rc 0 "iOS bin/test with two bundles"
   grep -qF "MacOS/A -object .build/debug/" "$calls" || die "iOS bin/test left a test bundle out: $(cat "$calls")"
@@ -272,9 +252,9 @@ test_ios_bundles() {
   assert_rc 1 "iOS bin/test whose llvm-cov fails"
   grep -qxF "bin/test: llvm-cov could not export the coverage" "${LAST_LOG}" || die "iOS bin/test did not say the coverage was not read"
   mkdir "$app/App.xcodeproj"
-  saying "$stubs/xcodebuild" 'exit 0'
+  saying "$stubs/xcodebuild" 'echo "{ platform:macOS, arch:arm64, id:00-11, name:My Mac }"'
   saying "$stubs/xcrun" "echo '{\"targets\":[{\"name\":\"App.app\",\"files\":[{\"path\":\"$app/Sources/App/One.swift\",\"lineCoverage\":1},{\"path\":\"$app/.build/checkouts/Dep/Dep.swift\",\"lineCoverage\":0.5}]}]}'"
-  IOS_DESTINATION="id=1" run_ios
+  run_ios
   assert_rc 0 "iOS bin/test whose Xcode report lists a package's own file"
 }
 

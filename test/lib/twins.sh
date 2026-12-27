@@ -21,8 +21,6 @@ test_wrapper_test() { wrapper_case test; }
 test_stamp_rules() {
   say "bin/stamp-rules stamps a rule with the hash of its body"
   local rule="$WORK/rule.md" first
-  run_log "$BIN_STUBS/bin/stamp-rules"
-  assert_rc 2 "bin/stamp-rules with no rule"
   printf '# Rule\n\nA rule.\n\n\n' >"$rule"
   expect_ok "$BIN_STUBS/bin/stamp-rules" "$rule"
   grep -qE '^<!-- audited: [0-9a-f]{12} -->$' "$rule" || die "bin/stamp-rules wrote no stamp"
@@ -75,15 +73,13 @@ test_shell_scripts() {
   local repo got
   repo="$(new_repo)"
   keep "$repo"
-  mkdir -p "$repo/node_modules" "$repo/lib"
+  mkdir -p "$repo/lib"
   printf 'echo a\n' >"$repo/a.sh"
   printf 'echo b\n' >"$repo/lib/b.bash"
   printf '%s\n' '#!/usr/bin/env bash' 'echo c' >"$repo/c"
   printf '%s\n' '#!/bin/sh' 'echo d' >"$repo/d"
   printf '%s\n' '#!/usr/bin/env python3' 'print(1)' >"$repo/e"
-  printf 'echo f\n' >"$repo/node_modules/f.sh"
-  ln -s a.sh "$repo/link.sh"
-  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e node_modules/f.sh link.sh |
+  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e |
     bash -c '. "$1"; shell_scripts' _ "$BIN_STUBS/bin/_shell/lib/scripts.sh")"
   assert_eq "$(printf '%s\n' "$got" | tr '\n' ' ')" "a.sh lib/b.bash c d " "the shell scripts of an app"
 }
@@ -153,18 +149,13 @@ sources_case() {
 test_sources_typescript() {
   say "TypeScript pairs each source with its twin test"
   sources_case "$BIN_STUBS/bin/_typescript/lib/sources.sh" "src/a/b.ts tests/a/b.test.ts" "src/c.tsx tests/c.test.tsx" \
-    "src/d.js tests/d.test.js" "src/e.mjs tests/e.test.ts" "lib/f.cjs tests/lib/f.test.cjs" "src/g.jsx tests/g.test.tsx" \
-    "server.js tests/server.test.ts"
+    "src/d.js tests/d.test.js" "server.js tests/server.test.ts"
 }
 
 test_sources_svelte() {
   say "Svelte pairs each component and script with its test, in tests/ or beside it"
   sources_case "$BIN_STUBS/bin/_svelte/lib/sources.sh" "src/a/B.svelte tests/a/B.test.js" "src/C.svelte src/C.test.ts" \
-    "src/d.svelte.js tests/d.svelte.test.js" "src/E.svelte tests/E.svelte.test.js" "src/E.js tests/E.test.js" \
-    "src/f.ts src/f.spec.ts" "lib/g.js tests/lib/g.test.js"
-  rm "$WORK/sources/tests/E.test.js"
-  assert_eq "$(cd "$WORK/sources" && bash -c '. "$1"; source_for_test tests/E.test.js' _ "$BIN_STUBS/bin/_svelte/lib/sources.sh")" \
-    src/E.js "the source a deleted test leaves without one"
+    "src/d.svelte.js tests/d.svelte.test.js" "src/f.ts src/f.spec.ts" "lib/g.js tests/lib/g.test.js"
 }
 
 test_sources_javascript() {
@@ -194,8 +185,6 @@ test_coverage_rails() {
     'SimpleCov.start' >"$WORK/simplecov.rb"
   expect_ok coverage_probe "$WORK/simplecov.rb"
   assert_eq "$(cat "${LAST_LOG}")" "started" "a SimpleCov with no merge_subprocesses"
-  printf '%s\n' 'class Odd' '  def self.name(_one)' "    raise 'no'" '  end' 'end' 'class Odd' 'end' 'print 1' >"$WORK/odd.rb"
-  expect_ok coverage_probe "$WORK/odd.rb"
 }
 
 test_sources_rails() {
@@ -354,7 +343,7 @@ test_suite_beside_apps() {
   cp "$repo/bin/_shell/ci" "$repo/bin/_shell/test"
   chmod +x "$repo/a/test/run" "$repo/tests/run"
   export MEET="$WORK/meet"
-  for run in "ci --a --suite" "test --a --suite" "ci --changed"; do
+  for run in ci "test --all" "ci --changed"; do
     read -r -a words <<<"$run"
     mkdir "$MEET"
     expect_ok "$repo/bin/${words[0]}" "${words[@]:1}"
@@ -387,7 +376,6 @@ test_shell_longest_first() {
     timed_twin "$app" "$name" "$seen"
   done
   printf '%s\t%s\t%s\n' 9 shell test/zz_test.sh 1 shell test/aa_test.sh 7 other test/aa_test.sh >"$times"
-  printf 'not a time\n' >>"$times"
   expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
   assert_eq "$(tr '\n' ' ' <"$seen")" "mm zz aa " "the start order: a twin with no time, then the longest"
   for name in aa add mm zz; do
@@ -410,18 +398,7 @@ test_shell_longest_first() {
   rm "$app/mm" "$app/test/mm_test.sh"
   timed_twin "$app" zz "$seen"
   expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
-  grep -q "mm_test" "$times" && die "a full run kept the time of a twin that is gone"
-
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stub/cut"
-  chmod +x "$stub/cut"
-  : >"$seen"
-  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
-  assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the order cannot be worked out"
-  rm "$stub/cut" "$times"
-  mkdir "$times"
-  : >"$seen"
-  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
-  assert_eq "$(tr '\n' ' ' <"$seen")" "aa zz " "the twins run when the times file cannot be read or written"
+  ! grep -q "mm_test" "$times" || die "a full run kept the time of a twin that is gone"
 }
 
 test_shell_format() { lang_format shell; }

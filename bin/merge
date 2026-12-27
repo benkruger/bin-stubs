@@ -15,30 +15,18 @@ fi
 branch="$1"
 case "$branch" in
   */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
-  "" | . | .. | main | -*) refuse "unsafe branch name: '$branch'" ;;
+  "" | main) refuse "unsafe branch name: '$branch'" ;;
 esac
 message="$(cat)"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
-clean_worktree() {
-  local dirty
-  [ -d "$1" ] || return 0
-  dirty="$(git -C "$1" status --porcelain --untracked-files=normal)" ||
-    refuse "could not read the status of $branch's worktree at $1"
+if [ -d ".worktrees/$branch" ]; then
+  dirty="$(git -C ".worktrees/$branch" status --porcelain)"
   [ -z "$dirty" ] || refuse "$branch's worktree has uncommitted changes; commit them with bin/commit, then run bin/merge again"
-}
-path=""
-while IFS= read -r -d '' line; do
-  case "$line" in
-    "worktree "*) path="${line#worktree }" ;;
-    "branch refs/heads/$branch") clean_worktree "$path" ;;
-  esac
-done < <(git worktree list --porcelain -z)
-clean_worktree ".worktrees/$branch"
+fi
 if [ "$(git branch --show-current)" = "$branch" ]; then
   git switch -q main
 fi
-[ "$(git branch --show-current)" = main ] || refuse "the repo root is not on main"
 
 push=(--no-push)
 if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
@@ -47,9 +35,6 @@ if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
 fi
 git merge-base --is-ancestor main "$branch" ||
   refuse "main has moved on since $branch started; in its worktree run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land $branch again"
-if git diff --quiet main "$branch"; then
-  refuse "$branch has nothing to merge into main"
-fi
 
 interrupted=0
 trap 'interrupted=1' INT TERM HUP

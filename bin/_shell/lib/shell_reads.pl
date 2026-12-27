@@ -11,7 +11,7 @@ def part:
   def calls: .Cmd
     | if .Type == "CallExpr" then [(.Args // [])[] | word]
       elif .Type == "BinaryCmd" then (.X | calls), (.Y | calls)
-      elif .Type == "Block" or .Type == "Subshell" then (.Stmts // [])[] | calls
+      elif .Type == "Block" then (.Stmts // [])[] | calls
       else empty end;
   if .Type == "Lit" then ["bare", (.Value // "")]
   elif .Type == "SglQuoted" then ["text", (.Value // "")]
@@ -56,18 +56,9 @@ sub shell_trees {
     my ($lines, $batch) = @$_;
     my @found = map { JSON::PP->new->allow_nonref->decode($_) } split /\n/, $text{$lines};
     close $lines or die "shfmt or jq failed\n";
-    die "shfmt answered for too few files\n" unless @found == @$batch;
     @trees{@$batch} = @found;
   }
   return %trees;
-}
-
-sub shell_names {
-  my ($node, $name) = @_;
-  return 0 unless ref $node;
-  return 1 if @$node > 1 && !ref $node->[0] && ($node->[0] // '') eq 'var' && !ref $node->[1] && $node->[1] eq $name;
-  shell_names($_, $name) and return 1 for @$node;
-  return 0;
 }
 
 sub shell_values {
@@ -101,7 +92,7 @@ sub shell_values {
     @values = sort keys %joined;
     splice @values, 256 if @values > 256;
   }
-  return grep { length $_ && length $_ < 1024 && !/[\n\0]/ } @values;
+  return grep { length $_ && !/\n/ } @values;
 }
 
 sub shell_answers {
@@ -109,7 +100,7 @@ sub shell_answers {
   my $folder;
   for my $call (@$calls) {
     my ($name, @words) = map { [$_, @$_ == 1 && $_->[0][0] eq 'bare' ? $_->[0][1] : ''] } @$call;
-    ($name, @words) = @words if $name && $name->[1] =~ /\A(?:command|builtin)\z/;
+    ($name, @words) = @words if $name && $name->[1] eq 'command';
     next unless $name;
     my ($last) = map { $_->[0] } grep { $_->[1] !~ /\A-/ } reverse @words;
     if ($name->[1] eq 'cd') {
@@ -152,7 +143,7 @@ sub shell_reads {
   }
   for my $run (@{ $saw{run} }) {
     my ($name, $words) = @$run;
-    next unless ($name // '') =~ /\A(?:cd|pushd)\z/;
+    next unless ($name // '') eq 'cd';
     $folders{$_} = 1 for grep { -d $_ } map { shell_full($_, $at) } shell_values($words->[-1], $at);
   }
   $at->{folders} = [sort keys %folders];
@@ -167,7 +158,7 @@ sub shell_reads {
       push @sourced, grep { -f $_ } map { shell_full($_, $at) } map { /[*?\[]/ ? bsd_glob($_) : $_ } shell_values($words->[0], $at);
     } else {
       push @named, map { $files->($_) } @$words;
-      next if ($name // '') =~ /\A(?:cd|pushd|mkdir|rmdir|rm|touch|chmod|chown|test|\[|echo|printf)\z/;
+      next if ($name // '') =~ /\A(?:cd|mkdir|rmdir|rm|touch|chmod|chown|test|\[|echo|printf)\z/;
       my @full = map { shell_full($_, $at) } grep { m{/} } map { shell_values($_, $at) } @$words;
       push @given, map { /[*?\[]/ ? bsd_glob($_) : -d $_ ? $_ : () } grep { index($_, "$top/") == 0 } @full;
     }

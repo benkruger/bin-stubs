@@ -1,6 +1,6 @@
 ---
 paths:
-  - "**/*.{py,pyi}"
+  - "**/*.py"
   - "**/{pyproject.toml,setup.cfg,uv.lock,.python-version}"
 ---
 # Python Standards
@@ -10,9 +10,7 @@ a warning fails the test that raises it.
 
 ## The Rule
 
-- mypy checks every `.py`, `.pyi` and Python-shebang script, and reads only
-  `[tool.mypy]`; `tests/guards` fails the rest.
 - `.python-version` pins Python, and uv never downloads one: install it.
 - `uv run` never syncs; `tests/guards` fails one that does.
 - Keep `uv audit` clean; `bin/ci` runs it.
-<!-- audited: ab8992f11eee -->
+<!-- audited: 25d1feb9e4cb -->

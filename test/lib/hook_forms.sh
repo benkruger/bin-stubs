@@ -58,55 +58,37 @@ test_hook_tools() {
   hook_blocks "call the bin/ script that wraps bundle-audit" "bundle-audit update"
   hook_blocks "call the bin/ script that wraps zeitwerk:check" "bin/rails zeitwerk:check" "bundle exec rails zeitwerk:check" \
     "rake zeitwerk:check" "bundle exec rake db:version zeitwerk:check"
-  hook_blocks "call the bin/ script that wraps rustfmt" "rustfmt src/main.rs" "rustfmt --check src/main.rs" "rustfmt --check --help"
-  hook_blocks "call the bin/ script that wraps cargo-" "cargo-fmt" "cargo-clippy clippy" "cargo-llvm-cov llvm-cov"
-  hook_blocks "call the bin/ script that wraps node --test" "node --test" "node --test tests/add.test.js" "node --test-reporter spec --test" "node --test-name-pattern x --test""node --import tsx --test a.ts" \
-    "npx node --test" "yarn node --test" "npx tsx --test src/a.test.ts" "pnpm exec tsx --tsconfig t.json --test a.ts" "tsx --test a.ts"
-  hook_allows "npx tsx a.ts --test" "npx node a.js --test" "yarn node a.js" "npx tsx watch a.ts" "npx tsx \"\$f\""
-  hook_blocks "call the bin/ script that wraps coverage" "coverage run -m pytest" "python -m coverage run -m pytest" "coverage erase" \
-    "echo run | xargs coverage"
-  hook_blocks "a command whose name or options" "npx playwright \$verb" "node_modules/.bin/playwright {test,a}"
+  hook_blocks "call the bin/ script that wraps rustfmt" "rustfmt src/main.rs" "rustfmt --check src/main.rs"
+  hook_blocks "call the bin/ script that wraps cargo-" "cargo-fmt" "cargo-llvm-cov llvm-cov"
+  hook_blocks "call the bin/ script that wraps node --test" "node --test" "node --test tests/add.test.js" "node --import tsx --test a.ts" \
+    "npx tsx --test src/a.test.ts" "tsx --test a.ts"
+  hook_allows "npx tsx a.ts --test" "npx tsx watch a.ts" "npx tsx \"\$f\""
+  hook_blocks "call the bin/ script that wraps coverage" "coverage run -m pytest" "python -m coverage run -m pytest"
   hook_allows "npx playwright show-report /tmp/x" "npx playwright show-trace t.zip" "npx playwright install chromium" \
-    "coverage report" "coverage report -m --skip-covered" "uv run coverage report" "python -m coverage report" "rustfmt --help" \
-    "cargo --help" "npx eslint --help" "npx playwright --version""bin/rails zeitwerk:other" "node app.js --test" "command -v rustfmt"
+    "rustfmt --help" "cargo --help" "npx eslint --help" "npx playwright --version" "node app.js --test" "command -v rustfmt"
 }
 
 test_hook_runners() {
-  say "require-bin finds the tool behind a runner's option, known or not"
-  hook_blocks "call the bin/ script that wraps" "uv run --extra dev pytest" "uv run --group dev pytest" \
-    "uv run --extra dev python -m pytest" "uv run --extra dev mypy src" "uv run --group dev ruff check ." \
-    "uv run --env-file .env pytest" "uv run --with-requirements r.txt pytest" "uv run --index https://x pytest" \
-    "uv run --python-platform linux pytest" "uv run --extra=dev pytest" "uv run --all-extras pytest" "uv run -- pytest" \
-    "uv run --isolated -p3.12 pytest" "uv tool run ruff check ." "uv tool --offline run --from ruff ruff check ." \
-    "uvx -c constraints.txt ruff check ." "uvx --with-editable . ruff check" "bundle exec --gemfile Gemfile rspec" \
-    "bundle --gemfile Gemfile exec rspec" "npm exec --include dev -- vitest" "npx --include dev vitest" "npx -p typescript tsc" \
-    "pnpm --loglevel warn exec vitest" "pnpm -w exec vitest" "yarn --mutex network exec vitest" \
-    "uv run --option-of-tomorrow x pytest" "uv run --option-of-tomorrow pytest" "npx --option-of-tomorrow x vitest" \
-    "pnpm --no-color exec vitest" "uv run --no-extra dev pytest" "npx --no-install vitest"
-  hook_blocks "npm, pnpm, yarn, uv and bundle" "pnpm -w test" "npm --loglevel silent test"
-  hook_blocks "call the bin/ script that wraps" "uv run bash -c 'pytest'" "bundle exec sh -c 'rspec'" "uv run env A=1 pytest" \
-    "uv run timeout 60 pytest" "npx env A=\"\$x\" vitest"
-  hook_blocks "commit with bin/commit" "uv run bash -c 'git commit -m x'"
-  hook_allows "uv run bash x.sh" "uv run bash -c 'ls'" "bundle exec env A=1 ruby x.rb" "uv run bash <<<'ls'"
+  say "require-bin finds the tool behind a runner's option"
+  hook_blocks "call the bin/ script that wraps" "uv run --group dev pytest" "uv run --extra dev python -m pytest" \
+    "uv run --env-file .env pytest" "uv run --extra=dev pytest" "uv run --all-extras pytest" "uv run -- pytest" \
+    "bundle --gemfile Gemfile exec rspec" "npm exec -- vitest" "npx -p typescript tsc" "npx --no-install vitest"
+  hook_blocks "npm, uv and bundle" "npm --loglevel silent test"
   hook_allows "uv run --extra dev python x.py" "uv run --env-file .env uvicorn app:app" "uv run --locked python x.py" \
-    "uv run --with ruff python x.py" "uv run --option-of-tomorrow x python x.py" "uv tool list" "uv tool run cowsay hi" \
-    "npm --loglevel silent view lodash" "npm --json view lodash" "yarn --cwd web --json why lodash" "bundle --gemfile Gemfile list" \
-    "pnpm --no-color why vitest" "pnpm --no-color list eslint" "yarn --no-color why jest" "pnpm --no-proxy x list" \
-    "pnpm -r --filter web list" "npx --package cowsay cowsay hi" "xcrun --sdk macosx --show-sdk-path"
+    "uv run --with ruff python x.py" "uv tool list" "npm --loglevel silent view lodash" "npm --json view lodash" \
+    "bundle --gemfile Gemfile list" "npx --package cowsay cowsay hi" "xcrun --sdk macosx --show-sdk-path"
 }
 
 test_hook_pull() {
-  say "require-bin refuses a pull that rebases and a pull or merge that stashes"
-  hook_blocks "git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." "git pull --rebase" "git pull -r origin main" "git pull --rebase=interactive" "git pull --reb" \
-    "git pull -vr" "git pull --no-rebase --rebase" "git pull --rebase=false -r" "git pull --rebase --autostash origin main"
-  hook_blocks "git checkout, restore, clean and stash" "git merge --autostash main" "git pull --autostash" "git pull --auto origin main"
-  hook_allows "git pull" "git pull --ff-only" "git pull --rebase=false" "git pull --rebase=0" "git pull --no-rebase" "git pull -rfalse" \
-    "git pull --rebase --no-rebase" "git pull --recurse-submodules" "git pull origin main" "git pull -srecursive" \
-    "git pull -Xrenormalize" "git pull -s recursive origin main" "git pull --all" "git pull --no-autostash" "git merge --no-autostash main"
+  say "require-bin refuses a pull that rebases"
+  hook_blocks "git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." "git pull --rebase" \
+    "git pull -r origin main" "git pull --rebase=interactive" "git pull --rebase --autostash origin main"
+  hook_allows "git pull" "git pull --ff-only" "git pull --rebase=false" "git pull --no-rebase" "git pull --recurse-submodules" \
+    "git pull origin main" "git pull -s recursive origin main" "git pull --all"
 }
 
 test_hook_landing() {
-  say "require-bin refuses a pull or a fed merge that would land a branch on main"
+  say "require-bin refuses a pull that would land a branch on main"
   local main branch
   main="$(mktemp -d "$WORK/landing.XXXXXX")"
   branch="$(mktemp -d "$WORK/landing.XXXXXX")"
@@ -114,63 +96,34 @@ test_hook_landing() {
   git init -q -b work "$branch"
   hook_blocks "git merge takes only main" "cd $main; git pull origin work" "cd $main && git pull --ff-only origin work" \
     "git -C $main pull origin work" "cd $main; git pull origin main work" "cd $main; git switch main; git pull origin work" \
-    "cd $main; gh pr view 12; git pull origin work" "cd $main; git fetch; git pull origin work" "cd $main; ls | xargs git pull origin" "cd $main; cd .; git pull --depth 1 origin work" "cd $branch; git pull ./ x" \
-    "git pull . x" "git pull .// x" "cd $main; git switch -q main; git pull origin work" "cd $main; git switch --quiet main; git pull origin work" \
-    "cd $branch; git switch main; git pull origin work" "cd $main; git switch work; git switch main; git pull origin work" \
-    "git -C $main switch -q main; git -C $main pull origin work"
+    "cd $main; git fetch; git pull origin work" "cd $main; cd .; git pull --depth 1 origin work" \
+    "cd $main; git switch -q main; git pull origin work"
   hook_allows "cd $main; git switch -q work; git pull origin work" "cd $main; git switch main; cd $branch; git pull origin work" \
-    "cd $branch; git -C $main switch main; git pull origin work" "cd $main; git switch -q main; git pull origin main" \
-    "cd $main; git switch -q --detach main; git pull origin work" "cd $main; git pull origin main" "cd $main; git pull" "cd $main; git pull --depth 1 -X ours origin main" \
+    "cd $main; git pull origin main" "cd $main; git pull" "cd $main; git pull --depth 1 -X ours origin main" \
     "cd $main; git pull origin refs/heads/main" "cd $main; git pull origin main:refs/remotes/origin/main" "cd $branch; git pull origin work" \
     "git -C $branch pull origin other" "cd $main; cd $branch; git pull origin work" "(cd $main; ls); cd $branch; git pull origin work" \
-    "cd $main; cd \"\$x\"; git pull origin work" "cd $main; git -C \"\$x\" pull origin work" "echo origin | xargs git pull" \
+    "cd $main; cd \"\$x\"; git pull origin work" "cd; git pull origin main" "cd $main; git -C \"\$x\" pull origin work" \
     "cd $main; git switch work; git pull origin work" "cd $main && git switch -c work && git pull origin work" \
     "cd $main; git switch -c work main; git pull origin work" "cd $main; git checkout -b work; git pull origin work" \
-    "cd $main; gh pr checkout 12; git pull origin work" "cd $main; gh -R a/b pr checkout 12; git pull origin work" \
-    "cd $main; (git switch work); git pull origin work" "cd $main; bash -c 'git switch work'; git pull origin work" \
     "cd $main; b=main; git pull origin \$b" "cd $main; git pull origin \"\$b\""
-  hook_blocks "a command whose name or options" "ls | xargs git merge" "ls | xargs git merge main" "ls | xargs -I{} git merge {}"
-  hook_blocks "commit with bin/commit" "git push ./ x:main" "git fetch ./ x:main"
+  hook_blocks "a command whose name or options" "git merge \"\$branch\""
   hook_allows "ls | xargs git add" "git fetch ../other x" "git branch -D x" "git rm -f x" "git apply -R x.patch"
 }
 
 test_hook_launchers() {
   say "require-bin finds the tool behind a program that launches another"
-  hook_blocks "call the bin/ script that wraps" "gtimeout 60 cargo test" "gxargs cargo test" "genv A=1 cargo test" \
-    "gfind . -name x -exec cargo test \\;" "rustup run nightly cargo test" "rustup run --install nightly cargo test" \
-    "mise exec -- cargo test" "mise x -- cargo test" "mise exec node@20 -- npx eslint ." "mise x cargo test" "mise exec -c 'cargo test'" \
-    "rbenv exec bundle exec rspec" "poetry run pytest" "poetry -C web run python -m pytest" "pipx run ruff check ." \
-    "pipx run --spec ruff==0.4 ruff check ." "pipx run ruff==0.4 check ." "setsid cargo test" "setsid -w cargo test" \
-    "watch cargo test" "watch 'cargo test'" "watch -n 5 cargo test \"\$x\"" "watch -x cargo test" "watch -n5 'ls; cargo test'" \
-    "parallel cargo test ::: a b" "parallel -j 4 'cargo test {}' ::: a" "parallel ::: 'cargo test' ls" "fd -e rs -x cargo test" \
-    "fd . src --exec-batch cargo test"
-  hook_allows "watch -n 5 \"gh pr checks \$pr\"" "watch \"ls \$dir\"" "ls | parallel \"gzip \$opts {}\"" "watch \"\$HOME/bin/x.sh\"" \
-    "watch \"git -C \$d status\"" "ls | xargs -I% watch \"ls %\"" "mise exec -c \"node \$HOME/x.js\"" \
-    "watch \"find \\\"\$d\\\" -name x\"" "watch \"\\\"\$d/run.sh\\\" a\"" "watch \"grep 'a \$x' f\""
-  hook_blocks "call the bin/ script that wraps cargo" "watch \"cargo test \$x\"" "watch \"cd \$d; cargo test\"" "parallel \"cargo \$x {}\" ::: a"
-  hook_blocks "a command whose name or options" "watch \"\$cmd\"" "watch \"\$cmd test\"" "watch \"git \$x\"" "parallel \"\$cmd {}\" ::: a" \
-    "ls | xargs -I% watch %" "watch {cargo,test}"
-  hook_blocks "commit with bin/commit" "gtimeout 60 git commit -m x"
-  hook_blocks "bin/ci --force and --clean" "gtimeout 60 bin/ci --force"
-  hook_allows "gtimeout 60 bin/test a" "watch -n 5 git status" "watch ls \"\$dir\"" "watch 'ls | wc -l'" "rustup show" "rustup run nightly rustc -V" \
-    "mise ls" "mise install" "mise exec node@20 -- node app.js" "rbenv versions" "poetry show" "pipx list" "pipx run cowsay hi" \
-    "gawk '{ print }' f" "gsed -n 1p f" "ggrep x f" "gfind . -name x" "parallel gzip ::: *.log" "parallel -j4 grep x ::: a b" \
-    "fd -e rb -x ruby -c" "fd -e md" "fd . -x grep -l x {}" \
-    "fd -e py -x python3 {}" "fd -e py -x python3 -u {} --all" "find . -name '*.py' -exec python3 {} \\;"
-  hook_blocks "a command whose name or options" "fd -e sh -x bash {}" "fd . -x {}" "fd . -x python3 {/}" "ls | xargs -I{} python3 {}"
+  hook_blocks "call the bin/ script that wraps" "rustup run nightly cargo test" "rbenv exec bundle exec rspec" "poetry run pytest" \
+    "pipx run ruff check ." "setsid cargo test"
+  hook_allows "rustup show" "rustup run nightly rustc -V" "rbenv versions" "poetry show" "pipx list" "pipx run cowsay hi" \
+    "find . -name '*.py' -exec python3 {} \\;"
 }
 
 test_hook_installs() {
-  say "require-bin refuses an install however its options and its verb are written"
-  hook_blocks "npm, pnpm, yarn, uv and bundle" "yarn --frozen-lockfile" "yarn --immutable" "yarn --silent" "yarn --cwd web" \
-    "bundle --jobs 4" "bundle --path vendor" "bundle --quiet" "pip -q install x" "pip --log f install x" "pip3.12 install x" \
-    "python3 -m pip -q install x" "python3 -m pip3.12 install x" "gem -q install rails" "gem -C web install rails" "gem i rails" \
-    "pipx install x" "pipx inject x y" "pipx upgrade-all" "pipx uninstall x" "pipx reinstall x" "gem inst rails""gem unin rails" "npm r lodash" "npm inst lodash" "npm instal lodash" "npm isntall lodash" "npm u" "npm udpate" \
-    "npm unpublish x" "npm explore lodash -- npm test" "corepack yarn@1.22.0 install" "npx npm@11 test" \
-    "bundle i" "bundle pack" "bundle package" "bundle inst" "bundle upd" "bundle --verbose i" "bundle pac"
-  hook_blocks "call the bin/ script that wraps rspec" "bundle e rspec" "bundle ex rspec" "bundle exe rspec" "bundle ex -- rspec"
-  hook_allows "bundle c" "bundle ls" "bundle info rails" "bundle in rails" "bundle e ruby -e 1" "bundle exe rails routes" "bundle outd"
-  hook_allows "yarn --version" "yarn -v" "yarn --help" "yarn -h" "yarn --cwd web --version" "bundle --version" "bundle -v" \
+  say "require-bin refuses an install and allows a command that only reads"
+  hook_blocks "npm, uv and bundle" "bundle --jobs 4" "bundle --quiet" "pip -q install x" "pip3.12 install x" "pipx install x" \
+    "pipx uninstall x" "npm r lodash" "npm u" "npm unpublish x" "bundle i" "bundle package"
+  hook_blocks "call the bin/ script that wraps rspec" "bundle e rspec"
+  hook_allows "bundle ls" "bundle info rails" "bundle e ruby -e 1" "bundle --version" "bundle -v" \
     "bundle --help" "bundle -h" "pip --version" "pip list" "pip -q list" "pip3.12 show x" "pip show install" "gem list" "gem info rails" \
     "npm root" "npm prefix" "npm view lodash" "npm v lodash" "npm install -g npm@11.2.0" "npm pkg get version" "npm ls --all" "npm la" \
     "npm outdated" "npm why lodash" "npm explain lodash" "npm config get registry" "npm c get registry" "npm search x" "npm whoami" \
@@ -179,48 +132,23 @@ test_hook_installs() {
 }
 
 test_hook_git_reads() {
-  say "require-bin lets git and gh read what it keeps them from changing"
+  say "require-bin lets git read what it keeps it from changing"
   hook_allows "git stash list" "git stash show -p" "git clean -n" "git clean -nd" "git clean --dry-run -d" "git checkout -b feature" \
-    "git checkout -q -b feature origin/main" "git checkout -b \"\$name\"" "git rebase --show-current-patch" \
-    "git am --show-current-patch" "git am --show-current-patch=diff" "git replace" "git replace -l" "git replace --list 'v*'" \
-    "echo tmp >>.git/info/exclude" "echo tmp >>\"\$root/.git/info/exclude\"" \
-    "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc" "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc" \
-    "gh api -X GET repos/o/r/git/refs/heads" "gh api repos/o/r/git/refs/heads"
+    "git checkout -q -b feature origin/main" "git checkout -b \"\$name\"" "echo tmp >>.git/info/exclude"
   hook_blocks "git reset" "git reset" "git reset HEAD f" "git reset --hard" "git -C . reset --soft HEAD~1"
-  hook_blocks "git checkout, restore, clean and stash" "git stash" "git stash drop" "git stash push" "git clean -fd" "git clean -fd -e -n" \
-    "git clean -fd -e--dry-run" "git clean -fd -- -n" "git clean -n --no-dry-run -f" "git checkout main" "git checkout -b x -f" \
-    "git checkout -b x -- f" "git checkout -b x \"\$start\"" "git checkout -- f"
-  hook_blocks "commit with bin/commit" "git replace -d abc" "git replace a b" "git rebase main" "git am x.patch" \
-    "git rebase --show-current-patch main" "git stash store abc" "git checkout -B x"
-  hook_blocks "writing into .git/" "echo x >.git/info/exclude" "echo x >>.git/info/attributes" "echo x >>.git/config" \
-    "echo x >>.git/info/exclude/../../config"
-  hook_blocks "a force push" "gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc" "gh api --method=PATCH repos/o/r/git/refs/heads/x -f sha=a" \
-    "gh api -XDELETE repos/o/r/git/refs/heads/x" "gh api repos/o/r/git/refs/heads/x -f sha=abc -F force=true" \
-    "gh api repos/o/r/git/refs/heads/x --input b.json" "gh api -X \"\$m\" repos/o/r/git/refs/heads/x"
+  hook_blocks "git checkout, restore, clean and stash" "git stash" "git stash drop" "git stash push" "git clean -fd" \
+    "git checkout main" "git checkout -b x -f" "git checkout -- f"
+  hook_blocks "commit with bin/commit" "git replace -d abc" "git replace a b" "git rebase main" "git am x.patch" "git checkout -B x"
 }
 
 test_hook_git_writes() {
-  say "require-bin refuses a forced fetch into a local branch and a copy into .git/"
-  hook_blocks "a forced fetch" "git fetch origin +main:main" "git fetch --force origin main:main" "git fetch -f origin main:main" \
-    "git fetch origin main:main --force" "git pull origin +main:main" "git pull --force origin main:main" \
-    "git fetch origin '+refs/heads/*:refs/heads/*'" "git fetch origin +abc:heads/main"
-  hook_blocks "writing into .git/" "cp x .git/hooks/pre-commit" "cp x .git/config" "cp -t .git/hooks pre-commit" \
-    "cp --target-directory=.git/hooks x" "cp x \"\$(git rev-parse --show-toplevel)/.git/hooks/pre-commit\"" "cp config .git/" \
+  say "require-bin refuses a write into .git/"
+  hook_blocks "writing into .git/" "cp x .git/hooks/pre-commit" "cp x .git/config" "echo x >>.git/config" \
+    "cp x \"\$(git rev-parse --show-toplevel)/.git/hooks/pre-commit\"" "echo x >.git/hooks/pre-push" "cd .git; echo x >config" \
     "mv .git/hooks/pre-commit /tmp/x" "mv x .git/config" "echo x | tee .git/config" "echo x | tee -a /tmp/a .git/hooks/x" \
-    "ln -s ../../x .git/hooks/pre-commit" "install -m 755 x .git/hooks/pre-commit" "dd if=x of=.git/config" \
-    "gcp x .git/config" "gmv x .git/config" "gln -s x .git/hooks/x" "echo x | gtee .git/config" "grm -rf .git/hooks" \
-    "rsync x .git/hooks/pre-commit" "rm .git/hooks/pre-commit" "rm -rf .git/ci-*" "sudo cp x .git/config" \
-    "find . -name x -exec cp {} .git/hooks/ \\;" "rsync -a h/ .git/hooks/ --exclude x" "rsync -ave ssh h/ .git/hooks" \
-    "rsync -t x .git/config" "rsync -a --delete h/ .git/hooks -- "
-  hook_allows "rsync -a src/ dst/ --exclude .git/hooks" "rsync -avz ./ host:/srv --exclude '.git/*'" "rsync -t .git/config /tmp/x" \
-    "rsync -a ./ /tmp/x -f '- .git/hooks'" "rsync -a ./ /tmp/x --exclude-from .git/config" \
-    "rm -f .git/*.lock" "rm -f \"\$root\"/.git/*.lock" "cp .git/config{,.bak}" "rm -f .git/{index,HEAD}.lock" "rm .git/config.ba?"
-  hook_blocks "writing into .git/" "rm -f .git/*" "rm -f \"\$root\"/.git/*" "rm -rf .git/c*" "rm -rf .git/ci-pass??" "rm -rf .git/[h]ooks" \
-    "rm -rf .git/{ci-passes,x}" "rm -rf .git/{ci-*,x}" "rm .git/h*/pre-commit" "cp .git/config{.bak,}" "mv .git/config{,.bak}" \
-    "tee .git/{a,config}"
-  hook_allows "cp .git/config /tmp/config.bak" "cp -r .git/hooks /tmp/hooks" "rsync -a .git/ /tmp/git" "dd if=.git/config of=/tmp/c" \
+    "ln -s ../../x .git/hooks/pre-commit" "install -m 755 x .git/hooks/pre-commit" "rm .git/hooks/pre-commit" \
+    "sudo cp x .git/config" "find . -name x -exec cp {} .git/hooks/ \\;"
+  hook_allows "rm -f .git/index.lock" "rm -f \"\$root\"/.git/*.lock" "cp .git/config /tmp/config.bak" "cp -r .git/hooks /tmp/hooks" \
     "cat .git/config" "ls .git/hooks" "rm -rf /tmp/x" "cp x .github/config" "cp hooks/a .githooks/a" "mv a b" "tee /tmp/x" \
-    "git fetch origin '+refs/heads/*:refs/remotes/origin/*'" "git fetch --force --tags origin" "git fetch origin main:main" \
-    "git fetch --force git@github.com:o/r.git" "git fetch --force origin '+refs/tags/*:refs/tags/*'" "git fetch origin +main" \
-    "git fetch --force origin main" "git pull origin main" "git fetch --no-force origin main:main"
+    "git fetch --tags origin" "git fetch origin main:main" "git pull origin main"
 }

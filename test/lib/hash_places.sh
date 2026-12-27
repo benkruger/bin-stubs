@@ -60,7 +60,7 @@ test_hash_places() {
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"\$(dirname \"\$0\")/../lib/tree-sentinel.sh\"" \
     tree_fingerprint >"$WORK/probe"
   chmod +x "$WORK/probe"
-  mkdir -p "$repo/shared" "$WORK/beside/src" "$WORK/deep/er"
+  mkdir -p "$repo/shared" "$WORK/deep/er"
   for lang in typescript javascript python rails rust ios shell; do
     cp "$WORK/probe" "$repo/bin/_$lang/hashprobe"
     mkdir -p "$repo/$lang/src" "$repo/$lang/node_modules/.bin"
@@ -76,15 +76,12 @@ test_hash_places() {
     printf 'import "../../shared/one.js";\nimport "../../shared/late.js";\n' >"$repo/$lang/src/reads.js"
     printf '{ "extends": "../shared/tsconfig.json" }\n' >"$repo/$lang/tsconfig.json"
   done
-  printf '{}\n' | tee "$repo/shared/tsconfig.json" "$repo/shared/biome.json" "$repo/shared/nyc.json" >/dev/null
+  printf '{}\n' | tee "$repo/shared/tsconfig.json" "$repo/shared/biome.json" >/dev/null
   printf '{ "extends": ["../shared/biome.json"] }\n' >"$repo/javascript/biome.json"
   printf '{ "extends": ["./shared/biome.json"] }\n' >"$repo/biome.json"
-  printf '{ "extends": "./shared/nyc.json" }\n' >"$repo/.c8rc"
   printf 'export const one = 1;\n' >"$repo/shared/one.js"
   printf '[tool.ruff]\nextend = "../shared/late.toml"\n' >"$repo/python/pyproject.toml"
-  printf '[package]\nname = "beside"\n' >"$WORK/beside/Cargo.toml"
-  printf 'pub fn one() {}\n' >"$WORK/beside/src/lib.rs"
-  printf '[package]\nname = "app"\n\n[dependencies]\nbeside = { path = "%s" }\n' "$WORK/beside" >"$repo/rust/Cargo.toml"
+  printf '[package]\nname = "app"\n\n[dependencies]\n' >"$repo/rust/Cargo.toml"
   printf 'pub const ONE: &str = include_str!("../../shared/one.js");\n' >"$repo/rust/src/lib.rs"
   mkdir -p "$repo/ios/App.xcodeproj"
   printf '%s\n' '{ objects = {' 'A = {isa = PBXFileReference; path = ../shared/one.js; sourceTree = SOURCE_ROOT; };' \
@@ -99,10 +96,7 @@ test_hash_places() {
     "$repo/rustfmt.toml" >/dev/null
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "apps"
-  git init -q -b main "$WORK/deep"
-  mkdir -p "$WORK/deep/shared"
   cp -R "$repo" "$copy"
-  cp -R "$repo/shared/." "$WORK/deep/shared/"
   tree="$repo/.worktrees/one"
   git -C "$repo" worktree add -q "$tree"
   git -C "$repo" worktree add -q "$repo/.worktrees/two"
@@ -117,7 +111,7 @@ test_hash_places() {
   hashes_at "$tree" "$WORK/at/tree"
   hashes_at "$copy" "$WORK/at/copy"
   same_hashes "$WORK/at/repo" "$WORK/at/tree" "in a worktree"
-  same_hashes "$WORK/at/repo" "$WORK/at/copy" "in a copy another repo holds"
+  same_hashes "$WORK/at/repo" "$WORK/at/copy" "in a copy of the repo"
 
   printf 'two\n' | tee "$tree/.editorconfig" "$tree/.rubocop.yml" "$tree/ruff.toml" "$tree/.shellcheckrc" "$tree/.swift-format" \
     "$tree/rustfmt.toml" "$tree/shared/one.js" >/dev/null

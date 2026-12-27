@@ -8,7 +8,7 @@ toolchain_ready
 packages_check "$root" || exit 1
 
 formatted() {
-  [[ "$1" != *.md && ! -L "$1" ]]
+  [[ "$1" != *.md ]]
 }
 
 list_files formatted "$@"

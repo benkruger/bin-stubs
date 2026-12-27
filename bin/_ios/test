@@ -5,18 +5,12 @@ set -euo pipefail
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out ios "$@"
-# shellcheck source=../lib/playwright.sh
-. "$here/../lib/playwright.sh"
 packages_check "$root" || exit 1
 
 runner_options ios swift "$@"
 set -- ${RUNNER_OPTIONS[@]+"${RUNNER_OPTIONS[@]}"}
 whole=0
 [ "$#" -gt 0 ] || whole=1
-if [ "$whole" -eq 1 ] && ! playwright_held; then
-  exit 1
-fi
-
 coverage_ok() {
   local report="$1" required="${2:-}"
   REQUIRED_SOURCES="$required" python3 -I - "$report" "$whole" "$(pwd -P)" "$PWD" <<'PY'
@@ -47,10 +41,8 @@ for f in files:
     count = lines.get("count", 0)
     covered = lines.get("covered", 0)
     pct = f.get("lineCoverage")
-    if pct is None and count:
-        pct = covered / count
     if pct is None:
-        continue
+        pct = covered / count
     checked += 1
     if pct < 1:
         bad.append(f"{name}: {int(float(pct) * 100)}%")
@@ -82,11 +74,6 @@ xcode_test() {
 if xcode_container; then
   xcode_test "$@"
   exit 0
-fi
-
-if [ ! -f Package.swift ]; then
-  echo "bin/test: no xcodeproj, workspace, or Package.swift" >&2
-  exit 1
 fi
 
 swift test --disable-automatic-resolution --enable-code-coverage -Xswiftc -warnings-as-errors -Xcc -Werror "$@"

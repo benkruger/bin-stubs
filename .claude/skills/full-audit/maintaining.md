@@ -31,8 +31,9 @@ the same code still find the same things.
 ## Prove it
 
 1. Stay on one commit until the area is proven.
-2. Run steps 1 to 4 of the audit in `SKILL.md`. Tell the agents nothing of
-   other audits or of the answers expected.
+2. Run steps 1 to 4 of the audit in `SKILL.md`, with the area's number in
+   `audit prepare {number}`, so only its items are asked. Tell the agents
+   nothing of other audits or of the answers expected.
 3. Run them again with new agents, then
    `audit compare {first} {second}`. It prints both proofs of every item whose
    answer differs.

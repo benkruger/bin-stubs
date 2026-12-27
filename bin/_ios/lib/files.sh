@@ -4,23 +4,16 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/files.sh"
 
 app_file() {
-  local path="$1" links="${2:-}"
-  [ -f "$path" ] || return 1
-  [ -n "$links" ] || [ ! -L "$path" ] || return 1
-  ! in_sibling_app "$path"
+  [ -f "$1" ] && ! in_sibling_app "$1"
 }
 
 app_files() {
-  local path links="" listed
-  if [ "${1:-}" = --links ]; then
-    links=1
-    shift
-  fi
+  local path listed
   APP_FILES=()
   listed="$(tmp_file bin-ios-files)"
   git ls-files -z --cached --others --exclude-standard -- "$@" >"$listed" || return 1
   while IFS= read -r -d '' path; do
-    app_file "$path" "$links" || continue
+    app_file "$path" || continue
     APP_FILES+=("$path")
   done <"$listed"
 }

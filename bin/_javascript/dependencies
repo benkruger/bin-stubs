@@ -9,15 +9,13 @@ cd "$(packages_home npm "$root")"
 install_once "npm $(pwd -P)" npm_newest npm update
 cd "$root"
 biome="$(node_bin biome)"
-top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=/
+top="$(git rev-parse --show-toplevel)"
 cd "$(pwd -P)"
 while :; do
   if [ -f biome.json ] || [ -f biome.jsonc ] || [ -f .biome.json ] || [ -f .biome.jsonc ]; then
     install_once "biome $PWD" "$biome" migrate --write
     break
   fi
-  if [ "$PWD" = "$top" ] || [ "$PWD" = / ]; then
-    break
-  fi
+  [ "$PWD" != "$top" ] || break
   cd ..
 done

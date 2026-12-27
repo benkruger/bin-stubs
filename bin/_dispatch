@@ -7,21 +7,11 @@ shift
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-case "$PHASE" in
-  ci | format | lint | build | test | dependencies) ;;
-  *)
-    echo "bin/_dispatch: unknown phase: $PHASE" >&2
-    exit 2
-    ;;
-esac
-
-force=0
 changed_mode=0
 jobs=""
 rest=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --force) force=1 ;;
     --changed) changed_mode=1 ;;
     --jobs)
       if [ "$#" -lt 2 ] || ! [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
@@ -89,16 +79,6 @@ leaf_of() {
 targets=()
 while IFS= read -r name; do
   if leaf_of "$REPO_ROOT/$name" "$name" >/dev/null; then
-    case "$name" in
-      root | suite)
-        echo "bin/$PHASE: an app folder cannot be named $name, which picks the $name; rename $name/" >&2
-        exit 2
-        ;;
-      all | check | clean | files | force | jobs)
-        echo "bin/$PHASE: an app folder cannot be named $name, which is the --$name option; rename $name/" >&2
-        exit 2
-        ;;
-    esac
     targets+=("$name")
   fi
 done < <(app_folders "$REPO_ROOT")
@@ -123,34 +103,16 @@ case "$PHASE" in
   format) [ -x "$REPO_ROOT/bin/_root-format" ] && suite_leaf="bin/_root-format" ;;
 esac
 
-if [ "${#targets[@]}" -eq 0 ] && [ "$has_root_app" -eq 0 ] && [ -z "$suite_leaf" ]; then
-  echo "bin/$PHASE: no app or suite to run" >&2
-  exit 1
-fi
-
 is_selector() {
   local flag="$1" t
-  case "$flag" in
-    --root) [ "$has_root_app" -eq 1 ] && return 0 ;;
-    --suite) [ -n "$suite_leaf" ] && return 0 ;;
-  esac
   for t in "${targets[@]+"${targets[@]}"}"; do
     [ "$flag" = "--${t//_/-}" ] && return 0
   done
   return 1
 }
 
-REPO_REAL="$(pwd -P)"
-
 repo_path() {
   local a="$1"
-  case "$a" in
-    "$REPO_ROOT" | "$REPO_REAL") a=. ;;
-    "$REPO_ROOT"/* | "$REPO_REAL"/*)
-      a="${a#"$REPO_ROOT"/}"
-      a="${a#"$REPO_REAL"/}"
-      ;;
-  esac
   while [[ "$a" == ./* ]]; do
     a="${a#./}"
   done
@@ -193,7 +155,6 @@ leaf_args=()
 value=0
 option=""
 tool_only=0
-OPENS_DASH=0
 for arg in "${rest[@]+"${rest[@]}"}"; do
   if [ "$tool_only" -eq 1 ]; then
     leaf_args+=("$VALUE_MARK$arg")
@@ -229,7 +190,7 @@ if [[ " format lint build " == *" $PHASE "* ]]; then
     case "$a" in
       -* | "$VALUE_MARK"* | .) continue ;;
     esac
-    if [ ! -e "$REPO_ROOT/$(selected_path "$a")" ] && [ ! -L "$REPO_ROOT/$(selected_path "$a")" ]; then
+    if [ ! -e "$REPO_ROOT/$(selected_path "$a")" ]; then
       echo "bin/$PHASE: no such file or folder: $a" >&2
       exit 1
     fi
@@ -268,22 +229,18 @@ named_paths() {
 }
 
 suite_formats() {
-  local a="$1" owner="$2" first="" path found=1
+  local a="$1" owner="$2" first="" path found=1 own
   [ "$PHASE" = format ] && [ -n "$suite_leaf" ] || return 1
-  if [ "$(app_language "$REPO_ROOT/$owner")" = shell ]; then
-    if [ -d "$a" ]; then
-      while IFS= read -r -d '' path; do
-        case "$path" in
-          *.md)
-            suite_paths+=("$path")
-            found=0
-            ;;
-        esac
-      done < <(git -C "$REPO_ROOT" ls-files -z --cached --others --exclude-standard -- ":(literal)$a")
-      return "$found"
-    fi
-    [[ "$a" == *.md ]] || return 1
-  elif [ ! -d "$a" ] && [[ "$a" != *.md && "$a" != *.sh && "$a" != *.bash ]]; then
+  own="$REPO_ROOT/bin/_$(app_language "$REPO_ROOT/$owner")/lib/markdown.sh"
+  if [ -f "$own" ]; then
+    # shellcheck source=/dev/null
+    . "$own"
+    while IFS= read -r path; do
+      suite_paths+=("$path")
+      found=0
+    done < <(markdown_in "$a")
+    return "$found"
+  elif [ ! -d "$a" ] && [[ "$a" != *.md && "$a" != *.sh ]]; then
     [ -f "$a" ] && IFS= read -r first <"$a" && [[ "$first" =~ ^#!.*bash ]] || return 1
   fi
   suite_paths+=("$a")
@@ -327,26 +284,8 @@ export "GIT_CONFIG_KEY_$git_config_count=core.quotePath" "GIT_CONFIG_VALUE_$git_
 export GIT_CONFIG_COUNT=$((git_config_count + 1))
 
 collect_changed() {
-  local base=HEAD
-  git -C "$REPO_ROOT" rev-parse --verify HEAD >/dev/null 2>&1 ||
-    base="$(git -C "$REPO_ROOT" hash-object -t tree /dev/null)"
-  git -C "$REPO_ROOT" diff -z --name-only --no-renames "$base" || return 1
+  git -C "$REPO_ROOT" diff -z --name-only --no-renames HEAD || return 1
   git -C "$REPO_ROOT" ls-files -z --others --exclude-standard || return 1
-}
-
-picked_path() {
-  local path="$1" owner
-  [ "${#picks[@]}" -gt 0 ] || return 0
-  owner="$(owner_of "$path" || true)"
-  if [ -n "$owner" ]; then
-    picked "${owner//_/-}"
-  elif is_corpus "$path"; then
-    picked suite || { root_reads "$path" && picked root; }
-  elif [ "$has_root_app" -eq 1 ]; then
-    picked root
-  else
-    picked suite
-  fi
 }
 
 if [ "$changed_mode" -eq 1 ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; then
@@ -359,7 +298,6 @@ if [ "$changed_mode" -eq 1 ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; the
     case "$path" in
       .ci-timeout | */.ci-timeout) continue ;;
     esac
-    picked_path "$path" || continue
     printf '%s\n' "$path"
   done <<<"$listing"
   exit 0
@@ -371,12 +309,6 @@ if [ "${#picks[@]}" -gt 0 ]; then
       selected+=("$t")
     fi
   done
-  if picked root; then
-    run_root_app=1
-  fi
-  if picked suite; then
-    run_suite=1
-  fi
 elif [ "$PHASE" = "dependencies" ]; then
   select_all=1
 elif [ "$changed_mode" -eq 0 ] && named_paths; then
@@ -406,8 +338,7 @@ elif [ "$changed_mode" -eq 0 ] && named_paths; then
     fi
   done
   [ "$select_all" -eq 0 ] || suite_paths=()
-  if [ "$PHASE" = ci ] && [ "$select_all" -eq 0 ] && [ "$run_suite" -eq 0 ] && [ -n "$suite_leaf" ] &&
-    [[ " ${leaf_args[*]-} " != *" --clean "* ]]; then
+  if [ "$PHASE" = ci ] && [ "$select_all" -eq 0 ] && [ "$run_suite" -eq 0 ] && [ -n "$suite_leaf" ]; then
     for check in "$REPO_ROOT"/checks/*; do
       [ -f "$check" ] || continue
       suite_paths+=("checks/${check##*/}")
@@ -417,7 +348,7 @@ elif [ "$changed_mode" -eq 0 ] && named_paths; then
       pins_only=1
     fi
   fi
-elif [ "$force" -eq 1 ] || { [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; } ||
+elif { [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; } ||
   [[ " format lint build test " == *" $PHASE "* && " ${leaf_args[*]-} " == *" --all "* ]]; then
   select_all=1
 else
@@ -493,7 +424,7 @@ fi
 
 STEPS_PER_APP=4
 reports=0
-if [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ] && [[ " ${leaf_args[*]-} " != *" --clean "* ]]; then
+if [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; then
   reports=1
 fi
 
@@ -585,21 +516,14 @@ SUITE_RAN=0
 UNEVEN=0
 run_suite_leaf() {
   local rc=0 result args=() began only_checks
-  if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
-    args+=(--force)
-  fi
   if [ "$changed_mode" -eq 1 ]; then
     args+=(--changed)
   fi
   if [ "$PHASE" = "test" ]; then
     args+=(--force)
   fi
-  for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
-    case "$PHASE $a" in
-      "ci --clean" | "format --check") args+=("$a") ;;
-    esac
-  done
   if [ "$PHASE" = format ]; then
+    [[ " ${leaf_args[*]-} " != *" --check "* ]] || args+=(--check)
     args+=(${suite_paths[@]+"${suite_paths[@]}"})
   elif [ "$pins_only" -eq 1 ]; then
     args+=("${suite_paths[@]}")
@@ -659,9 +583,6 @@ queue_one() {
     RESULTS+=(SKIP)
     TIMES+=("")
     return
-  fi
-  if [ "$force" -eq 1 ] && [ "$PHASE" = "ci" ]; then
-    args+=(--force)
   fi
   if [ "$changed_mode" -eq 1 ]; then
     args+=(--changed)
@@ -782,7 +703,6 @@ load_of() {
   done
   load=$(((2 * shared + secs) / (2 * secs)))
   [ "$load" -ge 1 ] || load=1
-  [ "$load" -le "$jobs" ] || load="$jobs"
   echo "$load"
 }
 
@@ -790,7 +710,7 @@ company_of() {
   local i="$1" j limited="" names=()
   for j in "${!BG_PID[@]}"; do
     [ "$j" -ne "$i" ] && [ "${BG_RESULT[$j]}" != SKIP ] || continue
-    names+=("${BG_DISPLAY[$j]//[[:space:]]/_}")
+    names+=("${BG_DISPLAY[$j]}")
   done
   [ "$jobs" -gt "${#names[@]}" ] || limited="@$jobs"
   [ "$SUITE_RAN" -eq 0 ] || names+=(suite)

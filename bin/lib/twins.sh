@@ -4,7 +4,7 @@
 . "${BASH_SOURCE[0]%/*}/files.sh"
 
 needs_twin() { return 0; }
-needs_source() { ! tests_a_setting "$1"; }
+needs_source() { return 0; }
 kept() { is_source "$2" || is_test "$2" || is_stray_test "$2"; }
 
 listed() {

@@ -24,10 +24,3 @@ vitest_setup_files() {
     for (const file of files) say(relative(realpathSync("."), file));
   '
 }
-
-vitest_coverage_include() {
-  vitest_says '
-    const globs = vitest.config.coverage.include ?? [];
-    if (globs.some((glob) => glob !== "**")) say(globs.join(", "));
-  '
-}

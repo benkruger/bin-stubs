@@ -31,9 +31,8 @@ is_test() {
 
 is_source() {
   ! is_node_setting "$1" || return 1
-  ! linked_source "$1" || return 1
   case "$1" in
-    tests/* | e2e/* | node_modules/* | dist/* | public/* | coverage/* | */node_modules/*) return 1 ;;
+    tests/* | e2e/* | public/* | coverage/*) return 1 ;;
   esac
   is_test "$1" && return 1
   case "$1" in
@@ -111,8 +110,7 @@ source_for_test() {
 sources_of_twin() {
   local s
   while IFS= read -r s; do
-    if [ -f "$s" ] && is_source "$s" && [ "$(test_for_source "$s")" = "$1" ] &&
-      ! in_sibling_app "$s"; then
+    if [ -f "$s" ] && is_source "$s" && [ "$(test_for_source "$s")" = "$1" ]; then
       echo "$s"
     fi
   done < <(source_candidates "$1" | awk '!seen[$0]++')

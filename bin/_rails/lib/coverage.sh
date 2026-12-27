@@ -12,7 +12,6 @@ coverage_home() {
 
 module CoverageHome
   PATH = ENV.fetch('BIN_COVERAGE_PATH')
-  NAME = Module.instance_method(:name)
 
   def coverage_path(*)
     PATH
@@ -24,7 +23,7 @@ module CoverageHome
   end
 
   TRACE = TracePoint.new(:class) do |event|
-    next unless NAME.bind(event.self).call == 'SimpleCov'
+    next unless event.self.name == 'SimpleCov'
 
     event.self.singleton_class.prepend(CoverageHome)
     TRACE.disable

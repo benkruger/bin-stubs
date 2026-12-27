@@ -1,0 +1,6 @@
+value -p -j -F -Z --package --exclude --exclude-from-test --exclude-from-report --jobs --profile --features
+value --target --color --manifest-path --bin --example --test --bench -C --target-dir --config --lockfile-path
+value --message-format --output-path --output-dir --failure-mode --ignore-filename-regex --coverage-watermark
+value --fail-under-functions --fail-under-lines --fail-under-file-lines --fail-under-regions
+value --fail-uncovered-lines --fail-uncovered-regions --fail-uncovered-functions --dep-coverage
+leaves-out --skip --exclude

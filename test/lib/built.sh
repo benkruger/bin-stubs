@@ -27,9 +27,6 @@ test_built() {
   printf 'two\n' >"$WORK/app/lock"
   assert_eq "$(built_report 1 2 3 4)" "rebuilt" "a run after the lockfile changed"
   assert_eq "$(built_report 1 2 3 4)" "" "the run after that one"
-  mkdir "$WORK/other"
-  assert_eq "$(cd "$WORK/other" && TOOLCHAIN_VERSION=2 built_report 1 2 3 4)" "rebuilt" "another app that shares the build folder"
-  assert_eq "$(built_report 1 2 3 4)" "" "the first app after the other one ran"
 }
 
 test_ios_version() {

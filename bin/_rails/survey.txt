@@ -1,0 +1,3 @@
+needs ruby bundle
+manifest Gemfile
+tester .rspec

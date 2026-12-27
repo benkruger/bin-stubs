@@ -26,11 +26,11 @@ const outside = (file) => !within(file, app) || leftOut.some((left) => within(fi
 const isFile = (file) => stat(file)?.isFile() ?? false;
 const isFolder = (file) => stat(file)?.isDirectory() ?? false;
 
-const top = fs.realpathSync(spawnSync("git", ["rev-parse", "--show-toplevel"]).stdout?.toString().trim() || app);
+const top = fs.realpathSync(spawnSync("git", ["rev-parse", "--show-toplevel"]).stdout.toString().trim());
 const others = (process.env.OTHER_CHECKOUTS ?? "").split("\n").filter(Boolean);
 const foreign = (file) => {
   const [owner] = [top, ...others].filter((checkout) => within(file, checkout)).sort((a, b) => b.length - a.length);
-  return owner !== undefined && owner !== top;
+  return owner !== top;
 };
 
 function stat(file) {
@@ -48,8 +48,7 @@ function installed(name) {
 function listed(folder) {
   const args = ["-C", folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard"];
   const { stdout } = spawnSync("git", args, { maxBuffer: 2 ** 30, stdio: ["ignore", "pipe", "ignore"] });
-  const files = stdout.toString().split("\0").filter(Boolean).map((name) => path.resolve(folder, name));
-  return files.flatMap((file) => (stat(path.join(file, ".git")) ? listed(file) : [file]));
+  return stdout.toString().split("\0").filter(Boolean).map((name) => path.resolve(folder, name));
 }
 
 let tracked;
@@ -58,60 +57,8 @@ function isTracked(file) {
   return tracked.has(fs.realpathSync(file));
 }
 
-function aliasLeaves(config, seen = new Set()) {
-  if (seen.has(config) || !isFile(config)) return false;
-  seen.add(config);
-  const text = fs.readFileSync(config, "utf8");
-  const strings = (part) => [...part.matchAll(/"([^"]*)"/g)].map(([, name]) => name.replace("${configDir}", app));
-  const [, base] = text.match(/"baseUrl"\s*:\s*("[^"]*")/) ?? [];
-  const from = path.resolve(path.dirname(config), ...strings(base ?? ""));
-  if (base && outside(from)) return true;
-  const [paths] = text.match(/"paths"\s*:\s*\{(?:"[^"]*"|[^"}])*/) ?? [""];
-  const targets = [...paths.matchAll(/\[([^\]]*)\]/g)].flatMap(([, list]) => strings(list));
-  if (targets.some((target) => outside(path.resolve(from, target)))) return true;
-  const [, parents = ""] = text.match(/"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")/) ?? [];
-  const next = strings(parents).filter((name) => /^[./]/.test(name)).map((name) => path.resolve(path.dirname(config), name));
-  return next.some((file) => aliasLeaves(file, seen) || aliasLeaves(`${file}.json`, seen));
-}
-
-let alias;
-function aliases() {
-  alias ??= readAlias(path.join(app, "tsconfig.json"));
-  return alias;
-}
-
-function leavingHeads({ baseUrl, pathsBasePath, paths = {} }) {
-  const from = baseUrl ?? pathsBasePath ?? app;
-  const leaves = (target) => outside(path.resolve(from, target)) && !target.includes("node_modules/");
-  const heads = Object.keys(paths).filter((key) => paths[key].some(leaves)).map((key) => key.replace(/\*.*$/, ""));
-  const beside = baseUrl && outside(baseUrl) && isFolder(baseUrl) ? fs.readdirSync(baseUrl) : [];
-  return [...heads, ...beside.filter((name) => !/^(?:\.|node_modules$)/.test(name)).map((name) => name.replace(/\..*$/, ""))];
-}
-
-function readAlias(config) {
-  const none = { mentioned: () => false, find: () => undefined };
-  const ts = aliasLeaves(config) ? installed("typescript") : undefined;
-  if (!ts?.resolveModuleName) return none;
-  const raw = ts.readConfigFile(config, ts.sys.readFile).config;
-  const { options } = ts.parseJsonConfigFileContent(raw, { ...ts.sys, readDirectory: () => [] }, app);
-  const heads = leavingHeads(options);
-  const quotes = heads.flatMap((head) => [`"${head}`, `'${head}`, `\`${head}`]);
-  const cache = ts.createModuleResolutionCache(app, (name) => name, options);
-  const find = (name, file) => {
-    if (!heads.some((head) => name.startsWith(head))) return undefined;
-    const { resolvedModule, failedLookupLocations = [] } = ts.resolveModuleName(name, file, options, ts.sys, cache);
-    const tried = failedLookupLocations.map((place) => place.replace(/(?:\.d)?\.[cm]?[jt]sx?$/, ""));
-    return resolvedModule?.resolvedFileName ?? tried.find(isFile);
-  };
-  return { mentioned: (text) => quotes.some((quote) => text.includes(quote)), find };
-}
-
 function mayLeave(file, text) {
-  return pathLeaves(file, text) || (SCRIPT.test(file) && aliases().mentioned(text));
-}
-
-function pathLeaves(file, text) {
-  if (outside(file)) return STYLE.test(file) || /["'`]\.\.?(?:\/|["'`])/.test(text);
+  if (outside(file)) return STYLE.test(file) || /["']\.\.?(?:\/|["'])/.test(text);
   const depth = CONFIG.test(file) ? 0 : path.relative(app, path.dirname(file)).split(path.sep).filter(Boolean).length;
   return text.includes(`${"../".repeat(depth)}..`) || leftOut.some((left) => text.includes(path.basename(left)));
 }
@@ -169,16 +116,7 @@ function* nodes(root) {
 }
 
 function spelled(node) {
-  if (node?.type === "Literal" && typeof node.value === "string") return { text: node.value, whole: true };
-  if (node?.type === "TemplateLiteral") return { text: node.quasis[0].value.cooked, whole: node.expressions.length === 0 };
-  if (node?.type === "BinaryExpression" && node.operator === "+") return { text: spelled(node.left)?.text ?? "", whole: false };
-  return undefined;
-}
-
-function globbed(node) {
-  const patterns = node?.type === "ArrayExpression" ? node.elements : [node];
-  return patterns.map(spelled).filter((one) => one && !one.text.startsWith("!"))
-    .map(({ text }) => ({ text: text.replace(/[*?{[(].*$/s, ""), whole: !/[*?{[(]/.test(text) }));
+  return node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined;
 }
 
 function named(node) {
@@ -187,33 +125,26 @@ function named(node) {
     case "ExportNamedDeclaration":
     case "ExportAllDeclaration":
     case "ImportExpression":
-      return [spelled(node.source)];
+      return spelled(node.source);
     case "TSImportType":
-      return [spelled(node.argument ?? node.source)];
+      return spelled(node.argument ?? node.source);
     case "CallExpression": {
       const { callee, arguments: [first] } = node;
-      const member = callee.type === "MemberExpression" ? callee : undefined;
-      if (callee.name === "require" || member?.object.name === "require") return [spelled(first)];
-      if (member?.object.type === "MetaProperty" && member.property.name === "glob") return globbed(first);
-      return [];
+      return callee.name === "require" || callee.object?.name === "require" ? spelled(first) : undefined;
     }
     default:
-      return [];
+      return undefined;
   }
 }
 
 function quoted(text) {
-  const found = text.matchAll(/(["'`])(\.\.?\/(?:(?!\1)[^\n])*)\1/g);
-  return [...found].map(([, , inside]) => {
-    const [head] = inside.split("${");
-    return { text: head, whole: head === inside, guessed: true };
-  });
+  return [...text.matchAll(/(["'])(\.\.?\/(?:(?!\1)[^\n])*)\1/g)].map(([, , inside]) => ({ text: inside, guessed: true }));
 }
 
 function sharedConfig(file, text) {
   const spec = file.endsWith("package.json") ? /"prettier"\s*:\s*"([^"]+)"/ : /^\s*["']?([^\s"'{:]+)["']?\s*$/;
   const [, name] = text.match(spec) ?? [];
-  return name ? [{ text: name, whole: true }] : [];
+  return name ? [{ text: name }] : [];
 }
 
 function styleReads(file, text) {
@@ -223,41 +154,26 @@ function styleReads(file, text) {
   const beside = (name) => outside(file) && isFile(path.join(path.dirname(file), name));
   return [loaded, ...scanned].flatMap((rule) => [...bare.matchAll(rule)].map(([, , name]) => ({ name, scanned: rule !== loaded })))
     .filter(({ name }) => /^\.\.?(?:\/|$)/.test(name) || beside(name))
-    .map((one) => ({ text: one.name.replace(/[*?{[].*$/s, ""), pattern: one.name, scanned: one.scanned, style: true }));
-}
-
-function matching(files, folder, pattern) {
-  const matches = (name) => name !== "." && (path.matchesGlob(name, pattern) || matches(path.dirname(name)));
-  return files.filter((file) => matches(path.relative(folder, file)));
+    .map((one) => ({ text: one.name.replace(/[^/]*[*?{[].*$/s, ""), scanned: one.scanned, style: true }));
 }
 
 async function specifiers(file, text) {
   if (STYLE.test(file)) return styleReads(file, text);
   if (PRETTIER.test(file)) return sharedConfig(file, text).filter((one) => /^\.\.?\//.test(one.text));
   const found = [];
-  const byAlias = (names) => names.map((name) => aliases().find(name, file)).filter(Boolean).map((hit) => ({ hit }));
-  if (!file.endsWith(".svelte") && !pathLeaves(file, text)) {
-    return byAlias(installed("typescript").preProcessFile(text, true, true).importedFiles.map(({ fileName }) => fileName));
-  }
   if (!PLAIN.test(file) && !file.endsWith(".svelte")) {
     const seen = installed("typescript")?.preProcessFile?.(text, true, true);
-    for (const { fileName } of seen?.importedFiles ?? []) found.push({ text: fileName, whole: true });
-    for (const { fileName } of seen?.referencedFiles ?? []) {
-      found.push({ text: `./${fileName}`, whole: true });
-    }
+    for (const { fileName } of seen?.importedFiles ?? []) found.push({ text: fileName });
+    for (const { fileName } of seen?.referencedFiles ?? []) found.push({ text: `./${fileName}` });
   }
   const styles = file.endsWith(".svelte") ? [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)] : [];
   for (const [, style] of styles) found.push(...styleReads(file, style));
   const tree = DECLARED.test(file) ? undefined : await treeOf(file, text).catch(() => undefined);
-  if (!tree) return [...found, ...quoted(text)].filter((one) => /^\.\.?\//.test(one.text));
-  for (const node of nodes(tree)) {
-    found.push(...named(node));
-    const { text: said, whole } = spelled(node) ?? {};
-    if (whole) found.push({ text: said, whole, guessed: true, exact: true });
+  if (!tree) found.push(...quoted(text));
+  for (const node of tree ? nodes(tree) : []) {
+    found.push({ text: named(node) }, { text: spelled(node), guessed: true, exact: true });
   }
-  const relative = (one) => /^\.\.?(?:\/|$)/.test(one.text);
-  const names = found.filter((one) => one && !relative(one) && one.whole && !one.guessed).map((one) => one.text);
-  return [...found.filter((one) => one && relative(one)), ...byAlias(names)];
+  return found.filter((one) => /^\.\.?(?:\/|$)/.test(one.text));
 }
 
 function entries(manifest) {
@@ -286,11 +202,7 @@ function resolved(target) {
   return files;
 }
 
-function guessed(file, { text, whole, exact }) {
-  if (!whole) {
-    const folder = path.resolve(path.dirname(file), text.replace(/[^/]*$/, ""));
-    return { files: within(app, folder) ? [] : listed(folder) };
-  }
+function guessed(file, { text, exact }) {
   for (const target of [path.resolve(path.dirname(file), text), path.resolve(app, text)]) {
     if (!outside(target)) continue;
     if (CONFIG.test(file) && isFolder(target) && !within(app, target)) return { files: listed(target) };
@@ -300,14 +212,9 @@ function guessed(file, { text, whole, exact }) {
   return {};
 }
 
-function styled(file, { text, pattern }) {
+function styled(file, { text }) {
   const target = path.resolve(path.dirname(file), text);
-  const whole = text === pattern;
-  const folder = whole || text.endsWith("/") ? target : path.dirname(target);
-  if (!whole && isFolder(folder)) {
-    return { files: matching(listed(folder), folder, pattern.slice(text.lastIndexOf("/") + 1)) };
-  }
-  if (isFolder(folder)) return { files: listed(folder) };
+  if (isFolder(target)) return { files: listed(target) };
   const names = [path.basename(target), `_${path.basename(target)}`];
   const tries = names.flatMap((name) => ["", ".css", ".scss", ".sass", ".less"].map((ending) => name + ending));
   const hit = tries.map((name) => path.join(path.dirname(target), name)).find(isFile);
@@ -315,16 +222,10 @@ function styled(file, { text, pattern }) {
 }
 
 function reached(file, one) {
-  if (one.hit) return { files: [one.hit] };
   if (one.guessed) return guessed(file, one);
   if (one.style) return styled(file, one);
-  const { text, whole } = one;
-  const target = path.resolve(path.dirname(file), text);
-  if (!whole) {
-    const folder = text.endsWith("/") ? target : path.dirname(target);
-    return { files: listed(folder) };
-  }
-  const bare = path.resolve(path.dirname(file), text.replace(/[?#].*$/, ""));
+  const target = path.resolve(path.dirname(file), one.text);
+  const bare = target.replace(/[?#].*$/, "");
   const files = [target, bare].map(resolved).find((hits) => hits.length > 0);
   return files ? { files } : { missing: bare };
 }

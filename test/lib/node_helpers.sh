@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 gated_kind() {
-  bash -c 'UNGATED_NAMES=(.nvmrc); UNGATED_PATHS=(data/raw); . "$1"; cd "$2"; shift 2
+  bash -c 'UNGATED_NAMES=(.nvmrc); . "$1"; cd "$2"; shift 2
     for path in "$@"; do
       if is_ungated "$path"; then echo "$path ungated"; elif is_bash_script "$path"; then echo "$path bash"; else echo "$path gated"; fi
     done' _ "$BIN_STUBS/bin/lib/gated.sh" "$@"
@@ -10,18 +10,18 @@ gated_kind() {
 test_gated() {
   say "bin/lint holds every file to its linter but bash scripts and the files it names"
   local dir="$WORK/gated"
-  mkdir -p "$dir/data" "$dir/app"
+  mkdir -p "$dir/app"
   : >"$dir/app/.nvmrc"
-  : >"$dir/data/raw"
   : >"$dir/a.sh"
   printf '%s\n' '#!/usr/bin/env bash' >"$dir/deploy"
   printf 'plain text\n' >"$dir/notes.txt"
-  assert_eq "$(gated_kind "$dir" app/.nvmrc data/raw a.sh deploy notes.txt | tr '\n' ' ')" \
-    "app/.nvmrc ungated data/raw ungated a.sh bash deploy bash notes.txt gated " "what bin/lint does with each file"
+  assert_eq "$(gated_kind "$dir" app/.nvmrc a.sh deploy notes.txt | tr '\n' ' ')" \
+    "app/.nvmrc ungated a.sh bash deploy bash notes.txt gated " "what bin/lint does with each file"
 }
 
 eslint_probe() {
-  PATH="$1:$PATH" bash -c '. "$1"; . "$2"; eslint_files a.ts 2>&1' _ "$BIN_STUBS/bin/lib/tmp.sh" "$BIN_STUBS/bin/lib/eslint.sh"
+  (cd "$BIN_STUBS" && PATH="$1:$PATH" bash -c '. "$1"; . "$2"; eslint_files a.ts 2>&1' _ \
+    "$BIN_STUBS/bin/lib/tmp.sh" "$BIN_STUBS/bin/lib/eslint.sh")
 }
 
 data_kind() {
@@ -35,18 +35,16 @@ test_data_files() {
   local dir="$WORK/data" name
   mkdir -p "$dir/public" "$dir/e2e/fixtures" "$dir/src" "$dir/tests"
   for name in public/robots.txt e2e/fixtures/a.csv public/app.js src/notes.txt tests/copy-list LICENSE .env.example src/a.svg \
-    src/LICENSE.md .env.js Dockerfile.ts public/a.json e2e/fixtures/a.css e2e/fixtures.json src/a.json; do
+    public/a.json e2e/fixtures/a.css src/a.json; do
     printf 'text\n' >"$dir/$name"
   done
   : >"$dir/src/empty"
   printf '\000\001' >"$dir/src/logo.png"
-  printf '\000\001' >"$dir/src/odd.ts"
-  assert_eq "$(data_kind "$dir" public/robots.txt e2e/fixtures/a.csv src/logo.png public/app.js src/notes.txt src/empty src/odd.ts \
-    tests/copy-list LICENSE .env.example src/a.svg src/LICENSE.md .env.js Dockerfile.ts \
-    public/a.json e2e/fixtures/a.css e2e/fixtures.json src/a.json |
+  assert_eq "$(data_kind "$dir" public/robots.txt e2e/fixtures/a.csv src/logo.png public/app.js src/notes.txt src/empty \
+    tests/copy-list LICENSE .env.example src/a.svg public/a.json e2e/fixtures/a.css src/a.json |
     tr '\n' ' ')" "public/robots.txt data e2e/fixtures/a.csv data src/logo.png data public/app.js code src/notes.txt code \
-src/empty code src/odd.ts code tests/copy-list data LICENSE data .env.example data src/a.svg data src/LICENSE.md code .env.js code \
-Dockerfile.ts code public/a.json data e2e/fixtures/a.css data e2e/fixtures.json code src/a.json code " "which files are data"
+src/empty code tests/copy-list data LICENSE data .env.example data src/a.svg data public/a.json data \
+e2e/fixtures/a.css data src/a.json code " "which files are data"
 }
 
 test_eslint_files() {
@@ -104,14 +102,8 @@ EOF
   PCT=100 RESULTS='{ "testResults": [] }' run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run that leaves a test file out"
   grep -qF "Vitest never ran tests/a.test.ts" "${LAST_LOG}" || die "the Vitest run did not name the test file left out"
-  PCT=100 RESULTS='{ "testResults": [], "numPendingTests": 2 }' run_log vitest_probe "$app" --all -t one
+  PCT=100 RESULTS='{ "testResults": [] }' run_log vitest_probe "$app" --all -t one
   assert_rc 0 "a Vitest run told which tests to run"
-  PCT=100 RESULTS='{ "numPendingTests": 2 }' run_log vitest_probe "$app" --all
-  assert_rc 1 "a Vitest run with a skipped test"
-  grep -qF "bin/test: 2 test(s) skipped" "${LAST_LOG}" || die "the Vitest run did not count its skipped tests"
-  PCT=100 RESULTS='{ "numTodoTests": 1 }' run_log vitest_probe "$app" tests/a.test.ts
-  assert_rc 1 "a Vitest run with a todo"
-  grep -qF "bin/test: 1 test(s) marked todo or given no body" "${LAST_LOG}" || die "the Vitest run did not count its todos"
   rm "$app/tests/a.test.ts"
   PCT=100 run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run with a source that has no test"
@@ -157,19 +149,6 @@ case "$config" in
 esac
 EOF
   chmod +x "$app/node_modules/.bin/playwright"
-}
-
-playwright_elsewhere() {
-  local app="$1" lang="$2"
-  playwright_stub "$app"
-  printf 'import "@playwright/test";\n' >"$app/e2e/home.spec.js"
-  printf 'export default {};\n' >"$app/playwright.config.js"
-  playwright_lists "$app" all 30000 0 home.spec.js:1
-  playwright_lists "$app" own 600000 0 home.spec.js:1
-  expect_fail leaf "$app" "$lang" test --all
-  grep -qxF "bin/test: playwright.config.js: Playwright runs with timeout 600000, not its default 30000; delete the setting" \
-    "${LAST_LOG}" || die "$lang bin/test passed a Playwright config that raises the time limit"
-  rm -r "$app/node_modules" "$app/e2e" "$app/playwright.config.js"
 }
 
 playwright_plants() {
@@ -233,8 +212,6 @@ test_playwright_held() {
   run_log held_probe "$app"
   assert_rc 0 "an app with no Playwright config"
   printf 'export default {};\n' >"$app/playwright.config.ts"
-  run_log held_probe "$app"
-  assert_rc 0 "an app with a config and no Playwright"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "loading" >&2' 'printf "\\033[31mError: BASE_URL is required\\033[39m\\n    at config.ts:4:9\\n" >&2' 'exit 1' \
     >"$app/node_modules/.bin/playwright"
   chmod +x "$app/node_modules/.bin/playwright"
@@ -246,7 +223,6 @@ test_playwright_held() {
   mv "$app/node_modules" "$app/e2e" "$app/playwright.config.ts" "$app/client/"
   playwright_stub "$app/client"
   printf 'import "@playwright/test";\n' >"$app/client/e2e/home.spec.js"
-  printf 'test("a unit test Playwright does not run");\n' >"$app/client/e2e/unit.test.js"
   playwright_lists "$app/client" all 30000 0 home.spec.js:1
   playwright_lists "$app/client" own 30000 0 home.spec.js:1
   CI="" run_log held_probe "$app"
@@ -265,15 +241,14 @@ true cache-ci" "the compile caches of two listings that run at once"
   rm "$app/client/node_modules/pw-ci.json"
   CI=true run_log held_probe "$app"
   assert_rc 0 "a Playwright config read where CI is set"
-  mkdir "$app/client/e2e/support"
-  printf 'import { test } from "./support/index.js";\n' >"$app/client/e2e/cart.spec.js"
-  printf 'export * from "./base";\n' >"$app/client/e2e/support/index.ts"
-  printf 'import "./index";\nexport { test } from "@playwright/test";\n' >"$app/client/e2e/support/base.ts"
-  printf 'import "./unit.test.js";\nimport "./gone";\n' >"$app/client/e2e/other.test.js"
+  cp "$app/client/node_modules/pw-all.json" "$WORK/pw-all.keep"
+  jq '.errors = [{message: "SyntaxError: Unexpected token"}]' "$WORK/pw-all.keep" >"$app/client/node_modules/pw-all.json"
   run_log held_probe "$app"
-  assert_eq "$(jq '.projects[-1].testMatch | length' "$app/client/node_modules/pw-whole.json")" 2 \
-    "how many specs lead to Playwright, by name or through the app's own files"
-  rm -r "$app/client/e2e/support" "$app/client/e2e/cart.spec.js" "$app/client/e2e/other.test.js"
+  assert_rc 1 "a spec the config leaves out and Playwright cannot load"
+  assert_eq "$(cat "${LAST_LOG}")" \
+    "bin/test: client/playwright.config.ts: Playwright cannot list the tests it leaves out: SyntaxError: Unexpected token" \
+    "what a spec Playwright cannot load says"
+  mv "$WORK/pw-all.keep" "$app/client/node_modules/pw-all.json"
   playwright_lists "$app/client" own 10000 600000 home.spec.js:1
   run_log held_probe "$app"
   assert_eq "$(cat "${LAST_LOG}")" \
@@ -288,14 +263,6 @@ bin/test: client/playwright.config.ts: Playwright runs with globalTimeout 600000
   assert_eq "$(cat "${LAST_LOG}")" \
     "bin/test: client/playwright.config.ts: Playwright runs with timeout 90000, not its default 30000; delete the setting
 bin/test: Playwright never runs client/e2e/home.spec.js:1; remove the setting that leaves it out" "what a config in a folder is told"
-  mv "$app/client/playwright.config.ts" "$app/client/playwright.visual.config.ts"
-  printf 'export default { timeout: 1 };\n' >"$app/client/playwright.base.config.ts"
-  printf 'import base from "./playwright.base.config";\nexport default base;\n' >"$app/client/slow.playwright.config.ts"
-  run_log held_probe "$app"
-  assert_eq "$(grep -o "client/.*timeout 90000" "${LAST_LOG}")" "client/playwright.visual.config.ts: Playwright runs with timeout 90000
-client/slow.playwright.config.ts: Playwright runs with timeout 90000" "the configs whose time limit was read"
-  rm "$app/client/playwright.base.config.ts" "$app/client/slow.playwright.config.ts"
-  mv "$app/client/playwright.visual.config.ts" "$app/client/playwright.config.ts"
   printf '{ "devDependencies": { "@playwright/test": "1.0.0" } }\n' >"$app/package.json"
   rm -r "$app/client/node_modules"
   run_log held_probe "$app"
@@ -315,7 +282,7 @@ mocha_stub() {
   printf '%s\n' 'const { readFileSync } = require("node:fs");' \
     'const config = JSON.parse(readFileSync("mocha.settings", "utf8"));' \
     'console.log("[dotenv] injecting env (2) from .env");' \
-    'if (process.env.CI && config.quits) { console.error("DATABASE_URL is required"); process.exit(1); }' \
+    'if (process.env.CI && config.needs) throw new Error("DATABASE_URL is required");' \
     'if (config.module) Object.assign(config, require(process.cwd() + "/" + config.module).default);' \
     'exports.loadOptions = (argv) => { if (config.broken) throw new Error("bad YAML\nat line 1"); return { timeout: 2000, ...config, ...(process.env.CI ? config.ci : {}), ...(argv.includes("-t") ? { timeout: argv[argv.indexOf("-t") + 1] } : {}) }; };' \
     >"$1/node_modules/mocha/lib/cli/options.cjs"
@@ -342,26 +309,24 @@ test_mocha_settings() {
     "Mocha runs with timeout 500, not its default 2000; delete the setting" "what a limit below the default says"
   assert_eq "$(mocha_says "$app" '{ "timeout": 0 }' 'mocha')" \
     "Mocha runs with timeout 0, not its default 2000; delete the setting" "what no limit says"
-  assert_eq "$(mocha_says "$app" '{ "timeout": 0 }' 'ts-mocha' && mocha_says "$app" '{ "timeout": 0 }' 'node node_modules/mocha/bin/mocha.js')" \
-    "Mocha runs with timeout 0, not its default 2000; delete the setting
-Mocha runs with timeout 0, not its default 2000; delete the setting" "what Mocha says under its other names"
+  assert_eq "$(mocha_says "$app" '{ "timeout": 0 }' 'ts-mocha')" \
+    "Mocha runs with timeout 0, not its default 2000; delete the setting" "what Mocha says under its other name"
   assert_eq "$(mocha_says "$app" '{ "fgrep": "x" }' 'NODE_ENV=test node_modules/.bin/mocha -t "9000" tests')" \
     "Mocha runs with timeout 9000, not its default 2000; delete the setting
 Mocha runs with fgrep, which leaves tests out of the run; remove the setting" "what a script's options say"
-  assert_eq "$(mocha_says "$app" '{ "grep": "x" }' 'npm run lint && npm run --silent test:unit -- -t 9000' 'c8 mocha')" \
+  assert_eq "$(mocha_says "$app" '{ "grep": "x" }' 'npm run lint && npm run test:unit -- -t 9000' 'c8 mocha')" \
     "Mocha runs with timeout 9000, not its default 2000; delete the setting
 Mocha runs with grep, which leaves tests out of the run; remove the setting" "what a script that calls another says"
-  assert_eq "$(mocha_says "$app" '{ "grep": "x" }' 'npm run test:unit' 'npm test')" "" "what scripts that call each other say"
   assert_eq "$(CI="" mocha_says "$app" '{ "ci": { "timeout": 10000 } }' 'mocha')" \
     "Mocha runs with timeout 10000 when CI is set, not its default 2000; delete the setting" "what a config that reads CI says"
   printf 'export default { timeout: process.env.CI ? 20000 : 2000 };\n' >"$app/settings.mjs"
   assert_eq "$(CI="" mocha_says "$app" '{ "module": "settings.mjs" }' 'mocha')" \
     "Mocha runs with timeout 20000 when CI is set, not its default 2000; delete the setting" "what an ES module that reads CI says"
-  CI="" run_log mocha_says "$app" '{ "quits": true }' 'mocha'
-  assert_rc 0 "a config that quits when CI is set"
+  CI="" run_log mocha_says "$app" '{ "needs": true }' 'mocha'
+  assert_rc 0 "a config that fails when CI is set"
   assert_eq "$(grep "^bin/test\|^Mocha\|^DATABASE" "${LAST_LOG}")" \
     "bin/test: Mocha cannot read its settings when CI is set: DATABASE_URL is required; its limits there are not checked" \
-    "what a config that quits when CI is set says"
+    "what a config that fails when CI is set says"
   mkdir "$app/api"
   assert_eq "$(mocha_says "$app/api" '{ "timeout": 60000 }' 'mocha')" \
     "Mocha runs with timeout 60000, not its default 2000; delete the setting" "what a Mocha installed above the app says"

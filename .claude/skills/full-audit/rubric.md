@@ -17,10 +17,10 @@ check says both in its `Wrong today` and `Fix` lines.
 - When two rules of a check seem to fit, the first one listed decides.
 - An item with no answer leaves the audit unfinished.
 
-The areas are Architecture, Security, Simplicity, Test Coverage, Linting,
-Right Verdicts, Lost Work, True Docs and messages, Same in Every Language and
-Speed.
-Only Architecture is written.
+The areas are Architecture, Simplicity, Test Coverage, Linting, Right
+Verdicts, Lost Work, True Docs and messages, Same in Every Language, Speed and
+Security.
+Only Architecture and Simplicity are written.
 
 ## 1. Architecture
 
@@ -101,3 +101,160 @@ Only Architecture is written.
   other must be called by a script that ships. A name put together at run time
   from its first part, such as `"check_$1"`, is a call. A function in a file a
   test writes out, or one made by `eval`, is not an item.
+
+## 2. Simplicity
+
+### What is normal
+
+A case is normal when one of these facts holds. The proof names which one, and
+where. The first that holds decides:
+
+1. The README says the repo supports it, naming the case itself, not only the
+   feature it belongs to.
+2. A file in this repo sets it off, or a file that a supported tool's own
+   command for starting a new app writes, or it is what a supported tool does
+   with no settings, as pytest reading both `test_x.py` and `x_test.py`. Name
+   the file or the tool.
+3. An everyday act sets it off. Say which one:
+   - edit, add, rename or delete a source, a test, a rule or a page;
+   - save a source that does not parse yet, or a test that fails or is skipped;
+   - commit, start, merge or clean up a branch;
+   - run a script again, stop a run, or run two at once;
+   - leave out or mistype a script's argument;
+   - name one file or one test to run, the way its tool names it;
+   - lose the network, or miss a tool, a package or a file the scripts need;
+   - run on another computer, a Mac or Linux, or in a CI service.
+
+Anything else is rare. A test that sets a case up does not make it normal, and
+neither does a message or a rule that mentions it. These are always rare
+unless the first two facts hold:
+
+- a second spelling of something normal: `.mts` for `.ts`, an option joined to
+  its value, a quoted key, a `--` before the files, a command run through
+  another command;
+- a feature a tool's new app leaves off, as Cargo features;
+- a settings file, a manifest or a lockfile broken by hand;
+- a name with a space or an odd character;
+- a symlink, a detached HEAD, a folder outside git, a shell other than bash;
+- an empty file, or a list that is empty though the repo always fills it;
+- a computer with fewer than four cores;
+- a case the code's own earlier lines, or its only callers, already rule out.
+
+### 2.1 Every option is used
+
+- Wrong today: nobody passes it, yet everyone reads it, tests it and keeps it
+  working.
+- Fix: delete it and its tests.
+- Items: each option a script looks for in a `case` or a comparison, and each
+  setting it takes from the environment with a fallback, listed once, where it
+  is first read. A line that lists several is one item.
+- `pass`: it is another tool's own option or setting, which the script only
+  reads or hands on, as `NODE_OPTIONS`, `HOME` or pytest's `-k`.
+- `pass`: a script, a hook, a skill or a git hook of this repo passes it or
+  sets it. Name the line. Handing on what a person typed does not count. A
+  test does not count either, except one that shrinks a limit with it.
+- `pass`: the README says when a person would use it. Saying only what it does
+  is not enough.
+- `fail`: every other case. When a line lists several, one that nothing uses
+  fails it; name it.
+
+### 2.2 Code and tests serve normal cases
+
+- Wrong today: code for a case nobody hits slows `bin/ci`, and hides the code
+  that matters.
+- Fix: delete the branch and its test.
+- Items: up to eight branches of one function, by line, in every script and
+  hook outside `test/`; and each test, a function named `test_*`, `section_*`
+  or `*_section`. A branch is an `if`, a `case` choice, or an `&&` or `||`.
+- For branches, take each line listed in turn, with the lines its condition
+  goes on to. Ask what sets off the less usual side of it, and whether that
+  case is normal.
+- These lines have no case and pass: one that only joins two commands, one
+  that guards against `set -e`, and one that stops or hands on the failure
+  when a command or a scan fails, with its own message or without.
+- A line passes too when, without it, a script would hang or lose work, or good
+  code written the way a supported tool's own docs show would fail. The proof
+  names the docs' page, or what is lost.
+- For a test, take each thing it sets up in turn, and ask the same.
+- A pattern or a list counts too: when one of its choices serves only a rare
+  case, that case is rare.
+- `fail`: at least one case is rare. Name the line and the case of each one.
+- `pass`: every case is normal. Name the one nearest to rare, and its fact.
+
+### 2.3 An installed tool does the reading
+
+- Wrong today: our own reader can be wrong where the tool is right, and we
+  have to keep it working.
+- Fix: use the tool.
+- Items: each Perl file, and each Perl, Node, Ruby, Python or awk program of
+  more than one line inside a script, in every script and hook outside
+  `test/`.
+- Installed means named in the README's list of what a repo needs, in
+  `CLAUDE.md`, or in the lockfile every app of that language has.
+- `pass`: it does not read code or config: it reads our own output, a list of
+  paths, a hash, a table or the process list.
+- `pass`: it already gets its answer from the language's own parser or the
+  tool's own output, and only picks from it.
+- `fail`: the program works out itself, with patterns or character by
+  character, what the text of code or config means, and an installed tool, or
+  a parser that comes with an installed language, works that out for every
+  normal case. The proof gives the lines of our own reading, and the exact
+  command or the parser's call that replaces them.
+- `pass`: every other case. The proof names the closest tool and the normal
+  case it misses.
+
+### 2.4 A function does something
+
+- Wrong today: a reader follows one more name and learns nothing.
+- Fix: call the inner function and delete this one.
+- Items: each bash function and Perl sub, answered by `items`: `fail` when its
+  whole body is one call of another function of this repo, with no arguments
+  or with the same ones in the same order. One that several files each define,
+  or whose name is put together at run time, passes: its caller needs the
+  name.
+
+### 2.5 Each thing is refused in one place
+
+- Wrong today: two places refuse the same thing, so a change to one leaves
+  them disagreeing.
+- Fix: keep the place that refuses more, and delete the other.
+- Items: each line in the guards, the hooks and the scripts that calls `fail`,
+  `die`, `stop`, `refuse`, `block` or `error_text` with what it refuses, or
+  prints a message to standard error; and each entry the settings deny.
+- `pass`: it refuses nothing a person or an app did: it says how to use the
+  script, prints the message for what an earlier line refused, passes on
+  another tool's or step's output or failure, or says a tool or a file could
+  not be read.
+- `pass`: it refuses only rare cases. 2.2 covers those.
+- `pass`: the settings and the hook both refuse one git command. The settings
+  are the second lock on commands that lose work.
+- `fail`: another line, in any file, refuses every normal case this one does,
+  and both see the same command or the same file. Name that line. When each of
+  the two refuses all the other's normal cases, only the one that refuses
+  fewer forms in all fails; when they are the same there too, both fail.
+- `pass`: every other case. A line that runs before the other and saves a long
+  run, or a merge half done, is still a second place. Two languages' own
+  scripts see different apps, so they are not two places. Neither are two
+  lines of one function that refuse different forms of one thing. A line that
+  catches one normal case no other line does passes; the proof names the case.
+- Search the guards, the hooks, the settings and the scripts for what the line
+  refuses, then read each place found.
+
+### 2.6 A language's code is in its folder
+
+- Wrong today: a change to one language is made in a file every language
+  loads, so it can break the others.
+- Fix: move it to that language's `bin/_<language>/` folder, or what the
+  JavaScript, TypeScript and Svelte scripts share to a file only they load.
+- Items: each line that names a language in small letters, in a file of `bin/`
+  outside the languages' own folders.
+- `pass`: the line works out which language an app is, or which languages a
+  repo has, or what a repo holds before its language is known.
+- `pass`: only the scripts of one language, or of the JavaScript, TypeScript
+  and Svelte family, load the file. Name a line that loads it.
+- `pass`: the name is not the choice of a language: it is a package, a
+  program, a variable that holds a program's path, or a word in a message the
+  script prints.
+- `fail`: every other case: a list, a pattern, a choice or a function kept for
+  one language, or a call of it by name, which that language's folder could
+  hold.

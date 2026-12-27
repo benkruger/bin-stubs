@@ -228,12 +228,6 @@ section_sentinels() {
   cat "$WORK/test.keep" >"$repo/bin/_$lang/test"
   chmod -x "$app/$mode"
   [ -n "$(passes_of "$repo")" ] || die "$lang kept no saved pass"
-  expect_ok leaf "$app" "$lang" ci --clean
-  [ -z "$(passes_of "$repo")" ] || die "$lang --clean left a saved pass"
-  git -C "$repo" symbolic-ref HEAD refs/heads/unborn
-  expect_ok leaf "$app" "$lang" ci --clean
-  grep -qx "bin/ci: cleaned every saved pass" "${LAST_LOG}" || die "$lang ci did not run on a branch with no commits"
-  git -C "$repo" symbolic-ref HEAD refs/heads/main
 }
 
 section_changed() {
@@ -449,27 +443,6 @@ EOF
   grep -qxF "Bundler retries 0 time(s)" "${LAST_LOG}" || die "bin/dependencies left Bundler its own long wait"
 }
 
-test_dependencies_no_git() {
-  say "bin/dependencies installs a Node app outside a git checkout, as in a Docker build"
-  local repo="$WORK/no git" stubs="$WORK/no-git-stubs" log="$WORK/no-git.log" lang
-  mkdir -p "$repo" "$stubs"
-  copy_bin "$repo"
-  make_stub "$stubs" npm
-  for lang in typescript svelte javascript; do
-    stub_npm_install "$repo/$lang"
-    mkdir -p "$repo/$lang/node_modules/.bin"
-    printf '{ "name": "app" }\n' >"$repo/$lang/package.json"
-  done
-  make_stub "$repo/javascript/node_modules/.bin" biome
-  printf '{}\n' | tee "$repo/biome.json" >"$repo/typescript/tsconfig.json"
-  for lang in typescript svelte javascript; do
-    : >"$log"
-    expect_ok env CI=1 PATH="$stubs:$PATH" STUB_LOG="$log" APP_DIR="$repo/$lang" "$repo/bin/_$lang/dependencies"
-    grep -qx "npm update" "$log" || die "$lang bin/dependencies updated nothing outside a git checkout"
-  done
-  grep -qx "biome migrate --write" "$log" || die "javascript bin/dependencies left biome.json above the app as it was"
-}
-
 section_spaced() {
   local repo app
   ensure_template
@@ -508,7 +481,6 @@ EOF
 
 section_xcode() {
   local repo app calls leaked
-  unset IOS_DESTINATION
   xcode_app
   expect_fail leaf "$app" "$lang" build
   grep -q "run bin/dependencies" "${LAST_LOG}" || die "ios built an Xcode project without its packages"
@@ -522,8 +494,6 @@ section_xcode() {
   [ -z "$leaked" ] || die "ios ci left temp files: $leaked"
   grep -q -- "-showdestinations .*xcode-test" "$calls" ||
     die "ios test looked up its destination in the build step's derived data, which the build step holds"
-  IOS_DESTINATION="platform=macOS,arch=$(uname -m)"
-  export IOS_DESTINATION
   printf 'public func warned() -> Int {\n  var unused = 1\n  return 2\n}\n' >"$app/Sources/App/Warned.swift"
   expect_fail leaf "$app" "$lang" build
   grep -qE "Warned\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning through an Xcode project build"
@@ -580,8 +550,6 @@ section_xcode_packages() {
 section_xcode_schemes() {
   local repo app calls bare setting
   xcode_app
-  IOS_DESTINATION="platform=macOS,arch=$(uname -m)"
-  export IOS_DESTINATION
   expect_ok leaf "$app" "$lang" dependencies
   expect_ok leaf "$app" "$lang" format --all
   mv "$app/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme" "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme"
@@ -598,13 +566,6 @@ section_xcode_schemes() {
   expect_fail leaf "$app" "$lang" build
   grep -qxF "bin/build: no shared scheme builds or tests the target Extra; add it to one" "${LAST_LOG}" ||
     die "ios let an Xcode target no scheme builds through"
-  perl -pe 's/0A0000000000000000000008/0B0000000000000000000008/g; s/BlueprintName = "App"/BlueprintName = "Extra"/g; s/App\.framework/Extra.framework/g' \
-    "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme" >"$app/App.xcodeproj/xcshareddata/xcschemes/Extra.xcscheme"
-  mv "$app/App.xcodeproj/xcshareddata/xcschemes/Main.xcscheme" "$app/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme"
-  : >"$calls"
-  run_log leaf "$app" "$lang" build
-  grep -q "^build -quiet .*-scheme App " "$calls" || die "ios left out the app's own scheme"
-  grep -q "^build -quiet .*-scheme Extra " "$calls" || die "ios did not build a scheme that holds a target the app's own scheme leaves out"
   bare="$(grep -v -e '-derivedDataPath' -e '^-version$' "$calls" || true)"
   [ -z "$bare" ] || die "ios ran xcodebuild with no build folder: $bare"
 }

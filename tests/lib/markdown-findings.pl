@@ -18,7 +18,7 @@ sub read_text {
 
 sub front_end {
   my @lines = @_;
-  return undef unless @lines && $lines[0] eq '---';
+  return undef unless $lines[0] eq '---';
   my ($end) = grep { $lines[$_] eq '---' } 1 .. $#lines;
   return $end;
 }
@@ -28,7 +28,7 @@ sub backward_findings {
   my @blocks;
   for my $n (1 .. @lines) {
     my $line = $lines[$n - 1];
-    if (!@blocks || $line =~ /^\s*(?:$|#|\||[-*+]\s|\d+[.)]\s)/) {
+    if (!@blocks || $line =~ /^\s*(?:$|#|\||-\s|\d+\.\s)/) {
       push @blocks, [$n, $line];
     } else {
       $blocks[-1][1] .= "\n$line";
@@ -63,11 +63,10 @@ sub check_markdown {
   my ($fence, @prose) = ('');
   for my $line (@shown) {
     if ($fence ne '') {
-      $fence = '' if $line =~ /^\s{0,3}(`{3,}|~{3,})\s*$/
-        && substr($1, 0, 1) eq substr($fence, 0, 1) && length($1) >= length($fence);
+      $fence = '' if $line =~ /^\s{0,3}(`{3,})\s*$/ && length($1) >= length($fence);
       next;
     }
-    if ($line =~ /^\s{0,3}(`{3,}|~{3,})/) {
+    if ($line =~ /^\s{0,3}(`{3,})/) {
       $fence = $1;
       next;
     }
@@ -82,7 +81,7 @@ sub check_markdown {
 sub paths_only {
   my @lines = @_;
   my $end = front_end(@lines);
-  return 0 unless defined $end && $end > 1 && $lines[1] =~ /\Apaths:/;
+  return 0 unless defined $end && $lines[1] =~ /\Apaths:/;
   return !grep { !/\A\s+-\s+\S/ } @lines[2 .. $end - 1];
 }
 
@@ -104,7 +103,7 @@ for my $path (@ARGV) {
     print "$path:$n: $len characters (cap $ENV{RULE_LINE_CHARS})\n" if $len > $ENV{RULE_LINE_CHARS};
   }
   print "$path: frontmatter other than a paths: list, the only frontmatter a rule takes\n"
-    if @lines && $lines[0] eq '---' && !paths_only(@lines);
+    if $lines[0] eq '---' && !paths_only(@lines);
   print "$path: narrative heading; an H2 is a constraint, a scope or ## The Rule\n" if grep { /$narrative/ } @lines;
   my ($last) = reverse grep { !/^[[:space:]]*$/ } @lines;
   my ($stamp) = defined $last

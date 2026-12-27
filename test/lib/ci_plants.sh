@@ -9,7 +9,7 @@ section_ci_plants() {
       cp "$spec" "$WORK/spec.keep"
       printf '%s\n' '' 'test("warns", () => {' \
         '  Reflect.get(globalThis, "process").emitWarning("old", "DeprecationWarning");' '});' >>"$spec"
-      NODE_OPTIONS=--no-deprecation expect_fail leaf_only test "$app" "$lang" ci --force
+      expect_fail leaf_only test "$app" "$lang" ci --force
       grep -q "step 'test' printed a warning" "${LAST_LOG}" || die "$lang passed a step that printed a warning"
       mv "$WORK/spec.keep" "$spec"
       cp "$app/package.json" "$WORK/package.warn"

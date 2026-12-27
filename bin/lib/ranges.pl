@@ -6,7 +6,6 @@ require "$FindBin::Bin/toml.pl";
 
 my ($mode, @args) = @ARGV;
 my %held = map { $_ => 1 } split /\n/, $ENV{HELD} // '';
-my $prerelease = qr/[0-9]-?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[0-9.]/;
 
 sub slurp {
   my ($file) = @_;
@@ -37,7 +36,7 @@ sub python_ranges {
   for my $entry (toml_file($file)) {
     my $table = join '.', @{ $entry->{path} };
     next unless $entry->{type} eq 'string' && $table =~ /\.\[\]\z/;
-    next unless $table =~ /\A(?:project\.(?:optional-)?dependencies|dependency-groups|tool\.uv\.dev-dependencies)\./;
+    next unless $table =~ /\A(?:project\.(?:optional-)?dependencies|dependency-groups)\./;
     next unless $entry->{value} =~ /\A\s*([A-Za-z0-9][\w.-]*)\s*(\[[^\]]*\])?\s*\(?([^;@]*)(;.*)?\z/;
     my ($name, $range, $start, $end) = ($1, $3, $1 . ($2 // ''), $4 // '');
     next unless $range =~ /~=|==|</;
@@ -63,7 +62,7 @@ sub cargo_ranges {
   }
   for my $crate (sort { $a->{line} <=> $b->{line} } grep { defined $_->{version} } values %crate) {
     my $range = $crate->{version};
-    next if defined $crate->{path} || defined $crate->{git} || $range =~ /\A\s*(?:\*|>[^,<]*\z)/;
+    next if defined $crate->{path} || defined $crate->{git};
     my $caret = $range =~ /\A[\s^]*([0-9.]+)\s*\z/ ? $1 : undef;
     push @rows, { line => $crate->{line}, name => $crate->{package} // $crate->{name}, range => $range,
       held => scalar $range =~ /<|\A\s*=/, loose => '*',
@@ -76,9 +75,7 @@ sub toml_moved {
   my ($text, $rows, $locked) = @_;
   my @lines = split /^/, $text;
   for my $row (@$rows) {
-    my $to = $locked ? $locked->{ plain($row->{name}) } : undef;
-    next if $locked && !defined $to;
-    $to = $locked ? $row->{to}->($to) : $row->{loose};
+    my $to = $locked ? $row->{to}->($locked->{ plain($row->{name}) }) : $row->{loose};
     $lines[$row->{line} - 1] =~ s/(["'])\Q$row->{range}\E\1/$1$to$1/;
   }
   return join '', @lines;
@@ -144,9 +141,8 @@ sub swift_to {
 sub swift_moved {
   my ($file, $text, $rows, $locked) = @_;
   for my $row (reverse @$rows) {
-    my $version = $locked ? $locked->{ $row->{name} } : undef;
-    next if $locked && !defined $version;
-    substr($text, $row->{at}, length $row->{range}) = $locked ? swift_to($file, $row, $version) : swift_loose($file);
+    substr($text, $row->{at}, length $row->{range}) =
+      $locked ? swift_to($file, $row, $locked->{ $row->{name} }) : swift_loose($file);
   }
   return $text;
 }
@@ -169,10 +165,7 @@ if ($mode eq 'holds') {
 }
 
 my ($file, $lock) = @args;
-my @found = ranges($file);
-my %given;
-$given{ $_->{name} }{ $_->{range} } = 1 for @found;
-my @rows = grep { !$held{ $_->{name} } && $_->{range} !~ $prerelease && keys %{ $given{ $_->{name} } } == 1 } @found;
+my @rows = grep { !$held{ $_->{name} } } ranges($file);
 if ($file =~ /\.(?:swift|pbxproj)\z/) {
   print swift_moved($file, slurp($file), \@rows, defined $lock ? swift_locked($lock) : undef);
 } else {

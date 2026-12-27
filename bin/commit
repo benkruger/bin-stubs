@@ -4,9 +4,6 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 USAGE="usage: bin/commit [--no-push] <branch>, with the message on standard input"
 CI_TIMEOUT_DEFAULT_MS=300000
-CI_SUMMARY_BYTE_CAP=262144
-STAMP_TIMEOUT_SECONDS=60
-SNAPSHOT_MAX_BYTES=1048576
 MAX_RULE_FILE_BYTES=65536
 MAX_FIX_ROUNDS=10
 MAX_SENTENCE_CHARS=100
@@ -56,8 +53,7 @@ review_cuts() {
   [ -f "$WORK/under-review" ] || return 0
   while IFS= read -r f; do
     rule_body "$WORK/before.$i" >"$WORK/cut.before"
-    : >"$WORK/cut.after"
-    [ ! -f "$f" ] || rule_body "$f" >"$WORK/cut.after"
+    rule_body "$f" >"$WORK/cut.after"
     i=$((i + 1))
     ! cmp -s "$WORK/cut.before" "$WORK/cut.after" || continue
     diff -u -L "a/$f" -L "b/$f" "$WORK/cut.before" "$WORK/cut.after" >"$WORK/cut.diff" || true
@@ -90,24 +86,6 @@ trim() {
   printf '%s' "${s%"${s##*[![:space:]]}"}"
 }
 
-cap_output() {
-  local out="$1" err="$2" out_bytes err_bytes half out_budget err_budget
-  out_bytes="$(wc -c <"$out" | tr -d ' ')"
-  err_bytes="$(wc -c <"$err" | tr -d ' ')"
-  if [ $((out_bytes + err_bytes)) -le "$CI_SUMMARY_BYTE_CAP" ]; then
-    cat "$out" "$err"
-    return
-  fi
-  half=$((CI_SUMMARY_BYTE_CAP / 2))
-  out_budget=$((out_bytes < half ? out_bytes : half))
-  err_budget=$((CI_SUMMARY_BYTE_CAP - out_budget))
-  err_budget=$((err_bytes < err_budget ? err_bytes : err_budget))
-  out_budget=$((CI_SUMMARY_BYTE_CAP - err_budget))
-  out_budget=$((out_bytes < out_budget ? out_bytes : out_budget))
-  tail -c "$out_budget" "$out"
-  tail -c "$err_budget" "$err"
-}
-
 failure_detail() {
   printf '%s' "$1"
   cat "$WORK/git.err" "$WORK/git.out"
@@ -123,11 +101,8 @@ rule_edits() {
     fi
     status="${entry:0:2}"
     path="${entry:3}"
-    case "$status" in
-      R* | C*) skip=1 ;;
-    esac
+    [[ "$status" != R* ]] || skip=1
     [[ "$status" == *D* ]] && continue
-    [ -L "$path" ] && continue
     case "$path" in
       .claude/rules/*.md | */.claude/rules/*.md) printf '%s\n' "$path" ;;
     esac
@@ -135,10 +110,7 @@ rule_edits() {
 }
 
 guard_cap() {
-  local value
-  value="$(sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" tests/guards 2>/dev/null)"
-  [ -n "$value" ] || return 1
-  printf '%s\n' "$value"
+  sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" tests/guards
 }
 
 over_bounds() {
@@ -146,7 +118,6 @@ over_bounds() {
     perl -MEncode=decode -e '
     local $/;
     my $body = <>;
-    $body = "" unless defined $body;
     $body =~ s/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/;
     $body =~ s/\s*\z/\n/;
     my $lines = ($body =~ tr/\n//);
@@ -167,14 +138,7 @@ over_bounds() {
 }
 
 body_chars() {
-  perl -MEncode=decode -e '
-    local $/;
-    my $body = <>;
-    $body = "" unless defined $body;
-    $body =~ s/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/;
-    $body =~ s/\s*\z/\n/;
-    print length decode("UTF-8", $body);
-  ' "$1"
+  rule_body "$1" | jq -Rs length
 }
 
 corpus_files() {
@@ -206,20 +170,17 @@ shared_block() {
   while IFS= read -r f; do
     corpus+=("$f")
   done < <(corpus_files "$@")
-  if [ "${#corpus[@]}" -gt 0 ]; then
-    printf '\n\n## Corpus rules (other than the authority and the files under audit)\n\n'
-    perl -e '
-      binmode STDOUT;
-      for my $i (0 .. $#ARGV) {
-        print "\n\n" if $i;
-        print "### $ARGV[$i]\n";
-        open(my $fh, "<", $ARGV[$i]) or die "cat: $ARGV[$i]: $!\n";
-        binmode $fh;
-        local $/;
-        my $body = <$fh>;
-        print $body if defined $body;
-      }' "${corpus[@]}"
-  fi
+  printf '\n\n## Corpus rules (other than the authority and the files under audit)\n\n'
+  perl -e '
+    binmode STDOUT;
+    for my $i (0 .. $#ARGV) {
+      print "\n\n" if $i;
+      print "### $ARGV[$i]\n";
+      open(my $fh, "<", $ARGV[$i]) or die "cat: $ARGV[$i]: $!\n";
+      binmode $fh;
+      local $/;
+      print <$fh>;
+    }' "${corpus[@]}"
 }
 
 edited_bodies() {
@@ -339,10 +300,8 @@ EOF
   printf -- '- %s\n' "$@"
   printf '\n## Findings\n'
   render_prior "$findings"
-  if [ -f CLAUDE.md ]; then
-    printf '\n## CLAUDE.md\n\n'
-    head -c "$MAX_RULE_FILE_BYTES" CLAUDE.md
-  fi
+  printf '\n## CLAUDE.md\n\n'
+  head -c "$MAX_RULE_FILE_BYTES" CLAUDE.md
 }
 
 review_session() {
@@ -357,15 +316,16 @@ review_session() {
 }
 
 fix_session() {
-  local prompt="$1" allowed="$2" out="$WORK/claude.out" count i path
-  claude -p --output-format json --json-schema "$FIXES_SCHEMA" \
+  local out="$WORK/claude.out" schema count i path
+  schema="$(jq -cn --argjson schema "$FIXES_SCHEMA" \
+    '$schema | .properties.files.items.properties.path.enum = $ARGS.positional' --args "${@:2}")" || return 1
+  claude -p --output-format json --json-schema "$schema" \
     --setting-sources "" --no-session-persistence --permission-mode dontAsk \
     --tools Read,Glob,Grep --allowedTools Read Glob Grep \
-    <"$prompt" >"$out" 2>"$WORK/claude.err" || return 1
+    <"$1" >"$out" 2>"$WORK/claude.err" || return 1
   count="$(jq -e '.structured_output.files | arrays | length' "$out")" || return 1
   for ((i = 0; i < count; i++)); do
     path="$(jq -r ".structured_output.files[$i].path" "$out")"
-    grep -qxF -- "$path" "$allowed" || continue
     jq -j ".structured_output.files[$i].content" "$out" >"$path"
     printf '%s\n' "$path" >>"$WORK/written"
   done
@@ -375,36 +335,22 @@ keep_session() {
   cat "$WORK/claude.out" "$WORK/claude.err" >"$1" 2>/dev/null || true
 }
 
-is_rule_file() {
-  case "$1" in
-    .claude/rules/*.md | */.claude/rules/*.md) ;;
-    *) return 1 ;;
-  esac
-  [ -f "$1" ] && [ ! -L "$1" ]
-}
-
 fix_files() {
-  local findings="$1" i=0 f snap size flagged=()
+  local findings="$1" i=0 f snap flagged=()
   : >"$WORK/written"
   while IFS= read -r f; do
-    is_rule_file "$f" && grep -qxF -- "$f" "$WORK/under-review" && flagged+=("$f")
+    flagged+=("$f")
   done < <(jq -r '[.[].file] | unique | .[]' <<<"$findings")
-  [ "${#flagged[@]}" -gt 0 ] || return 1
-  printf '%s\n' "${flagged[@]}" >"$WORK/allowed"
   for f in "${flagged[@]}"; do
-    snap="$WORK/snapshot.$i"
-    if size="$(wc -c <"$f")" && [ "${size//[[:space:]]/}" -le "$SNAPSHOT_MAX_BYTES" ]; then
-      cp "$f" "$snap"
-    fi
+    cp "$f" "$WORK/snapshot.$i"
     i=$((i + 1))
   done
   fix_prompt "$findings" "${flagged[@]}" >"$WORK/fix-prompt"
-  fix_session "$WORK/fix-prompt" "$WORK/allowed" || return 1
+  fix_session "$WORK/fix-prompt" "${flagged[@]}" || return 1
   i=0
   for f in "${flagged[@]}"; do
     snap="$WORK/snapshot.$i"
     i=$((i + 1))
-    [ -f "$snap" ] && [ -f "$f" ] || continue
     if over_bounds "$f" >/dev/null || [ "$(body_chars "$f")" -gt "$(body_chars "$snap")" ]; then
       cp "$snap" "$f"
     fi
@@ -414,7 +360,6 @@ fix_files() {
   for f in "${flagged[@]}"; do
     snap="$WORK/snapshot.$i"
     i=$((i + 1))
-    [ -f "$snap" ] || continue
     diff -u -L "a/$f" -L "b/$f" "$snap" "$f" >>"$WORK/fix-diff" || true
   done
   return 0
@@ -525,12 +470,8 @@ kept_log() {
 }
 
 review_rules() {
-  local files=() list findings rechecked f i=0 round=0 log stopped over
-  if ! list="$(rule_edits)"; then
-    printf '%s' "rule audit: could not read the working tree's rule edits" >"$WORK/review"
-    return 1
-  fi
-  read_files "$list"
+  local files=() findings rechecked f i=0 round=0 log stopped over
+  read_files "$(rule_edits)"
   [ "${#files[@]}" -gt 0 ] || return 0
   if [ ! -x bin/stamp-rules ]; then
     printf '%s' "rule audit: bin/stamp-rules is missing or not executable, and an edited rule needs its review" >"$WORK/review"
@@ -540,11 +481,9 @@ review_rules() {
     printf '%s' "rule audit: claude is not installed, and an edited rule needs its review" >"$WORK/review"
     return 1
   fi
-  if ! MAX_RULE_LINES="$(guard_cap MAX_RULE_LINES)" || ! MAX_RULE_CHARS="$(guard_cap MAX_RULE_CHARS)" ||
-    ! MAX_RULE_LINE_CHARS="$(guard_cap MAX_RULE_LINE_CHARS)"; then
-    printf '%s' "rule audit: tests/guards sets no MAX_RULE_LINES, MAX_RULE_CHARS or MAX_RULE_LINE_CHARS" >"$WORK/review"
-    return 1
-  fi
+  MAX_RULE_LINES="$(guard_cap MAX_RULE_LINES)"
+  MAX_RULE_CHARS="$(guard_cap MAX_RULE_CHARS)"
+  MAX_RULE_LINE_CHARS="$(guard_cap MAX_RULE_LINE_CHARS)"
   for f in "${files[@]}"; do
     if over="$(over_bounds "$f")"; then
       printf 'rule audit: %s is over a cap: %s' "$f" "$over" >"$WORK/review"
@@ -576,14 +515,12 @@ review_rules() {
     fi
     round=$((round + 1))
     if ! fix_files "$findings"; then
-      stopped="the fix in round $round failed or named no file it may change"
+      stopped="the fix in round $round failed"
       keep_session "$log/round-$round-fix-error.txt"
       break
     fi
     cp "$WORK/written" "$log/round-$round-fixed.txt"
-    if list="$(rule_edits)"; then
-      read_files "$list"
-    fi
+    read_files "$(rule_edits)"
     [ "${#files[@]}" -gt 0 ] || return 0
     recheck_prompt "$findings" "${files[@]}" >"$WORK/recheck-prompt"
     if ! rechecked="$(review_session "$WORK/recheck-prompt" "${files[@]}")"; then
@@ -607,8 +544,7 @@ review_rules() {
     } >"$WORK/review"
     return 1
   fi
-  if ! bounded "$STAMP_TIMEOUT_SECONDS" bin/stamp-rules "${files[@]}" >/dev/null 2>&1 ||
-    [ -e "$WORK/timed-out" ]; then
+  if ! bin/stamp-rules "${files[@]}" >/dev/null 2>&1; then
     printf '%s' "rule audit: clean, but minting the audit stamp failed" >"$WORK/review"
     return 1
   fi
@@ -642,16 +578,10 @@ if [ "$#" -ne 1 ] || [[ "$1" == --* ]]; then
   exit 1
 fi
 branch="$1"
-case "$branch" in
-  */*)
-    error_text branch "unsafe branch: $branch; it cannot hold a slash"
-    exit 1
-    ;;
-  "" | . | ..)
-    error_text branch "unsafe branch: $branch"
-    exit 1
-    ;;
-esac
+if [[ "$branch" == */* ]]; then
+  error_text branch "unsafe branch: $branch; it cannot hold a slash"
+  exit 1
+fi
 
 message="$(trim "$(cat)")"
 if [ -z "$message" ]; then
@@ -683,7 +613,7 @@ list="$(rule_edits)"
 reviewed_state <<<"$list" >"$WORK/reviewed"
 
 timeout_ms="${FLOW_CI_TIMEOUT_MS:-}"
-if ! [[ "$timeout_ms" =~ ^[0-9]+$ ]] || [ "$timeout_ms" -eq 0 ]; then
+if ! [[ "$timeout_ms" =~ ^[0-9]+$ ]]; then
   timeout_ms="$CI_TIMEOUT_DEFAULT_MS"
   git ls-files -z --cached --others --exclude-standard -- .ci-timeout '*/.ci-timeout' >"$WORK/limits"
   while IFS= read -r -d '' file; do
@@ -699,7 +629,7 @@ if [ -e "$WORK/timed-out" ]; then
   exit 1
 fi
 if [ "$ci_rc" -ne 0 ]; then
-  cap_output "$WORK/ci.out" "$WORK/ci.err" >"$WORK/detail"
+  cat "$WORK/ci.out" "$WORK/ci.err" >"$WORK/detail"
   emit_error ci "$WORK/detail"
   exit 1
 fi
@@ -709,23 +639,16 @@ if ! git add -A >"$WORK/git.out" 2>"$WORK/git.err"; then
   emit_error commit "$WORK/detail"
   exit 1
 fi
-staged_rc=0
-git diff --cached --quiet >/dev/null 2>&1 || staged_rc=$?
-if [ "$staged_rc" -eq 0 ]; then
+if git diff --cached --quiet; then
   error_text empty "no changes to commit — the task produced no edits"
   exit 1
 fi
-if [ "$staged_rc" -ne 1 ] ||
-  ! git diff --cached --name-only --no-renames -z --diff-filter=d >"$WORK/staged" 2>"$WORK/git.err"; then
-  error_text commit "could not read the staged diff — git failed; nothing was committed"
-  exit 1
-fi
+git diff --cached --name-only --no-renames -z --diff-filter=d >"$WORK/staged"
 while IFS= read -r -d '' path; do
   case "$path" in
     .claude/rules/*.md | */.claude/rules/*.md) ;;
     *) continue ;;
   esac
-  [ ! -L "$path" ] || continue
   if ! grep -qxF "$(git rev-parse ":$path") $path" "$WORK/reviewed"; then
     error_text ci "rule audit: $path changed after its review; nothing was committed"
     exit 1

@@ -13,7 +13,7 @@ stop() {
 }
 
 usage() {
-  echo "usage: audit prepare
+  echo "usage: audit prepare [area number]
        audit unread <audit folder> <transcript>...
        audit compare <audit folder> <audit folder>
        audit report <audit folder>" >&2
@@ -29,7 +29,7 @@ prepare() {
   rm -f "$dir/src/.claude/not-a-bug.md" "$dir/src/.claude/skills/full-audit/not-a-bug.md"
   cp "$here/rubric.md" "$here/reader-brief.md" "$dir/"
   "$here/items" "$dir/src" |
-    awk -F '\t' '{ print NR "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" ($5 == "" ? "?" : $5) }' >"$dir/items.tsv"
+    awk -F '\t' -v area="${1:-}" 'area == "" || index($1, area ".") == 1 { print ++n "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" ($5 == "" ? "?" : $5) }' >"$dir/items.tsv"
   (
     cd "$dir/src"
     find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r path; do
@@ -120,7 +120,10 @@ report() {
 }
 
 case "${1:-}:$#" in
-  prepare:1) prepare ;;
+  prepare:1 | prepare:2)
+    [ "$#" -eq 1 ] || grep -q "^## $2\. " "$here/rubric.md" || stop "rubric.md has no area '$2'"
+    prepare "${@:2}"
+    ;;
   unread:1 | unread:2) usage ;;
   unread:*) unread "${@:2}" ;;
   compare:3) compare "$2" "$3" ;;

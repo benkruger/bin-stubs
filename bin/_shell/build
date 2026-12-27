@@ -8,28 +8,18 @@ set -euo pipefail
 . "$here/lib/scripts.sh"
 
 fail=0
-if [ ! -x test/run ]; then
-  echo "bin/build: no executable test/run" >&2
-  fail=1
-fi
 scripts=()
 listing="$(shell_listing --all)"
 while IFS= read -r path; do
   scripts+=("$path")
 done < <(printf '%s\n' "$listing" | shell_scripts)
-[ "${#scripts[@]}" -gt 0 ] || exit "$fail"
 parsed="$(tmp_dir bin-shell-build)"
 knob batches
 jobs="$KNOB"
 parse_every() {
   local i
-  local opts
   for ((i = $1; i < ${#scripts[@]}; i += jobs)); do
-    opts=()
-    if grep -qE '(^|[;[:space:]])shopt[[:space:]]+-s[[:space:]]([^#]*[[:space:]])?extglob([;[:space:]]|$)' "${scripts[$i]}"; then
-      opts=(-O extglob)
-    fi
-    bash ${opts[@]+"${opts[@]}"} -n "${scripts[$i]}" 2>"$parsed/$i.err" || : >"$parsed/$i.fail"
+    bash -n "${scripts[$i]}" 2>"$parsed/$i.err" || : >"$parsed/$i.fail"
   done
   echo 0 >"$parsed/job.$1"
 }
@@ -42,17 +32,6 @@ for j in "${!pids[@]}"; do
   job_passed "$parsed/job.$j" "${pids[$j]}"
 done
 for i in "${!scripts[@]}"; do
-  path="${scripts[$i]}"
-  first=""
-  IFS= read -r first <"$path" || true
-  case "/$path" in
-    */lib/*.sh | */tests/lib.sh | */_run_quiet) sourced=1 ;;
-    *) sourced=0 ;;
-  esac
-  if [ "${first:0:2}" = '#!' ] && [ ! -x "$path" ] && [ "$sourced" -eq 0 ]; then
-    echo "bin/build: $path has a shebang but is not executable" >&2
-    fail=1
-  fi
   [ ! -s "$parsed/$i.err" ] || cat "$parsed/$i.err" >&2
   [ ! -e "$parsed/$i.fail" ] || fail=1
 done

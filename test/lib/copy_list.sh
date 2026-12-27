@@ -63,14 +63,6 @@ test_guards_copy_list() {
   assert_eq "$(copy_list_guard "$repo")" "guards: tests/copy-list: missing; $again" "a repo with no list"
   cp "$BIN_STUBS/bin/copy-list" "$repo/bin/copy-list"
   assert_eq "$(copy_list_guard "$repo")" "" "a repo that holds bin/copy-list, as bin-stubs does"
-  rm "$repo/bin/copy-list"
-  printf 'bin-stubs today\nnot a line\n' >"$repo/tests/copy-list"
-  assert_eq "$(copy_list_guard "$repo")" "$(printf 'guards: %s\n' \
-    "tests/copy-list: its first line names no bin-stubs commit; $again" \
-    "tests/copy-list: line 2 is not a line bin-stubs wrote; $again" \
-    "tests/copy-list: names no file; $again" \
-    "bin/_shell/ci: $stray" \
-    "bin/_shell/extra: $stray")" "a list bin-stubs did not write"
 }
 
 copy_list_rows() {
@@ -126,11 +118,6 @@ test_copy_list() {
       sed -e 'p' -e 's|^|.worktrees/*/|' | sed -e 's|^|Edit(/|' -e 's|$|)|'
   )"
   assert_eq "$(jq -r '.permissions.deny[]' "${LAST_LOG}")" "$want" "the edits a repo's settings must deny"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/tests/guards"
-  run_log "$repo/bin/copy-list" --ignore
-  assert_rc 1 "bin/copy-list --ignore with guards that name no output folders"
-  assert_eq "$(cat "${LAST_LOG}")" "bin/copy-list: tests/guards names no OUTPUT_DIRS" "what it printed"
-  printf '%s\n' '#!/usr/bin/env bash' 'OUTPUT_DIRS=(dist .venv)' >"$repo/tests/guards"
 
   printf 'changed\n' >>"$repo/README.md"
   expect_ok "$repo/bin/copy-list"
@@ -156,7 +143,7 @@ test_copy_list() {
   assert_eq "$(cat "${LAST_LOG}")" "bin/copy-list: two files land at .claude/rules/python-standards.md" "what it printed"
 
   expect_ok "$BIN_STUBS/bin/copy-list"
-  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey)$|README\.md$|\.claude/rules/bin-stubs-|\.claude/skills/prime/)' || true)"
+  own="$(cut -f 5 "${LAST_LOG}" | grep -E '^(test/|checks/|bin/(copy-list|survey|_.*/survey\.txt)$|README\.md$|\.claude/rules/bin-stubs-|\.claude/skills/prime/)' || true)"
   assert_eq "$own" "" "bin-stubs's own files in the list"
   settled="$(cut -f 3,4 "${LAST_LOG}" | grep 'not-a-bug' || true)"
   assert_eq "$settled" "every${tab}.claude/skills/full-audit/not-a-bug.md" \

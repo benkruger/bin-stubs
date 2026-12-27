@@ -2,7 +2,7 @@
 
 held_packages() {
   local top check
-  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  top="$(git rev-parse --show-toplevel)"
   for check in "$top"/checks/*; do
     [ ! -f "$check" ] || sed -n 's/^pins=//p' "$check"
   done
@@ -33,7 +33,7 @@ npm_ranges() {
 
 npm_latest() {
   cut -f 3 <<<"$1" | sort -u | xargs -P 8 -I '{}' bash -c \
-    'version="$(npm view "$1" version)" && [ -n "$version" ] && printf "%s\t%s\n" "$1" "$version"' _ '{}'
+    'version="$(npm view "$1" version)" && printf "%s\t%s\n" "$1" "$version"' _ '{}'
 }
 
 npm_moves() {
@@ -41,17 +41,14 @@ npm_moves() {
     def rows: split("\n") | map(select(. != "") | split("\t"));
     def parts: capture("(?<v>[0-9]+([.][0-9]+)*)").v | split(".") | map(tonumber);
     def meets($to): parts as $from
-      | if test("<| - |^ *[v=]*[0-9]+[.][0-9]+[.][0-9]") then false
-        elif test("^ *>") then true
-        elif test("^ *\\^") then ([range($from | length) | select($from[.] > 0)][0] // ($from | length - 1)) as $at
+      | if test("^ *\\^") then ([range($from | length) | select($from[.] > 0)][0] // ($from | length - 1)) as $at
           | $from[:$at + 1] == $to[:$at + 1]
         elif test("^ *~") then $from[:2] == $to[:$from[:2] | length]
-        else $from == $to[:$from | length] end;
+        else false end;
     ($latest | rows | map({ key: .[0], value: .[1] }) | from_entries) as $latest
     | $ranges | rows[]
     | $latest[.[2]] as $new | ($new | parts) as $to
-    | (.[3] | split("||")) as $any
-    | select(all($any[]; meets($to) | not) and $to >= ($any[-1] | parts))
+    | select((.[3] | meets($to) | not) and $to >= (.[3] | parts))
     | [.[0], .[1], .[2], "^" + $new] | @tsv'
 }
 
@@ -77,7 +74,7 @@ npm_newest() {
   fi
   newest_keep "$(
     printf '%s\n' package.json package-lock.json
-    git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*/package.json' 2>/dev/null
+    git -c core.quotePath=false ls-files --cached --others --exclude-standard -- '*/package.json'
   )"
   if npm_set "$moves" && "$@"; then
     NEWEST_KEPT=""
@@ -122,7 +119,7 @@ if mode == "holds"
   exit
 end
 gems.reject! do |gem|
-  held.include?(gem[:name]) || gem[:ranges].all? { |range| range.match?(/\A\s*(>|!)/) || range.match?(/[a-z]/i) }
+  held.include?(gem[:name]) || gem[:ranges].all? { |range| range.match?(/\A\s*>/) }
 end
 versions = lock ? Bundler::LockfileParser.new(File.read(lock)).specs.to_h { |spec| [spec.name, spec.version] } : {}
 gems.reverse_each do |gem|

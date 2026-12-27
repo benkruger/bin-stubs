@@ -51,14 +51,7 @@ dev_script() {
     const { scripts = {} } = JSON.parse(readFileSync(process.argv[1], "utf8"));
     const servers = ["next", "vite", "astro", "nuxt", "nuxi", "ng", "webpack", "webpack-dev-server", "rspack", "rsbuild",
       "parcel", "gatsby", "vue-cli-service", "vitepress"];
-    const last = (code, seen) => {
-      const words = commands(code).at(-1);
-      const tool = words.findIndex((word) => ["npm", "pnpm", "yarn", "bun"].includes(word));
-      const at = words.findIndex((word, i) => i > tool && typeof scripts[word] === "string" && !seen.includes(word));
-      if (tool < 0 || at < 0 || (words[tool] === "npm" && !words.includes("--", at))) return words;
-      return [...words.slice(0, tool), ...last(scripts[words[at]], [...seen, words[at]]), ...words.slice(at + 1)];
-    };
-    const words = last(scripts.dev ?? "", ["dev"]);
+    const words = commands(scripts.dev ?? "").at(-1);
     const server = words.map((word) => basename(word)).find((name) => servers.includes(name));
     const serves = (word, next = "-") => servers.includes(basename(word)) && /^(?:-|(?:dev|develop|serve|server|start)$)/.test(next);
     const holds = (code, seen) => commands(code).some((given) => given.some((word, i) => {
@@ -68,13 +61,6 @@ dev_script() {
     const found = server ?? (holds(scripts.dev ?? "", [scripts.dev]) ? "elsewhere" : "");
     console.log([found, ...words].join("\n"));
   ' "$1/package.json"
-}
-
-script_value() {
-  case "$1" in
-    *[\`\(\"\\]*) ;;
-    *) sh -c "printf '%s' \"$1\"" 2>/dev/null || true ;;
-  esac
 }
 
 named_port() {
@@ -92,14 +78,14 @@ named_port() {
 }
 
 open_dev_server() {
-  local root="$1" server="" word named port script=()
+  local root="$1" server="" word port script=()
   shift
   while IFS= read -r word; do
     script+=("$word")
   done < <(dev_script "$root")
   server="${script[0]:-}"
   if [ "$server" = elsewhere ]; then
-    echo "bin/open: the dev script does not end with its server, so the server would not get 127.0.0.1 and could listen on every network; put the server in the last command, after -- when npm run starts it" >&2
+    echo "bin/open: the dev script does not end with its server, so the server would not get 127.0.0.1 and could listen on every network; put the server in the last command" >&2
     return 1
   fi
   if [ -z "$server" ] && ! server="$(dev_server "$root" "$(packages_home npm "$root")")"; then
@@ -109,12 +95,7 @@ open_dev_server() {
   if [ "$server" != next ]; then
     exec npm run dev -- --host 127.0.0.1 --open "$@"
   fi
-  named="$(named_port "${script[@]}" "$@")"
-  port="$(script_value "$named")"
-  if [ -n "$named" ] && [ -z "$port" ]; then
-    export PORT="${PORT:-3000}"
-    port="$(script_value "$named")"
-  fi
+  port="$(sh -c "printf '%s' \"$(named_port "${script[@]}" "$@")\"")"
   case "$port" in
     "" | *[!0-9]*)
       port="${PORT:-3000}"

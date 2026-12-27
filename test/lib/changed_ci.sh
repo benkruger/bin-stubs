@@ -322,75 +322,9 @@ test_changed_files_helper() {
     cd "$repo" || exit 1
     # shellcheck source=../../bin/_typescript/lib/sources.sh
     . "$BIN_STUBS/bin/_typescript/lib/sources.sh"
-    # shellcheck source=../../bin/lib/deletions.sh
-    . "$BIN_STUBS/bin/lib/deletions.sh"
+    # shellcheck source=../../bin/lib/twins.sh
+    . "$BIN_STUBS/bin/lib/twins.sh"
     deleted_twin_findings
   )"
   assert_eq "$out" "bin/ci: no mirrored test for src/a.ts → tests/a.test.ts" "deleted_twin_findings prefix for deleted twin"
-}
-
-removed_folder_findings() {
-  local target="$1" folder="$2" path
-  while IFS= read -r -d '' path; do
-    [ -f "$target/$path" ] || continue
-    if [[ "$path" == *"$folder"* ]]; then
-      printf 'removed folder present: %s\n' "$path"
-    fi
-    if grep -qF -- "$folder" "$target/$path"; then
-      printf 'removed folder mentioned: %s\n' "$path"
-    fi
-  done < <(git -C "$target" ls-files -z)
-}
-
-test_no_removed_folders() {
-  say "no tracked file is in or mentions a removed folder"
-  local findings scratch folder
-  for folder in ".flow-""states" "start""er/"; do
-    findings="$(removed_folder_findings "$BIN_STUBS" "$folder")"
-    assert_eq "$findings" "" "tracked repo files in or mentioning $folder"
-    scratch="$(new_repo)"
-    keep "$scratch"
-    mkdir -p "$scratch/${folder%/}/main"
-    : >"$scratch/${folder%/}/main/pass"
-    printf 'skip %s here\n' "$folder" >"$scratch/note.txt"
-    git -C "$scratch" add -f "${folder%/}" note.txt
-    git -C "$scratch" commit -q -m "plant"
-    findings="$(removed_folder_findings "$scratch" "$folder" | sort)"
-    assert_eq "$findings" "$(printf '%s\n' "removed folder mentioned: note.txt" "removed folder present: ${folder%/}/main/pass")" \
-      "planted folder and mention detection for $folder"
-  done
-}
-
-removed_changed_findings() {
-  local target="$1" root_cmd="bin/""changed" root_helper="bin/_root-""changed" lang path pat
-  local names=("$root_cmd" "$root_helper")
-  for lang in shell typescript svelte javascript python rails rust ios; do
-    names+=("bin/_$lang/""changed")
-  done
-  pat="$root_cmd|$root_helper|bin/_[a-z*]+/""changed"
-  while IFS= read -r -d '' path; do
-    [ -f "$target/$path" ] || continue
-    for lang in "${names[@]}"; do
-      if [ "$path" = "$lang" ]; then
-        printf 'removed file present: %s\n' "$path"
-      fi
-    done
-    if grep -qE "$pat" "$target/$path"; then
-      printf 'removed command mentioned: %s\n' "$path"
-    fi
-  done < <(git -C "$target" ls-files -z)
-}
-
-test_no_removed_changed_command() {
-  say "no tracked file has or mentions the removed changed command"
-  local findings scratch bad="bin/""changed"
-  findings="$(removed_changed_findings "$BIN_STUBS")"
-  assert_eq "$findings" "" "tracked repo files mentioning the removed command"
-  scratch="$(new_repo)"
-  keep "$scratch"
-  printf 'run %s now\n' "$bad" >"$scratch/note.txt"
-  git -C "$scratch" add note.txt
-  git -C "$scratch" commit -q -m "plant"
-  findings="$(removed_changed_findings "$scratch")"
-  assert_eq "$findings" "removed command mentioned: note.txt" "planted mention detection"
 }

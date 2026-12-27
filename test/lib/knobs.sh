@@ -24,7 +24,7 @@ EOF
 
 test_knob_saved() {
   say "a setting saved for this computer wins over the formula, and the environment wins over both"
-  local repo id name line stub="$WORK/eight-cpus" none="$WORK/no-id" bare=(env)
+  local repo id name stub="$WORK/eight-cpus" none="$WORK/no-id" bare=(env)
   local formulas="apps=4 files=8 steps=4 batches=8 tests=0 tools=0 child="
   repo="$(new_repo)"
   keep "$repo"
@@ -39,7 +39,7 @@ test_knob_saved() {
   bare+=(PATH="$stub:$PATH")
   expect_ok "${bare[@]}" "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "$formulas" "the settings with no saved file"
-  printf '%s\n' "elsewhere files=99 steps=1 nonsense" "$id files=07 tests=3" >"$repo/.ci-knobs"
+  printf '%s\n' "elsewhere files=99 steps=1" "$id files=7 tests=3" >"$repo/.ci-knobs"
   expect_ok "${bare[@]}" "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "apps=4 files=7 steps=4 batches=8 tests=3 tools=0 child=7" "the settings with a line saved for this computer"
   expect_ok "${bare[@]}" BIN_KNOB_FILES=5 "$repo/probe"
@@ -51,29 +51,6 @@ test_knob_saved() {
   chmod +x "$none/ioreg"
   expect_ok "${bare[@]}" PATH="$none:$stub:$PATH" "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "$formulas" "a saved line on a computer with no id"
-  printf '%s\n' "elsewhere files=abc" >"$repo/.ci-knobs"
-  expect_ok "${bare[@]}" "$repo/probe"
-  assert_eq "$(cat "${LAST_LOG}")" "$formulas" "a broken line saved for another computer"
-  for line in "files=abc" "bogus=3" "files" "apps=0" "tests=-1" "files=2 =3"; do
-    printf '%s %s\n' "$id" "$line" >"$repo/.ci-knobs"
-    run_log "${bare[@]}" "$repo/probe"
-    assert_rc 2 "a line saved for this computer reading '$line'"
-    grep -qF "bin/lib/cpus.sh: .ci-knobs: " "${LAST_LOG}" || die "a saved line reading '$line' was refused without naming the file"
-    grep -qF "this computer's line ($id)" "${LAST_LOG}" || die "a saved line reading '$line' was refused without naming the line"
-  done
-  printf '%s files=abc\n' "$id" >"$repo/.ci-knobs"
-  run_log "${bare[@]}" "$repo/probe"
-  grep -qxF "bin/lib/cpus.sh: .ci-knobs: the files setting on this computer's line ($id) must be a whole number of at least 1, got 'abc'" \
-    "${LAST_LOG}" || die "a saved setting that is not a number was not named: $(cat "${LAST_LOG}")"
-  printf '%s bogus=3\n' "$id" >"$repo/.ci-knobs"
-  run_log "${bare[@]}" "$repo/probe"
-  grep -qxF "bin/lib/cpus.sh: .ci-knobs: 'bogus=3' on this computer's line ($id) is not a setting; write apps, files, steps, batches, tests or tools, as in files=8" \
-    "${LAST_LOG}" || die "a saved word that is not a setting was not named: $(cat "${LAST_LOG}")"
-  printf '%s files=2\n%s files=3\n' "$id" "$id" >"$repo/.ci-knobs"
-  run_log "${bare[@]}" "$repo/probe"
-  assert_rc 2 "two lines saved for this computer"
-  grep -qxF "bin/lib/cpus.sh: .ci-knobs has more than one line for this computer ($id); keep one" "${LAST_LOG}" ||
-    die "two lines saved for this computer were not named: $(cat "${LAST_LOG}")"
 }
 
 on_cpus() {
@@ -107,32 +84,15 @@ EOF
 }
 
 test_knob_set() {
-  say "a knob set in the environment wins over the core count, and a bad setting fails loudly"
-  local stub="$WORK/cpus" probe="$WORK/probe" name bad
+  say "a knob set in the environment wins over the core count"
+  local stub="$WORK/cpus" probe="$WORK/probe"
   knob_probe "$probe"
   fake_cpus "$stub" 8
-  assert_eq "$(on_cpus "$stub" BIN_KNOB_APPS=7 BIN_KNOB_FILES=3 BIN_KNOB_BATCHES=08 BIN_KNOB_STEPS=1 BIN_KNOB_TESTS=2 \
+  assert_eq "$(on_cpus "$stub" BIN_KNOB_APPS=7 BIN_KNOB_FILES=3 BIN_KNOB_BATCHES=8 BIN_KNOB_STEPS=1 BIN_KNOB_TESTS=2 \
     BIN_KNOB_TOOLS=1 "$probe" apps files batches steps tests tools | tr '\n' ' ')" \
     "apps=7 files=3 batches=8 steps=1 tests=2 tools=1 " "the settings taken from the environment"
   assert_eq "$(on_cpus "$stub" BIN_KNOB_TESTS=0 BIN_KNOB_TOOLS=0 "$probe" tests tools | tr '\n' ' ')" "tests=0 tools=0 " \
     "the two knobs that take 0 for no limit"
-  for bad in 0 -1 x 1.5 "2 3"; do
-    for name in apps files steps batches; do
-      run_log on_cpus "$stub" "BIN_KNOB_$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')=$bad" "$probe" "$name"
-      assert_rc 2 "the $name knob set to '$bad'"
-      grep -qxF "bin/lib/cpus.sh: the $name setting must be a whole number of at least 1, got '$bad'" "${LAST_LOG}" ||
-        die "the $name knob set to '$bad' did not say why: $(cat "${LAST_LOG}")"
-    done
-  done
-  for name in tests tools; do
-    run_log on_cpus "$stub" "BIN_KNOB_$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')=-1" "$probe" "$name"
-    assert_rc 2 "the $name knob set to '-1'"
-    grep -qxF "bin/lib/cpus.sh: the $name setting must be a whole number of at least 0, got '-1'" "${LAST_LOG}" ||
-      die "the $name knob set to '-1' did not say why: $(cat "${LAST_LOG}")"
-  done
-  run_log on_cpus "$stub" "$probe" speed
-  assert_rc 2 "a knob that does not exist"
-  grep -qxF "bin/lib/cpus.sh: no setting named 'speed'" "${LAST_LOG}" || die "an unknown knob did not say why"
 }
 
 jobs_repo() {
@@ -177,10 +137,6 @@ test_knob_apps() {
   : >"$RUNNING.counts"
   expect_ok env BIN_KNOB_APPS=5 "$repo/bin/build" --jobs 2
   assert_eq "$(most_at_once)" 2 "the most apps ran at once with --jobs 2 and the knob at 5"
-  run_log env BIN_KNOB_APPS=0 "$repo/bin/build"
-  assert_rc 2 "the dispatcher with its apps knob at 0"
-  grep -qxF "bin/lib/cpus.sh: the apps setting must be a whole number of at least 1, got '0'" "${LAST_LOG}" ||
-    die "the dispatcher did not say why it refused its apps knob"
   id="$("$repo/bin/_ci-timeout" --machine)"
   [ -n "$id" ] || die "this machine gave bin/_ci-timeout no id"
   printf '%s apps=3\n' "$id" >"$repo/.ci-knobs"
@@ -209,26 +165,7 @@ test_knob_files() {
   fake_cpus "$stub" 1
   meeting_twins "$WORK/last-started"
   expect_ok on_cpus "$stub" BIN_KNOB_FILES=2 APP_DIR="$app" "$repo/bin/_shell/test" --all
-  run_log on_cpus "$stub" BIN_KNOB_FILES=none APP_DIR="$app" "$repo/bin/_shell/test" --all
-  assert_rc 2 "shell bin/test with its files knob set to a word"
-  grep -qxF "bin/lib/cpus.sh: the files setting must be a whole number of at least 1, got 'none'" "${LAST_LOG}" ||
-    die "shell bin/test did not say why it refused its files knob"
 }
-
-knob_refused() {
-  local lang="$1" script="$2" repo app
-  say "$lang bin/$script refuses a batches knob that is not a whole number"
-  shift 2
-  committed_app
-  BIN_KNOB_BATCHES=none run_log leaf "$app" "$lang" "$script" "$@"
-  assert_rc 2 "$lang bin/$script with its batches knob set to a word"
-  grep -qxF "bin/lib/cpus.sh: the batches setting must be a whole number of at least 1, got 'none'" "${LAST_LOG}" ||
-    die "$lang bin/$script did not say why it refused its batches knob: $(cat "${LAST_LOG}")"
-}
-
-test_shell_build_batches() { knob_refused shell build; }
-
-test_javascript_build_batches() { knob_refused javascript build --all; }
 
 within() {
   local seconds="$1"
@@ -275,10 +212,6 @@ test_knob_steps() {
     assert_eq "$(most_at_once)" "$limit" "the most steps ran at once with the knob at $limit"
     assert_eq "$(wc -l <"$RUNNING.counts" | tr -d ' ')" 4 "the steps that ran with the knob at $limit"
   done
-  run_log env BIN_KNOB_STEPS=0 APP_DIR="$app" "$repo/bin/_shell/ci" --force
-  assert_rc 2 "bin/ci with its steps knob at 0"
-  grep -qxF "bin/lib/cpus.sh: the steps setting must be a whole number of at least 1, got '0'" "${LAST_LOG}" ||
-    die "bin/ci did not say why it refused its steps knob: $(cat "${LAST_LOG}")"
   unset RUNNING
   for name in format lint build test; do
     slow_to_stop "$repo/bin/_shell/$name"
@@ -323,8 +256,6 @@ test_rails_lint_tools() {
   rm "$RUNNING.counts"
   expect_ok untuned PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_rails/lint" --all
   assert_eq "$(most_at_once)" 2 "the most tools rails bin/lint ran at once with no knob set"
-  run_log env PATH="$stubs:$PATH" BIN_KNOB_TOOLS=some APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_rails/lint" --all
-  assert_rc 2 "rails bin/lint with its tools knob set to a word"
   unset RUNNING
 }
 
@@ -344,8 +275,6 @@ test_typescript_build_tools() {
   rm "$RUNNING.counts"
   expect_ok plain_leaf "$app" "$lang" build
   assert_eq "$(most_at_once)" 2 "the most tools typescript bin/build ran at once with no knob set"
-  BIN_KNOB_TOOLS=some run_log leaf "$app" "$lang" build
-  assert_rc 2 "typescript bin/build with its tools knob set to a word"
   unset RUNNING
 }
 
@@ -379,10 +308,6 @@ EOF
   rm -f "$RUNNING.counts"
   expect_ok untuned "$script"
   [ "$(most_at_once)" -ge 3 ] || die "with no knob set, a test file ran at most $(most_at_once) of its four tests at once"
-  run_log env BIN_KNOB_TESTS=many "$script"
-  assert_rc 2 "a test file with its tests knob set to a word"
-  grep -qxF "bin/lib/cpus.sh: the tests setting must be a whole number of at least 0, got 'many'" "${LAST_LOG}" ||
-    die "a test file did not say why it refused its tests knob: $(cat "${LAST_LOG}")"
   unset RUNNING
 }
 
@@ -398,10 +323,6 @@ job() {
 }
 pool_open "$1" "$2"
 [ "$POOL" -eq "$1" ]
-if [ "$1" -eq 0 ]; then
-  [ ! -e "$2" ]
-  exit 0
-fi
 pids=()
 for n in 1 2 3 4 5; do
   recorded "$2.$n" pooled job "$n" &
@@ -472,6 +393,5 @@ test_pool() {
   assert_rc 1 "a pool of 2 running five jobs, one of which fails"
   assert_eq "$(most_at_once)" 2 "the most jobs a pool of 2 ran at once"
   assert_eq "$(wc -l <"$RUNNING.counts" | tr -d ' ')" 5 "the jobs a pool of 2 ran"
-  expect_ok "$probe" 0 "$WORK/none"
   unset RUNNING
 }

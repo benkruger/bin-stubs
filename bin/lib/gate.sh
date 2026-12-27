@@ -69,16 +69,13 @@ add_test() {
 }
 
 pair_tests() {
-  local path twin gone missing=0
+  local path twin gone
   setup_files
   gone="$(deleted_twin_findings)"
   for path in ${CHANGED[@]+"${CHANGED[@]}"}; do
     if is_source "$path"; then
       twin="$(test_for_source "$path")"
-      if [ ! -f "$twin" ] && needs_twin "$path"; then
-        echo "bin/ci: no mirrored test for $path → $twin" >&2
-        missing=1
-      elif [ -f "$twin" ] && [ "$CHANGED_TESTS" = twins ]; then
+      if [ -f "$twin" ] && [ "$CHANGED_TESTS" = twins ]; then
         add_test "$twin"
       else
         add_test "$path"
@@ -87,8 +84,10 @@ pair_tests() {
       add_test "$path"
     fi
   done
-  [ -z "$gone" ] || printf '%s\n' "$gone" >&2
-  [ "$missing" -eq 0 ] && [ -z "$gone" ] || exit 1
+  if [ -n "$gone" ]; then
+    printf '%s\n' "$gone" >&2
+    exit 1
+  fi
 }
 
 changed_run() {
@@ -160,11 +159,10 @@ full_run() {
 }
 
 run_ci() {
-  local arg force=0 clean=0 changed=0 files_only=0
+  local arg force=0 changed=0 files_only=0
   for arg in "$@"; do
     case "$arg" in
       --force) force=1 ;;
-      --clean) clean=1 ;;
       --changed) changed=1 ;;
       --files) files_only=1 ;;
       *)
@@ -182,12 +180,7 @@ run_ci() {
     return 0
   fi
 
-  BRANCH="$(git symbolic-ref -q --short HEAD || git rev-parse --abbrev-ref HEAD)"
-  if [ "$clean" -eq 1 ]; then
-    passes_clean
-    echo "bin/ci: cleaned every saved pass"
-    return 0
-  fi
+  BRANCH="$(git branch --show-current)"
   check_toolchain
   if [ "$changed" -eq 1 ]; then
     changed_run

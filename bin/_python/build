@@ -10,22 +10,19 @@ export PYTHONPYCACHEPREFIX
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 files=()
-stubs=()
 scripts=()
 git ls-files -z --cached --others --exclude-standard -- . >"$PYTHONPYCACHEPREFIX/listed"
 while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
   ! in_sibling_app "$path" || continue
-  if [[ "$path" == *.pyi && -f "${path%.pyi}.py" ]]; then
-    stubs+=("$path")
-  elif [[ "$path" == *.py || "$path" == *.pyi ]]; then
+  if [[ "$path" == *.py ]]; then
     files+=("$path")
   elif python_script "$path"; then
     scripts+=("$path")
   fi
 done <"$PYTHONPYCACHEPREFIX/listed"
 if [ "${#files[@]}" -gt 0 ]; then
-  uv run python -m compileall -q "${files[@]}" ${stubs[@]+"${stubs[@]}"}
+  uv run python -m compileall -q "${files[@]}"
 fi
 if [ "${#scripts[@]}" -gt 0 ]; then
   uv run python -m py_compile "${scripts[@]}"
@@ -44,6 +41,3 @@ fi
 for script in ${scripts[@]+"${scripts[@]}"}; do
   uv run python -m mypy --strict "$script"
 done
-if [ "${#stubs[@]}" -gt 0 ]; then
-  uv run python -m mypy --strict "${stubs[@]}"
-fi

@@ -1,0 +1,7 @@
+value -r -C --require --import --loader --experimental-loader --env-file --env-file-if-exists --conditions
+value --input-type --watch-path --experimental-config-file --disable-warning --unhandled-rejections --title
+value --localstorage-file --redirect-warnings --diagnostic-dir --test-reporter --test-reporter-destination
+value --test-name-pattern --test-skip-pattern --test-concurrency --test-shard --test-isolation --test-global-setup
+value --test-rerun-failures --test-random-seed --experimental-test-tag-filter --test-coverage-include
+value --test-coverage-exclude --test-coverage-branches --test-coverage-functions --test-coverage-lines
+leaves-out --test-skip-pattern

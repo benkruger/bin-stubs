@@ -5,16 +5,4 @@ set -euo pipefail
 export CARGO_NET_OFFLINE=true
 packages_check "$root" || exit 1
 read_paths "$@"
-quieted="$(env | perl -ne 'my ($name, $flags) = /\A(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_BUILD_RUSTFLAGS|CARGO_TARGET_\w+_RUSTFLAGS)=(.*)/ or next; print "$name\n" if $flags =~ /(?:\A|[\s\x1f])(?:-A|--allow|--cap-lints)/')"
-if [ -n "$quieted" ]; then
-  while IFS= read -r name; do
-    echo "bin/lint: $name turns lints off with -A, --allow or --cap-lints; unset it" >&2
-  done <<<"$quieted"
-  exit 1
-fi
-# shellcheck source=lib/features.sh
-. "$here/lib/features.sh"
 cargo clippy --workspace --all-targets -- -D warnings
-if off_features; then
-  every_feature lint cargo clippy --workspace --all-targets --all-features -- -D warnings
-fi

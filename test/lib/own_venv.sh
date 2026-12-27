@@ -35,8 +35,8 @@ test_own_venv() {
   run_log env APP_DIR="$WORK/copy" "$repo/bin/_python/build"
   assert_rc 1 "the build in a copy that still holds main's install"
   (
-    # shellcheck source=../../bin/lib/own-venv.sh
-    . "$BIN_STUBS/bin/lib/own-venv.sh"
+    # shellcheck source=../../bin/lib/apps.sh
+    . "$BIN_STUBS/bin/lib/apps.sh"
     own_venvs "$WORK/copy" "$repo/bin"
   )
   expect_ok env APP_DIR="$WORK/copy" "$repo/bin/_python/build"

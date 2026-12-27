@@ -100,7 +100,7 @@ clone_dir() {
 
 test_clone_dir() {
   say "a copy of a folder is whole, made in one call on a Mac and file by file elsewhere"
-  local from="$WORK/two words" stubs="$WORK/stubs" how
+  local from="$WORK/original" stubs="$WORK/stubs" how
   mkdir -p "$from/deep" "$stubs/clone" "$stubs/files"
   printf '#!/usr/bin/env bash\n' >"$from/deep/tool"
   chmod +x "$from/deep/tool"
@@ -111,11 +111,11 @@ test_clone_dir() {
   done
   mv "$stubs/clone/tool" "$stubs/clone/cp"
   mv "$stubs/files/tool" "$stubs/files/perl"
-  ! on_mac || PATH="$stubs/clone:$PATH" clone_dir "$from" "$WORK/clone copy"
+  ! on_mac || PATH="$stubs/clone:$PATH" clone_dir "$from" "$WORK/clone-copy"
   [ ! -e "$WORK/clone.ran" ] || die "a Mac copied a folder file by file"
-  PATH="$stubs/files:$PATH" clone_dir "$from" "$WORK/files copy"
+  PATH="$stubs/files:$PATH" clone_dir "$from" "$WORK/files-copy"
   [ -e "$WORK/files.ran" ] || die "the copy never tried one call"
-  for how in "$WORK"/*" copy"; do
+  for how in "$WORK"/*-copy; do
     diff -r "$from" "$how" >&2 || die "${how##*/} differs from its folder"
     [ -x "$how/deep/tool" ] && [ -L "$how/link" ] || die "${how##*/} lost a mode or a link"
   done

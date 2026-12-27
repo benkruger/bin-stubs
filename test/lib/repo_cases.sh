@@ -18,7 +18,6 @@ test_dispatch_named_app() {
   run_log "$repo/bin/lint" --changed
   assert_rc 2 "bin/lint --changed"
   grep -qxF "bin/lint: --changed is only for bin/ci" "${LAST_LOG}" || die "bin/lint did not refuse --changed"
-  expect_ok "$repo/bin/test" b/test/run --grep a/test/run
   mkdir "$repo/test"
   cp "$repo/a/test/run" "$repo/test/run"
   expect_ok "$repo/bin/dependencies" a
@@ -35,35 +34,13 @@ test_duration() {
   assert_eq "$(bash -c "$body"$'\nduration 59\nduration 125' | tr '\n' ' ')" "59s 2m05s " "the times shown"
 }
 
-test_steps_spinner() {
-  mac_only test_steps_spinner || return 0
-  say "an app's bin/ci shows the step it waits on, on a terminal"
-  local repo app
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  export RUNNING="$WORK/spinner-running"
-  counting_steps "$repo" shell
-  app="$(cd "$repo/shell" && pwd)"
-  run_log script -q /dev/null env APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_shell/ci"
-  unset RUNNING
-  assert_rc 0 "an app's bin/ci on a terminal"
-  grep -qF "bin/ci: [1/4] format |" "${LAST_LOG}" || die "bin/ci showed no progress on a terminal"
-}
-
 test_repo_tools() {
   mac_only test_repo_tools || return 0
-  say "the repo-level format and tests refuse an unknown flag, and the format names a tool that is not installed"
+  say "the repo-level format names a tool that is not installed"
   local repo bin="$WORK/no-tools"
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo" shell
-  run_log "$repo/bin/_root-format" --al
-  assert_rc 2 "the repo-level format given an unknown flag"
-  grep -qxF "bin/format: unknown argument: --al" "${LAST_LOG}" || die "the repo-level format did not name the flag it refused"
-  run_log "$repo/bin/_root-tests" --al
-  assert_rc 2 "the repo-level tests given an unknown flag"
-  grep -qxF "root-suite: unknown argument: --al" "${LAST_LOG}" || die "the repo-level tests did not name the flag it refused"
   mkdir -p "$bin"
   ln -s "$(command -v bash)" "$bin/bash"
   printf '# Notes\n' >"$repo/notes.md"

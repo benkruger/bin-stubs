@@ -48,6 +48,7 @@ test_gate() {
   printf 'kept\n' >"$repo/app/kept.txt"
   printf '%s\n' '#!/usr/bin/env bash' 'toolchain_check() { return 0; }' "packages_check() { [ -f \"$WORK/packages\" ]; }" \
     >"$repo/bin/_x/lib/toolchain.sh"
+  printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/_x/lib/inputs.sh"
   for step in format lint build test; do
     gate_script "$repo/bin/_x/$step" <<<"echo \"$step \$*\" >>\"$ran\""
   done
@@ -59,7 +60,6 @@ is_source() { [ "$1" = untested.x ]; }
 is_test() { return 1; }
 is_stray_test() { return 1; }
 test_for_source() { echo "$1.test"; }
-needs_twin() { return 1; }
 tally() { echo "3 passed"; }
 run_ci "$@"
 EOF
@@ -83,7 +83,7 @@ EOF
   expect_ok env APP_DIR="$repo/app" "$repo/bin/_x/ci" --changed
   assert_eq "$(sort "$ran")" \
     "$(printf '%s\n' 'build ' 'format --check kept.txt untested.x' 'lint kept.txt untested.x' 'test untested.x')" \
-    "the steps a changed run ran, on a source that needs no test of its own"
+    "the steps a changed run ran, on a source with no test"
 }
 
 test_files() {
@@ -97,7 +97,7 @@ test_files() {
   git -C "$repo" add kept.txt
   printf 'new\n' >"$repo/new.txt"
   gate_script "$repo/bin/_x/format" <<'EOF'
-is_text() { [[ "$1" == *.txt ]]; }
+is_text() { [[ "$1" == *.txt && "$1" != bin/* ]]; }
 lang_changed_files() { echo new.txt; }
 list_files is_text "$@"
 only_authored
@@ -161,7 +161,7 @@ test_c8() {
   app="$(cd "$repo/app" && pwd)"
   summary="$(jq -n --arg file "$app/src/one.x" '{ pct: 100 } as $p | { ($file): { functions: $p, lines: $p, branches: $p, statements: $p } }')"
   expect_ok env APP_DIR="$app" SUMMARY="$summary" "$repo/bin/_x/test" --all
-  run_log env APP_DIR="$app" SUMMARY="${summary//100/50}" "$repo/bin/_x/test" --all
+  run_log env APP_DIR="$app" SUMMARY="${summary//: 100/: 50}" "$repo/bin/_x/test" --all
   assert_rc 1 "a source below 100%"
   grep -qF "bin/test: src/one.x at 50.00 functions, 50.00 lines" "${LAST_LOG}" || die "a source below 100% was not named"
 }

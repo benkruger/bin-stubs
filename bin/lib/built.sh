@@ -6,7 +6,7 @@ BUILT_HASH=""
 built_check() {
   local folder="$1" path had=""
   shift
-  BUILT_STAMP="$folder/.bin-stubs-built-$(pwd -P | git hash-object --stdin)"
+  BUILT_STAMP="$folder/.bin-stubs-built"
   BUILT_HASH="$(
     printf '%s\n' "${TOOLCHAIN_VERSION:-}"
     for path in "$@"; do

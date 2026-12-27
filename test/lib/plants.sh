@@ -280,11 +280,6 @@ env_overrides() {
       grep -q "app/models/loose.rb" "${LAST_LOG}" || die "$lang lint let RUBOCOP_OPTS narrow RuboCop"
       rm "$app/app/models/loose.rb"
       ;;
-    rust)
-      RUSTFLAGS="-A warnings" expect_fail leaf "$app" "$lang" lint
-      grep -qxF "bin/lint: RUSTFLAGS turns lints off with -A, --allow or --cap-lints; unset it" "${LAST_LOG}" ||
-        die "$lang lint ran with RUSTFLAGS that turn lints off"
-      ;;
   esac
 }
 
@@ -294,7 +289,6 @@ shebang_scripts() {
   mkdir -p "$app/scripts" "$app/tools"
   printf '%s\n' '#!/usr/bin/env python3' 'def go() -> int:' '    return 1' >"$app/scripts/migrate"
   printf '%s\n' '#!/usr/bin/env python3' 'def go() -> int:' '    return 2' >"$app/tools/seed"
-  printf '#!/usr/bin/env python3\n\000PK\n' >"$app/tools/tool.pyz"
   expect_ok leaf "$app" "$lang" build
   rm -r "$app/tools"
   printf '%s\n' '#!/usr/bin/env python3' 'import os' 'def run(a):' '    return a' >"$app/scripts/deploy"

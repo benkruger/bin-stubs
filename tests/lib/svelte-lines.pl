@@ -15,16 +15,10 @@ sub markup_lines {
     my $state = $stack[-1];
     my $c = substr($text, $i, 1);
     my $pair = substr($text, $i, 2);
-    my $spaced = $i > 0 && substr($text, $i - 1, 1) =~ /\s/;
     if ($state eq 'template') {
-      if ($pair eq '${') {
-        push @stack, 'code';
-        $i += 2;
-        next;
-      }
       pop @stack if $c eq '`';
       $i += $c eq '\\' ? 2 : 1;
-    } elsif (($state eq 'code' || ($state eq 'tag' && $spaced)) && ($pair eq '//' || $pair eq '/*')) {
+    } elsif ($state eq 'code' && ($pair eq '//' || $pair eq '/*')) {
       push @found, line_at($text, $i);
       my $end = $pair eq '//' ? index($text, "\n", $i) : index($text, '*/', $i + 2);
       $i = $end < 0 ? $n : $pair eq '//' ? $end : $end + 2;
@@ -34,8 +28,6 @@ sub markup_lines {
     } elsif ($state eq 'code') {
       if ($c eq '"' || $c eq "'") {
         $i = skip_quoted($text, $i, $c);
-      } elsif ($c eq '/' && allows_regex($text, $i, 1)) {
-        $i = skip_regex($text, $i);
       } else {
         push @stack, 'template' if $c eq '`';
         pop @stack if $c eq '}';

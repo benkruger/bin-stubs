@@ -133,9 +133,8 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
   A later run with the same hash skips the step and reports SKIP, on any
   branch and in any worktree, because they all share that one store.
-  `--force` reruns it, and `--clean` deletes every sentinel; one no run has
-  used for 30 days is deleted too. When a tool cannot say what it reads, the
-  hash never matches, so `bin/ci` never skips on a guess.
+  A sentinel no run has used for 30 days is deleted. When a tool cannot say
+  what it reads, the hash never matches, so `bin/ci` never skips on a guess.
 - `bin/start` links or clones main's installed packages into a new worktree,
   which skips on main's sentinels, so a fresh branch starts warm. It copies no
   `.env`, so an app whose steps load one has another hash there, and runs in
@@ -386,15 +385,14 @@ changes a file:
 - A path picks the app that owns it: `bin/test web/tests/a.test.ts`. `.` picks
   every app. A path that names nothing fails `bin/format`, `bin/lint` and
   `bin/build`.
-- `--<app>` (its folder name, `_` written `-`), `--root` and `--suite` pick
-  apps by name. `--all`, with no path, runs every app on all of its files.
+- `--<app>` (its folder name, `_` written `-`) picks an app by name. `--all`,
+  with no path, runs every app on all of its files.
 - Options the app's own tools take pass through: `bin/test -k name`,
   `bin/test -p core`. Everything after `--` goes to the test tool, even a word
   that names an app: `bin/test api -- web`.
 - `bin/test` refuses an option that leaves tests out, such as `--skip`,
   `--exclude` or `-k "not slow"`. Name the test to run instead.
-- `bin/ci --force` reruns a step that has a sentinel; `--clean` deletes every
-  sentinel; `--jobs N` caps how many apps run at once.
+- `--jobs N` caps how many apps run at once.
 
 ## Reading a failure
 
@@ -419,8 +417,7 @@ changes a file:
   the tool is the way in.
 - Rewrite a file with `sed -i`, `perl -i`, `ruby -i` or `awk -i inplace`;
   the hook refuses those flags and points to the Edit tool.
-- Run `bin/ci --force` or `bin/ci --clean`; the hook refuses both, and
-  `bin/commit` runs `bin/ci`.
+- Run `bin/ci --force`; the hook refuses it, and `bin/commit` runs `bin/ci`.
 - Edit `bin/`, `tests/guards`, `tests/run`, `tests/lib/`,
   `.claude/settings.json`, `.claude/hooks/` or `.githooks/` without the repo
   owner's go.

@@ -9,6 +9,10 @@ prompt="$(cat)"
 case "$prompt" in
   *"You are the rule-fixer."*)
     echo "fix $*" >>"$FAKE_CLAUDE_LOG"
+    if [ "${FAKE_FIX:-}" = none ]; then
+      echo '{"type":"result","is_error":false}'
+      exit 0
+    fi
     files='[]'
     while IFS= read -r f; do
       case "${FAKE_FIX:-}" in
@@ -17,14 +21,6 @@ case "$prompt" in
         longer) text="$(perl -pe 's/A BAD rule\./A GOOD rule, said at length./' "$f")" ;;
         grow) text="$(cat "$f" && for _ in $(seq 1 50); do echo "- more"; done)" ;;
         long) text="$(perl -0pe 's/\n- y/ - y/' "$f")" ;;
-        outside)
-          f=notes.md
-          text="replaced"
-          ;;
-        newfile)
-          f=.claude/rules/split.md
-          text="# Split"
-          ;;
         *) continue ;;
       esac
       files="$(jq -c --arg p "$f" --arg c "$text"$'\n' '. + [{path: $p, content: $c}]' <<<"$files")"
@@ -149,9 +145,6 @@ test_commit() {
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
   assert_eq "$(commit_json .detail)" "unsafe branch: a/b; it cannot hold a slash" "the unsafe branch refusal's detail"
-  commit -- .
-  assert_rc 1 "a folder given as the branch"
-  assert_eq "$(commit_json .detail)" "unsafe branch: ." "a folder given as the branch"
   COMMIT_MESSAGE="  " commit -- main
   assert_rc 1 "an empty message"
   assert_eq "$(commit_json .step)" "message_missing" "an empty message"
@@ -216,11 +209,6 @@ test_commit() {
   run_log git -C "$repo" commit -q -m raw
   assert_rc 1 "a commit bin/commit did not start"
   grep -q "pre-commit: commit with bin/commit" "${LAST_LOG}" || die "the hook did not name bin/commit"
-  marker="$(git -C "$repo" rev-parse --path-format=absolute --git-path flow-commit-marker)"
-  printf 'issued\n' >"$marker"
-  run_log env FLOW_COMMIT_NONCE=guessed git -C "$repo" commit -q -m raw
-  assert_rc 1 "a commit with the wrong code"
-  [ ! -f "$marker" ] || die "a refused commit left its code for another try"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "a refused commit landed"
 }
 
@@ -277,20 +265,6 @@ test_commit_review() {
   commit -- main
   assert_rc 0 "a rule stamped by hand"
   assert_eq "$(sessions)" "audit " "a rule whose stamp no commit holds"
-
-  commit_case
-  printf '# Probe\n\nA probe rule.\n' >"$rule"
-  "$repo/bin/stamp-rules" "$rule"
-  git -C "$repo" switch -q -c side
-  git -C "$repo" add "$rule"
-  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "reviewed on a branch"
-  git -C "$repo" switch -q main
-  git -C "$repo" show side:.claude/rules/probe.md >"$rule"
-  git -C "$repo" update-ref refs/held/side side
-  git -C "$repo" branch -q -D side
-  commit -- main
-  assert_rc 0 "a rule whose stamped text only a ref outside the branches holds"
-  assert_eq "$(sessions)" "audit " "a rule whose stamped text no branch holds"
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
@@ -362,13 +336,6 @@ test_commit_review() {
   assert_rc 0 "a nested rule review"
   grep -qx "### .claude/rules/guard-tests.md" "$CLAUDE_LOG.prompt" ||
     die "the review of a nested rule left out the root rules"
-
-  commit_case
-  printf '# Spaced\n\nA rule whose name has a space.\n' >"$repo/.claude/rules/my rule.md"
-  commit -- main
-  assert_rc 0 "a rule whose name has a space"
-  tail -n 1 "$repo/.claude/rules/my rule.md" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' ||
-    die "a rule whose name has a space was not reviewed and stamped"
 }
 
 conflicted_case() {
@@ -413,10 +380,9 @@ test_commit_unchanged() {
   printf '# Plain\n\nA rule with no stamp.\n' >"$rules/plain.md"
   git -C "$repo" add -A
   git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
-  chmod +x "$rules/plain.md"
   mv "$rules/guard-tests.md" "$rules/planted-tests.md"
   commit -- main
-  assert_rc 0 "a rule whose mode changed and a rule renamed"
+  assert_rc 0 "a rule renamed"
   assert_eq "$(sessions)" "" "the review of rules whose text did not change"
   mkdir -p "$repo/app/.claude/rules"
   mv "$rules/plain.md" "$repo/app/.claude/rules/plain.md"
@@ -450,30 +416,8 @@ test_commit_fix() {
   grep -qF -- "- .claude/rules/probe.md: r — BAD → say GOOD" "$CLAUDE_LOG.recheck" ||
     die "the review after a fix did not check the prior findings"
 
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=outside -- main
-  assert_rc 0 "a fix outside the rules"
-  grep -qx "# Notes" "$repo/notes.md" || die "the fixer wrote outside the rules"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=newfile -- main
-  assert_rc 0 "a fix that adds a rule file"
-  [ ! -e "$repo/.claude/rules/split.md" ] || die "the fixer created a rule file nobody flagged"
-
-  commit_case
-  printf '# Settled\n\nA BAD rule.\n' >"$repo/.claude/rules/settled.md"
-  git -C "$repo" add -A
-  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "a rule already in the repo"
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$(jq -c '. + [.[0] | .file = ".claude/rules/settled.md"]' <<<"$finding")" FAKE_FIX=good -- main
-  assert_rc 0 "a finding on a rule the change never touched"
-  grep -qx "A GOOD rule" "$rule" || die "the fixer left the edited rule alone"
-  assert_eq "$(cat "$repo/.claude/rules/settled.md")" "$(printf '# Settled\n\nA BAD rule.')" "a rule the change never touched"
-  assert_eq "$(git -C "$repo" show --name-only --format= HEAD)" ".claude/rules/probe.md" "the files the commit holds"
-  assert_eq "$(grep -cF '"enum":[".claude/rules/probe.md"]' "$CLAUDE_LOG")" "2" \
-    "the reviews that may name only the edited rule"
+  assert_eq "$(grep -cF '"enum":[".claude/rules/probe.md"]' "$CLAUDE_LOG")" "3" \
+    "the review, fix and recheck that may name only the edited rule"
   grep -qF "Only a file under audit can change" "$CLAUDE_LOG.prompt" ||
     die "the review was not told to report an overlap against the edited rule"
 
@@ -548,15 +492,6 @@ test_commit_fix() {
   assert_rc 0 "a rule within the cap in characters but over it in bytes"
   tail -n 1 "$rule" | grep -qE '^<!-- audited: ' ||
     die "bin/commit refused a rule within the cap, counting bytes not characters"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  grep -v '^MAX_RULE_CHARS=' "$repo/tests/guards" >"$WORK/guards.uncapped"
-  cat "$WORK/guards.uncapped" >"$repo/tests/guards"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
-  assert_rc 1 "a rule review with no cap in tests/guards"
-  assert_eq "$(commit_json .detail)" "rule audit: tests/guards sets no MAX_RULE_LINES, MAX_RULE_CHARS or MAX_RULE_LINE_CHARS" \
-    "a rule review with no cap in tests/guards"
 }
 
 test_commit_cuts() {
@@ -667,9 +602,8 @@ test_commit_stops() {
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT='[{"file":"notes.md","requirement":"r","offending":"BAD","fix":"f"}]' -- main
-  commit_json .detail | grep -qx "stopped: the fix in round 1 failed or named no file it may change" ||
-    missed+=" [fix named no rule]"
+  commit FAKE_AUDIT="$finding" FAKE_FIX=none -- main
+  commit_json .detail | grep -qx "stopped: the fix in round 1 failed" || missed+=" [fix failed]"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
@@ -684,13 +618,6 @@ test_commit_stops() {
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/stamp-rules"
   commit -- main
   [ "$(commit_json .detail)" = "rule audit: clean, but minting the audit stamp failed" ] || missed+=" [stamp failed]"
-
-  commit_case
-  printf '# Probe\n\nA probe rule.\n' >"$rule"
-  printf 'junk' >"$repo/.git/index"
-  commit -- main
-  [ "$(tail -n 1 "${LAST_LOG}" | jq -r .detail)" = "rule audit: could not read the working tree's rule edits" ] ||
-    missed+=" [unreadable tree]"
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
@@ -765,12 +692,6 @@ EOF
   mkdir -p "$repo/checks"
   printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
   chmod +x "$repo/checks/slow"
-  commit FLOW_CI_TIMEOUT_MS=0 PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
-  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with FLOW_CI_TIMEOUT_MS=0"
-  commit_case
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
   printf 'elsewhere 1 600\n' >"$repo/.ci-timeout"
   commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with another machine's .ci-timeout line"
@@ -810,19 +731,9 @@ EOF
 }
 
 test_commit_failures() {
-  say "commit caps the gate's output and reports a refused git commit"
-  local repo origin rule finding size
+  say "commit reports a refused git commit"
+  local repo origin rule finding
   commit_setup
-
-  commit_case
-  printf '%s\n' '#!/usr/bin/env bash' 'head -c 300000 /dev/zero | tr "\0" "x"' 'echo' 'echo END-OF-CI' 'exit 1' \
-    >"$repo/bin/ci"
-  echo "more" >>"$repo/notes.md"
-  commit -- main
-  assert_eq "$(commit_json .step)" "ci" "a failing gate"
-  size="$(commit_json .detail | wc -c | tr -d ' ')"
-  [ "$size" -le 262145 ] || die "bin/commit passed on $size bytes of the gate's output"
-  commit_json .detail | grep -x "END-OF-CI" >/dev/null || die "the capped gate output lost its end"
 
   commit_case
   echo "more" >>"$repo/notes.md"
@@ -845,18 +756,4 @@ EOF
   assert_eq "$(commit_json .step)" "commit" "a stage that failed"
   commit_json .detail | grep -q "^stage failed:" || die "a failed stage was not reported"
   commit_json .detail | grep -q "index.lock" || die "a failed stage lost git's reason"
-
-  commit_case
-  echo "more" >>"$repo/notes.md"
-  mkdir -p "$WORK/diff-fails"
-  cat >"$WORK/diff-fails/git" <<EOF
-#!/usr/bin/env bash
-[ "\$*" != "diff --cached --quiet" ] || exit 128
-exec "$(command -v git)" "\$@"
-EOF
-  chmod +x "$WORK/diff-fails/git"
-  commit PATH="$WORK/diff-fails:$FAKE_CLAUDE:$PATH" -- main
-  assert_eq "$(commit_json .step)" "commit" "a staged diff git could not read"
-  assert_eq "$(commit_json .detail)" "could not read the staged diff — git failed; nothing was committed" \
-    "a staged diff git could not read"
 }

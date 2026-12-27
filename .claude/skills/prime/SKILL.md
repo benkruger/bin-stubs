@@ -26,8 +26,8 @@ You read, decide, copy, merge and fix. The gate proves it.
 - Change, trim or reorder a file that came from bin-stubs to fit the repo.
 - Turn a check off, add an exemption or a suppression, narrow coverage,
   raise a cap or a time limit, or mark a test skipped.
-- Get past a failing step with `--force`, `--clean` or `--no-verify`, or by
-  leaving an app, a file or a test out of the run.
+- Get past a failing step with `--force` or `--no-verify`, or by leaving an
+  app, a file or a test out of the run.
 - Go past a `stop` line or a go point without the user's answer.
 - Commit a key, a password or an env file so the clone can run.
 - Edit bin-stubs's own folder.

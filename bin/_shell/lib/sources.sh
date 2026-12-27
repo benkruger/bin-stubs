@@ -9,7 +9,7 @@ root_vendored() {
   local attrs
   attrs="$(tmp_dir bin-shell-attrs)"
   git init -q "$attrs" && cp .gitattributes "$attrs/" &&
-    git -C "$attrs" check-attr --stdin linguist-vendored | awk -F': ' '$3 == "set" || $3 == "true" { print $1 }'
+    git -C "$attrs" check-attr --stdin linguist-vendored | awk -F': ' '$3 == "set" { print $1 }'
 }
 
 shell_sources() {
@@ -72,13 +72,12 @@ shell_tests() {
 twin_findings() {
   local path src
   while IFS= read -r path; do
-    [ -z "$path" ] || [ -f "$(test_for_source "$path")" ] ||
+    [ -f "$(test_for_source "$path")" ] ||
       printf 'no mirrored test for %s → %s\n' "$path" "$(test_for_source "$path")"
   done < <(shell_listing --all | shell_sources)
   while IFS= read -r path; do
-    [ -n "$path" ] || continue
     src="$(source_for_test "$path")"
-    if [ ! -f "$src" ] || ! is_source "$src" || [ "$(test_for_source "$src")" != "$path" ]; then
+    if [ ! -f "$src" ] || ! is_source "$src"; then
       printf 'no source for test %s\n' "$path"
     fi
   done < <(shell_tests)

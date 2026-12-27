@@ -18,8 +18,8 @@ eslint_files() {
     const kinds = [
       { name: "@eslint/js", exts: ["js", "mjs", "cjs", "jsx", "ts", "tsx", "mts", "cts"], configs: (js) => [js.configs.recommended] },
       { name: "typescript-eslint", exts: ["ts", "tsx", "mts", "cts"], configs: (ts) => ts.configs.recommended },
-      { name: "@eslint/json", exts: ["json", "jsonc", "json5"], family: true, configs: (json) => [{ ...json.configs.recommended, language: "json/json" }] },
-      { name: "@eslint/css", exts: ["css"], family: true, configs: (css) => [{ ...css.configs.recommended, language: "css/css" }] },
+      { name: "@eslint/json", exts: ["json", "jsonc", "json5"], configs: (json) => [{ ...json.configs.recommended, language: "json/json" }] },
+      { name: "@eslint/css", exts: ["css"], configs: (css) => [{ ...css.configs.recommended, language: "css/css" }] },
     ];
     const component = [
       { name: "@eslint/js", configs: (js) => [js.configs.recommended] },
@@ -78,7 +78,7 @@ eslint_files() {
           ignorePath: [".gitignore", ".prettierignore"],
           plugins: options?.plugins ?? [],
         });
-        if (info.ignored || info.inferredParser === null || options?.requirePragma || options?.checkIgnorePragma) {
+        if (info.ignored || info.inferredParser === null) {
           report(file + ": no formatter (Prettier)");
         }
         const ignored = info.inferredParser === "html" || await eslint.isPathIgnored(file);
@@ -90,10 +90,6 @@ eslint_files() {
             continue;
           }
           report(file + ": no linter (no ESLint rules apply)");
-        }
-        const own = set.flatMap((kind) => (kind.name === "eslint-plugin-svelte" ? Object.values(kind.plugin?.processors ?? {}) : []));
-        if (config?.processor && !own.includes(config.processor)) {
-          report(file + ": ESLint runs a processor on it");
         }
         const needs = set.filter((kind) => kind.exts.includes(extname(file).slice(1)));
         for (const kind of needs.filter((need) => !need.plugin)) {
@@ -112,10 +108,6 @@ eslint_files() {
             .map(([id]) => id);
           if (off.length > 0) {
             report(file + ": recommended ESLint rules not on: " + off.join(", "));
-          }
-          const languages = needs.flatMap((need) => (need.family ? Object.values(need.plugin.languages ?? {}) : []));
-          if (![base?.language, ...languages].includes(config.language)) {
-            report(file + ": ESLint parses it as another language");
           }
         }
       }

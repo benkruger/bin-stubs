@@ -38,26 +38,12 @@ sub skip_regex {
   return $i;
 }
 
-sub after_condition {
-  my ($blank, $i) = @_;
-  my $depth = 0;
-  while (--$i >= 0) {
-    my $c = substr($blank, $i, 1);
-    $depth += $c eq ')' ? 1 : $c eq '(' ? -1 : 0;
-    last if $c eq '(' && !$depth;
-  }
-  my $from = $i > 32 ? $i - 32 : 0;
-  return $i > 0 && substr($blank, $from, $i - $from) =~ /(?:\A|[^\w\$.])(?:if|while|for|for\s+await|with)\s*\z/;
-}
-
 sub allows_regex {
-  my ($text, $i, $script) = @_;
+  my ($text, $i) = @_;
   $i-- while $i > 0 && substr($text, $i - 1, 1) =~ /\s/;
   my $from = $i > 64 ? $i - 64 : 0;
   my $before = substr($text, $from, $i - $from);
   return 1 if $before eq '';
-  return 1 if $before =~ /(?:^|[^\w\$.])try[!?]\z/;
-  return after_condition($text, $i) if $script && $before =~ /\)\z/;
   return 0 if $before =~ /[\w\$)\]](?:[!?]|\+\+|--)\z/;
   return 1 if index($preceders, substr($before, -1)) >= 0;
   return $before =~ $keywords;
@@ -88,12 +74,10 @@ sub slash_scan {
   };
   my $rust = $path =~ /\.rs\z/;
   my $swift = $path =~ /\.swift\z/;
-  my $script = $path =~ /\.(?:[cm]?[jt]sx?|svelte)\z/;
   my $jsx = $path =~ /\.(?:[cm]?jsx?|tsx)\z/;
   my $manifest = $path =~ /(?:\A|\/)Package(?:\@swift-[0-9.]+)?\.swift\z/;
   if ($text =~ /\A#!/ || ($manifest && $text =~ /\A\/\/ swift-tools-version:/)) {
     $i = index($text, "\n");
-    $i = $n if $i < 0;
     $hide->(0, $i);
   }
   while ($i < $n) {
@@ -162,15 +146,6 @@ sub slash_scan {
       $i++;
       next;
     }
-    if ($stack[-1] eq 'types' && $c =~ /[<>]/) {
-      if ($c eq '<') {
-        push @stack, 'types';
-      } elsif (substr($text, $i - 1, 1) ne '=') {
-        pop @stack;
-      }
-      $i++;
-      next;
-    }
     if ($stack[-1] eq 'jsxopen' && !($c eq '/' && $d =~ m{[/*]})) {
       if ($c eq '"' || $c eq "'") {
         my $end = index($text, $c, $i + 1);
@@ -183,9 +158,6 @@ sub slash_scan {
       } elsif ($c eq '/' && $d eq '>') {
         pop @stack;
         $i += 2;
-      } elsif ($c eq '<') {
-        push @stack, 'types';
-        $i++;
       } elsif ($c eq '>') {
         $stack[-1] = 'jsxtext';
         $i++;
@@ -194,9 +166,8 @@ sub slash_scan {
       }
       next;
     }
-    if ($jsx && $c eq '<' && allows_regex($blank, $i, $script)
-      && substr($text, $i, 64) =~ /\A<(?:>|[A-Za-z][\w.:-]*(?:\/?>|<|\s+(?!extends\b)))/
-      && substr($text, $i, 64) !~ /\A<\s*(?:const\s+)?[A-Za-z_\$][\w\$]*\s*(?:[,=]|extends\b)/
+    if ($jsx && $c eq '<' && allows_regex($blank, $i)
+      && substr($text, $i, 64) =~ /\A<(?:>|[A-Za-z][\w.:-]*(?:\/?>|\s+(?!extends\b)))/
       && !generic_arrow($text, $i)) {
       push @stack, 'jsxopen';
       $i++;
@@ -212,12 +183,12 @@ sub slash_scan {
       $end = $n if $end < 0;
       $hide->($i, $end);
       $i = $end;
-    } elsif (!$block_only && !$rust && $c eq '/' && allows_regex($blank, $i, $script)) {
+    } elsif (!$block_only && !$rust && $c eq '/' && allows_regex($blank, $i)) {
       my $end = skip_regex($text, $i);
       $hide->($i + 1, substr($text, $end - 1, 1) eq '/' ? $end - 1 : $end);
       $i = $end;
-    } elsif ($rust && $c =~ /[bcr]/ && ($i == 0 || substr($text, $i - 1, 1) !~ /\w/)
-      && substr($text, $i, 260) =~ /\A[bc]?r(#*)"/) {
+    } elsif ($rust && $c =~ /[br]/ && ($i == 0 || substr($text, $i - 1, 1) !~ /\w/)
+      && substr($text, $i, 260) =~ /\Ab?r(#*)"/) {
       my ($close, $open) = ('"' . $1, length $&);
       my $end = index($text, $close, $i + $open);
       $end = $end < 0 ? $n : $end + length $close;

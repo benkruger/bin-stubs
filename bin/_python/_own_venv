@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/workspace.sh
+. "$here/../lib/workspace.sh"
+if [ -e "$(workspace_home uv "$APP_DIR")/.venv" ]; then
+  cd "$APP_DIR"
+  "$here/dependencies" --locked
+fi

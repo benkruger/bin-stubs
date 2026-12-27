@@ -1,15 +1,11 @@
 ---
 paths:
-  - "**/*.{py,pyi,ipynb}"
+  - "**/*.{py,ipynb}"
   - "**/{pyproject.toml,setup.cfg,tox.ini}"
-  - "**/{pytest.ini,.pytest.ini,pytest.toml,.pytest.toml}"
+  - "**/{pytest.ini,.pytest.ini}"
 ---
 # Python Warnings
 
-No Python code or test setting turns a warning off.
-
-## The Rule
-
-- Leave every warning raised; `python_silencers` in `tests/guards` fails a
-  `warnings` filter, catch or reset, a pytest mark or `filterwarnings`.
-<!-- audited: dcd5767ba59f -->
+No Python code or test setting turns a warning off; `tests/guards` fails
+one that does.
+<!-- audited: 183d5e46f248 -->

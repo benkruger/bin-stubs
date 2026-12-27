@@ -17,10 +17,9 @@ shell_listing() {
 shell_scripts() {
   local path first shebang='^#!(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$)'
   while IFS= read -r path; do
-    [ -n "$path" ] && [ -f "$path" ] && [ ! -L "$path" ] || continue
+    [ -n "$path" ] && [ -f "$path" ] || continue
     ! in_sibling_app "$path" || continue
     case "$path" in
-      node_modules/* | */node_modules/*) continue ;;
       *.sh | *.bash)
         printf '%s\n' "$path"
         continue

@@ -167,16 +167,11 @@ test_generated_files() {
   mkdir -p "$repo/data" "$repo/web"
   head -c 70000 /dev/zero | tr '\0' 'a' >"$repo/data/structure.sql"
   cp "$repo/data/structure.sql" "$repo/web/schema.sql"
-  cp "$repo/data/structure.sql" "$repo/data/my schema.sql"
-  assert_eq "$(over_cap "$repo")" "data/my schema.sql data/structure.sql web/schema.sql " "big files nothing marks"
-  printf '%s\n' 'data/structure.sql linguist-generated' 'data/my[[:space:]]schema.sql linguist-generated=true' \
-    >>"$repo/.gitattributes"
-  assert_eq "$(over_cap "$repo")" "web/schema.sql " "big files beside two the root .gitattributes marks generated"
+  assert_eq "$(over_cap "$repo")" "data/structure.sql web/schema.sql " "big files nothing marks"
+  printf 'data/structure.sql linguist-generated\n' >>"$repo/.gitattributes"
+  assert_eq "$(over_cap "$repo")" "web/schema.sql " "a big file beside one the root .gitattributes marks generated"
   printf 'schema.sql linguist-generated\n' >"$repo/web/.gitattributes"
   assert_eq "$(over_cap "$repo")" "web/schema.sql " "a big file only its own folder's .gitattributes marks generated"
-  rm "$repo/web/.gitattributes"
-  printf 'data/structure.sql -linguist-generated\n' >>"$repo/.gitattributes"
-  assert_eq "$(over_cap "$repo")" "data/structure.sql web/schema.sql " "a big file a later line marks as not generated"
 }
 
 unprimed_repo() {

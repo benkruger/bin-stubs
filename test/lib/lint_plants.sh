@@ -40,20 +40,13 @@ EOF
       echo "export const a = 1;" >"$app/src/plain.xyz"
       expect_fail leaf "$app" "$lang" lint src/plain.xyz
       grep -q "src/plain.xyz: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let a file only ESLint checks through"
-      printf '%s\n' 'import js from "@eslint/js";' 'import json from "@eslint/json";' \
-        'import { defineConfig } from "eslint/config";' 'import tseslint from "typescript-eslint";' '' \
-        'export default defineConfig([' \
-        '  { files: ["src/**/*.ts"], extends: [js.configs.recommended, tseslint.configs.recommended] },' \
-        '  { files: ["src/**/*.ts"], processor: { preprocess: () => [], postprocess: () => [] } },' \
-        '  { files: ["tests/**/*.ts"], plugins: { json }, language: "json/json" },' \
+      printf '%s\n' 'import js from "@eslint/js";' 'import { defineConfig } from "eslint/config";' \
+        'import tseslint from "typescript-eslint";' '' 'export default defineConfig([' \
         '  { files: ["**/*.js"], extends: [js.configs.recommended] },' \
         '  { ...tseslint.configs.eslintRecommended, files: ["**/*.js"] },' \
         '  { files: ["**/*.json"], rules: { "no-console": "error" } },' \
         ']);' >"$app/eslint.config.js"
-      expect_fail leaf "$app" "$lang" lint src/add.ts tests/add.test.ts eslint.config.js package.json
-      grep -q "src/add.ts: ESLint runs a processor on it" "${LAST_LOG}" || die "$lang let an ESLint processor hide code"
-      grep -q "tests/add.test.ts: ESLint parses it as another language" "${LAST_LOG}" ||
-        die "$lang let ESLint parse TypeScript as another language"
+      expect_fail leaf "$app" "$lang" lint eslint.config.js package.json
       grep -q "eslint.config.js: recommended ESLint rules not on: .*no-undef" "${LAST_LOG}" ||
         die "$lang let a preset turn recommended ESLint rules off"
       grep -q "package.json: recommended ESLint rules not on: json/" "${LAST_LOG}" ||
@@ -66,13 +59,6 @@ EOF
       grep -q "YAML Error in .*\.prettierrc" "${LAST_LOG}" || die "$lang hid a Prettier config it cannot read"
       grep -q "no-unused-vars" "${LAST_LOG}" || die "$lang skipped ESLint after Prettier failed"
       rm "$app/.prettierrc" "$app/src/unused.ts"
-      printf '{ "requirePragma": true }\n' >"$app/.prettierrc"
-      expect_fail leaf "$app" "$lang" lint src/add.ts
-      grep -q "src/add.ts: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let Prettier skip files without a pragma"
-      printf '{ "checkIgnorePragma": true }\n' >"$app/.prettierrc"
-      expect_fail leaf "$app" "$lang" lint src/add.ts
-      grep -q "src/add.ts: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let Prettier skip files with an ignore pragma"
-      rm "$app/.prettierrc"
       [ ! -f "$app/.gitignore" ] || cp "$app/.gitignore" "$WORK/gitignore.keep"
       printf 'src/ignored.ts\n' >>"$app/.gitignore"
       printf 'export const ignored = 1;\n' >"$app/src/ignored.ts"

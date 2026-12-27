@@ -11,19 +11,19 @@ repo, and agents read every file in full. Two audits of the same code give the
 same findings, and every finding is wrong today and can be fixed. Run it with
 no argument; run `fix` to fix the latest audit's findings.
 
-Only the Architecture area is written so far. Say so in every report: the
-other areas `rubric.md` names were not audited. To add or change an area, or
-when two audits differ, follow `maintaining.md`.
+Only the Architecture and Simplicity areas are written so far. Say so in every
+report: the other areas `rubric.md` names were not audited. To add or change
+an area, or when two audits differ, follow `maintaining.md`.
 
 ## Audit
 
 `audit` is the script in this skill's folder.
 
 1. **Prepare.** Commit first: the audit copies the last commit. Run
-   `audit prepare`. It makes a new folder in the branch's own temp folder,
-   which `bin/complete` deletes, and prints its path. It copies the code
-   there, lists the items and splits the files into parts, each file in
-   exactly one.
+   `audit prepare`, or `audit prepare 2` for the items of area 2 alone. It
+   makes a new folder in the branch's own temp folder, which `bin/complete`
+   deletes, and prints its path. It copies the code there, lists the items and
+   splits the files into parts, each file in exactly one.
 2. **Launch one new agent per part, all at once,** in the background, each
    with this prompt, only the part's number changed. `{audit}` is the folder
    the script printed.

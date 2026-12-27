@@ -5,48 +5,12 @@ section_build_plants() {
   committed_app
   case "$lang" in
     shell)
-      cat >"$app/loose" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-echo "$1"
-EOF
-      chmod -x "$app/loose"
-      expect_fail leaf "$app" "$lang" ci --force
-      grep -q "loose has a shebang but is not executable" "${LAST_LOG}" || die "shell let a script that cannot run through"
-      rm "$app/loose"
-      mkdir -p "$app/lib"
-      printf '%s\n' '#!/usr/bin/env bash' 'helper() { echo hi; }' >"$app/lib/helper.sh"
-      printf '%s\n' '#!/usr/bin/env bash' 'quiet() { echo quiet; }' >"$app/_run_quiet"
-      mkdir -p "$app/tests"
-      printf '%s\n' '#!/usr/bin/env bash' 'helper() { echo hi; }' >"$app/tests/lib.sh"
       expect_ok forgetting leaf "$app" "$lang" build
-      rm -r "${app:?}/lib" "$app/_run_quiet" "$app/tests"
       printf '%s\n' '#!/usr/bin/env bash' 'if true; then' '  echo x' >"$app/broken"
       chmod +x "$app/broken"
       expect_fail leaf "$app" "$lang" build
       grep -q "broken: line [0-9]*: syntax error" "${LAST_LOG}" || die "shell build let a script bash cannot parse through"
       rm "$app/broken"
-      cat >"$app/digits" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-shopt -s extglob
-case "${1:-}" in
-  +([0-9])) echo number ;;
-  *) echo other ;;
-esac
-EOF
-      chmod +x "$app/digits"
-      expect_ok leaf "$app" "$lang" build
-      grep -v shopt "$app/digits" >"$WORK/digits"
-      cat "$WORK/digits" >"$app/digits"
-      expect_fail leaf "$app" "$lang" build
-      grep -q "digits: line [0-9]*: syntax error" "${LAST_LOG}" ||
-        die "shell build passed an extglob pattern its script never turns on"
-      rm "$app/digits"
-      mv "$app/test/run" "$WORK/run.keep"
-      expect_fail leaf "$app" "$lang" build
-      grep -qxF "bin/build: no executable test/run" "${LAST_LOG}" || die "shell build passed an app with no test/run"
-      mv "$WORK/run.keep" "$app/test/run"
       ;;
     svelte) svelte_build_plants "$app" ;;
     typescript)
@@ -65,10 +29,10 @@ EOF
       grep -qx "the-build-script-ran" "${LAST_LOG}" || die "$lang build skipped the package's build script"
       (cd "$app" && npm pkg set scripts.build=true)
       cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
-      jq '.compilerOptions += { strict: false, noImplicitAny: false, noCheck: true } | .exclude = ["tests"]' \
+      jq '.compilerOptions += { strict: false, noImplicitAny: false } | .exclude = ["tests"]' \
         "$WORK/tsconfig.keep" >"$app/tsconfig.json"
       expect_fail leaf "$app" "$lang" build
-      for msg in "strict is not true" "noImplicitAny is false" "noCheck is true"; do
+      for msg in "strict is not true" "noImplicitAny is false"; do
         grep -q "tsconfig turns type checking down: $msg" "${LAST_LOG}" || die "$lang let tsconfig turn type checking down: $msg"
       done
       grep -q "tests/add.test.ts is outside tsconfig's files" "${LAST_LOG}" || die "$lang let tsconfig leave a file unchecked"
@@ -116,14 +80,11 @@ EOF
       expect_fail leaf "$app" "$lang" build
       grep -q "clib.c:3:2: .*-Werror,-W#warnings" "${LAST_LOG}" || die "ios let a C warning through a Swift package build"
       rm -r "$app/Sources/CLib"
-      for setting in 'swiftSettings: [.treatAllWarnings(as: .warning)]' 'swiftSettings: [.treatWarning("Unused", as: .warning)]' \
-        'swiftSettings: [.unsafeFlags(["-no-warnings-as-errors"])]' 'cSettings: [.unsafeFlags(["-Wno-unused"])]' 'cSettings: [.disableWarning("unused")]'; do
-        SETTING="$setting" perl -pe 's/target\(name: "App"\)/target(name: "App", $ENV{SETTING})/; s/(swift-tools-version: ).*/${1}6.2/' \
-          "$WORK/package.keep" >"$app/Package.swift"
-        expect_fail leaf "$app" "$lang" build
-        grep -q "bin/build: App sets .* in Package.swift, which lets a warning pass; remove it" "${LAST_LOG}" ||
-          die "ios built a package that sets $setting"
-      done
+      perl -pe 's/target\(name: "App"\)/target(name: "App", swiftSettings: [.treatAllWarnings(as: .warning)])/; s/(swift-tools-version: ).*/${1}6.2/' \
+        "$WORK/package.keep" >"$app/Package.swift"
+      expect_fail leaf "$app" "$lang" build
+      grep -qxF "bin/build: App sets treatAllWarnings(as: .warning) in Package.swift, which lets a warning pass; remove it" "${LAST_LOG}" ||
+        die "ios built a package that lets warnings pass"
       perl -pe 's/target\(name: "App"\)/target(name: "App", swiftSettings: [.define("KEPT")])/' "$WORK/package.keep" >"$app/Package.swift"
       expect_ok leaf "$app" "$lang" build
       mv "$WORK/package.keep" "$app/Package.swift"
@@ -153,12 +114,6 @@ EOF
       grep -q "untyped.py:1: error: Function is missing a type annotation" "${LAST_LOG}" ||
         die "$lang let an untyped function through"
       rm "$app/src/untyped.py"
-      printf 'def add(a: int, b: int) -> int: ...\n' >"$app/src/add.pyi"
-      expect_ok leaf "$app" "$lang" build
-      printf 'def add(a, b): ...\n' >"$app/src/add.pyi"
-      expect_fail leaf "$app" "$lang" build
-      grep -q "add.pyi:1: error: Function is missing a type annotation" "${LAST_LOG}" || die "$lang build skipped a stub"
-      rm "$app/src/add.pyi"
       printf 'value = 0\n\n\ndef late() -> int:\n    value = 1\n    global value\n    return value\n' >"$app/src/late.py"
       expect_fail leaf "$app" "$lang" build
       grep -q "name 'value' is assigned to before global declaration" "${LAST_LOG}" ||

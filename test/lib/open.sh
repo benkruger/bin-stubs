@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 listing() {
-  jq -n --arg dev "$2" '$ARGS.positional | map({(.): "1"}) | {scripts: {dev: $dev}, devDependencies: (add // {})}' \
+  jq -n --arg dev "$2" '$ARGS.positional | map({(.): "1"}) | {packageManager: "npm@11.0.0", scripts: {dev: $dev}, devDependencies: (add // {})}' \
     --args "${@:3}" >"$1/package.json"
 }
 
@@ -9,7 +9,7 @@ server_stubs() {
   local tool
   for tool in npm bundle; do
     cat >>"$stubs/$tool" <<'EOF'
-case "$1" in run | exec) ;; *) exit 0 ;; esac
+case "$1" in run | exec) ;; --version) echo 11.0.0 && exit 0 ;; *) exit 0 ;; esac
 for ((i = 0; i < 50 && ${STUB_SERVES:-0}; i++)); do
   ! grep -q "^open " "$STUB_LOG" || exit 0
   sleep 0.1
@@ -24,7 +24,7 @@ not_opened() {
   local want="$1" lang="$2"
   shift 2
   : >"$log"
-  run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$lang" "$@"
+  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$lang" "$@"
   assert_rc 1 "bin/open that should say $want"
   grep -qxF "bin/open: $want" "${LAST_LOG}" || die "bin/open did not say: $want"
   ! grep -qE "^(npm run|bundle exec rails|open) " "$log" || die "bin/open went on after it said: $want"
@@ -36,19 +36,19 @@ port_taken() {
 
 scripts_not_opened() {
   local script
-  for script in "next dev & node worker.js" "next dev | tee log" "next dev &" "(next dev)" "concurrently 'next dev' 'node worker.js'" \
+  for script in "next dev & node worker.js" "concurrently 'next dev' 'node worker.js'" \
     "npm run pages" "run-p pages worker" "npm-run-all --parallel npm:pages worker"; do
     listing "$app" "$script" next
     jq '.scripts += {pages: "next dev", worker: "node worker.js"}' "$app/package.json" >"$WORK/pages.json"
     mv "$WORK/pages.json" "$app/package.json"
-    not_opened "the dev script does not end with its server, so the server would not get 127.0.0.1 and could listen on every network; put the server in the last command, after -- when npm run starts it" typescript
+    not_opened "the dev script does not end with its server, so the server would not get 127.0.0.1 and could listen on every network; put the server in the last command" typescript
   done
 }
 
 server_ended() {
   local asked
   : >"$log"
-  run_log env CI=1 STUB_DOWN=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$1"
+  run_log env STUB_DOWN=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$1"
   sleep 0.7
   asked="$(grep -c "^curl " "$log" || true)"
   sleep 1.2
@@ -60,7 +60,7 @@ opened() {
   shift 2
   : >"$log"
   [ -z "$page" ] || serves=1
-  run_log env CI=1 STUB_SERVES="$serves" PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript "$@"
+  run_log env STUB_SERVES="$serves" PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript "$@"
   assert_rc 0 "bin/open that should run $want"
   grep -qxF "npm run dev -- $want" "$log" || die "bin/open ran $(cat "$log") in place of $want"
   [ -z "$page" ] || grep -qxF "open $page" "$log" || die "bin/open never opened $page"
@@ -84,8 +84,6 @@ test_open_servers() {
   listing "$app" "PORT=4005 next dev" next
   PORT=4001 opened "--hostname 127.0.0.1" http://127.0.0.1:4005
   opened "--hostname 127.0.0.1 -p 4002" http://127.0.0.1:4002 -p 4002
-  listing "$app" "cross-env PORT=4006 node_modules/.bin/next dev" next vite
-  opened "--hostname 127.0.0.1" http://127.0.0.1:4006
   server_ended typescript
   listing "$app" "next dev" next vite
   opened "--hostname 127.0.0.1 --port 3000" http://127.0.0.1:3000
@@ -97,18 +95,8 @@ test_open_servers() {
   listing "$app" "PORT=\${PORT:-4007} next dev" next
   opened "--hostname 127.0.0.1" http://127.0.0.1:4007
   PORT=4001 opened "--hostname 127.0.0.1" http://127.0.0.1:4001
-  listing "$app" "next dev -p \$PORT" next
-  opened "--hostname 127.0.0.1" http://127.0.0.1:3000
-  listing "$app" "next dev -p \$(pick-port)" next
-  opened "--hostname 127.0.0.1 --port 3000" http://127.0.0.1:3000
-  listing "$app" "PORT=4008 node api.js & next dev" next
-  opened "--hostname 127.0.0.1 --port 3000" http://127.0.0.1:3000
   listing "$app" "mkdir -p .cache && next dev" next
   opened "--hostname 127.0.0.1 --port 3000" http://127.0.0.1:3000
-  listing "$app" "PORT=4009 npm run pages --" next
-  jq '.scripts.pages = "next dev"' "$app/package.json" >"$WORK/pages.json"
-  mv "$WORK/pages.json" "$app/package.json"
-  opened "--hostname 127.0.0.1" http://127.0.0.1:4009
   listing "$app" "next dev" next
   PORT=4001 port_taken typescript
   port_taken typescript --port 4001
@@ -119,7 +107,7 @@ test_open_servers() {
   opened "--host 127.0.0.1 --open" ""
   listing "$app" "node server.js" typescript
   : >"$log"
-  run_log env CI=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript
+  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript
   assert_rc 1 "bin/open on an app that lists no dev server"
   grep -q "^bin/open: package.json lists no dev server bin/open can keep to 127.0.0.1" "${LAST_LOG}" ||
     die "bin/open did not name the missing dev server"

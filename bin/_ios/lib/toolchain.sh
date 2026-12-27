@@ -58,7 +58,6 @@ unpinned() {
     | (.identity // ((.location // .repositoryURL // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last))
     | ascii_downcase' "$resolved")" || return 1
   while IFS= read -r id; do
-    [ -n "$id" ] || continue
     if ! grep -qxF -- "$id" <<<"$pinned"; then
       echo "packages: $id is not in Package.resolved; run bin/dependencies" >&2
       return 1
@@ -75,37 +74,19 @@ import xml.etree.ElementTree as ET
 space = sys.argv[1]
 folder = os.path.dirname(os.path.abspath(space))
 tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
-
-
-def place(location, base):
-    kind, _, path = location.partition(":")
-    if kind == "group":
-        return os.path.join(base, path)
-    if kind == "container":
-        return os.path.join(folder, path)
-    return base
-
-
-def walk(node, base):
-    for child in node:
-        target = place(child.get("location", ""), base)
-        if child.tag == "Group":
-            walk(child, target)
-        elif child.tag == "FileRef" and target.endswith(".xcodeproj"):
-            project = os.path.join(target, "project.pbxproj")
-            if os.path.isfile(project):
-                print(os.path.normpath(project))
-
-
-walk(tree.getroot(), folder)
+for ref in tree.getroot().findall("FileRef"):
+    path = ref.get("location").partition(":")[2]
+    project = os.path.join(folder, path, "project.pbxproj")
+    if path.endswith(".xcodeproj") and os.path.isfile(project):
+        print(os.path.normpath(project))
 PY
 }
 
 packages_check() {
   local root="$1" found resolved top sub projects=()
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
-  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || top=""
-  [ -z "$top" ] || [ "$(cd "$root" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || top=""
+  top="$(git -C "$root" rev-parse --show-toplevel)"
+  [ "$(cd "$root" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || top=""
   for found in "$root"/*.xcodeproj/project.pbxproj "$root"/*/*.xcodeproj/project.pbxproj; do
     [ -f "$found" ] || continue
     sub="${found#"$root"/}"
@@ -118,7 +99,7 @@ packages_check() {
   for found in "$root"/*.xcworkspace; do
     [ -d "$found" ] || continue
     while IFS= read -r sub; do
-      [ -z "$sub" ] || projects+=("$sub")
+      projects+=("$sub")
     done < <(workspace_projects "$found")
     break
   done

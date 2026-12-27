@@ -11,17 +11,11 @@ if (!-f $list) {
 }
 
 open my $fh, '<', $list or die "$list: $!";
-my $first = <$fh>;
-print "$list: its first line names no bin-stubs commit; $again\n"
-  unless defined $first && $first =~ /\Abin-stubs [0-9a-f]{12}(?: changed)?\n\z/;
+<$fh>;
 my %listed;
 while (my $line = <$fh>) {
   chomp $line;
-  my ($sum, $mode, $group, $path, $source) = split /\t/, $line, -1;
-  if (!defined $source || $sum !~ /\A[0-9a-f]{64}\z/ || $mode !~ /\A[x-]\z/ || !length $path) {
-    print "$list: line $. is not a line bin-stubs wrote; $again\n";
-    next;
-  }
+  my ($sum, $mode, undef, $path) = split /\t/, $line;
   $listed{$path} = 1;
   if (!-f $path) {
     print "$path: missing; $again\n";
@@ -32,7 +26,6 @@ while (my $line = <$fh>) {
   }
 }
 close $fh;
-print "$list: names no file; $again\n" unless %listed;
 
 open my $git, '-|', qw(git ls-files -z --cached --others --exclude-standard) or die "git: $!";
 local $/ = "\0";

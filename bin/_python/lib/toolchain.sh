@@ -8,7 +8,7 @@ export UV_PYTHON_DOWNLOADS=never
 unset PYTEST_ADDOPTS
 
 toolchain_check() {
-  local root="$1" pin pinned python active version
+  local root="$1" pin pinned
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   pin="$root/.python-version"
   [ -f "$pin" ] || pin="$(packages_home uv "$root")/.python-version"
@@ -17,21 +17,10 @@ toolchain_check() {
     return 1
   fi
   pinned="$(tr -d '[:space:]' <"$pin")"
-  if ! python="$(cd "$root" && uv python find 2>/dev/null)"; then
+  if ! (cd "$root" && uv python find >/dev/null 2>&1); then
     echo "toolchain: no installed Python matches .python-version ($pinned); install it with: uv python install $pinned" >&2
     return 1
   fi
-  [[ "$pinned" =~ ^[^0-9\<\>=!~,]*([0-9]+(\.[0-9]+)*) ]] || return 0
-  version="${BASH_REMATCH[1]}"
-  active="$("$python" --version)"
-  active="${active#Python }"
-  case "$active" in
-    "$version" | "$version".*) ;;
-    *)
-      echo "toolchain: Python $active is active but .python-version pins $pinned" >&2
-      return 1
-      ;;
-  esac
 }
 
 SYNC_SCOPE=()

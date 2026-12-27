@@ -6,7 +6,6 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
 orphan_sources() {
-  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   local dir rc=0 listing path top apps=()
   dir="$(tmp_dir bin-rust-modules)"
   cargo fmt -- --check --verbose --color never >"$dir/out" 2>"$dir/err" || rc=$?
@@ -24,8 +23,7 @@ orphan_sources() {
     while (my $line = <$fh>) {
       chomp $line;
       next unless $line =~ /\AFormatting (.+)\z/;
-      my $real = abs_path($1);
-      $reached{$real} = 1 if defined $real;
+      $reached{ abs_path($1) } = 1;
     }
     my @reached = keys %reached;
     my (%crates, %told);
@@ -41,9 +39,7 @@ orphan_sources() {
     while (my $path = <STDIN>) {
       chomp $path;
       $path =~ s{\A\./}{};
-      next if $path =~ m{(?:\A|/)target/} || !-f $path;
-      my $real = abs_path($path);
-      next if defined $real && $reached{$real};
+      next if !-f $path || $reached{ abs_path($path) };
       my $crate = crate_of($path);
       if ($crate ne "") {
         next if -f "$crate/.cargo-checksum.json";

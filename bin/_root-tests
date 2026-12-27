@@ -4,19 +4,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 force=0
-clean=0
 changed=0
 named=()
 for arg in "$@"; do
   case "$arg" in
     --force) force=1 ;;
-    --clean) clean=1 ;;
     --changed) changed=1 ;;
     checks/*) named+=("$arg") ;;
-    *)
-      echo "root-suite: unknown argument: $arg" >&2
-      exit 2
-      ;;
   esac
 done
 
@@ -47,24 +41,9 @@ if [ "${#named[@]}" -gt 0 ]; then
   exit "$failed"
 fi
 
-if [ "$changed" -eq 0 ]; then
-  # shellcheck source=lib/passes.sh
-  . "$ROOT/bin/lib/passes.sh"
-  if [ "$clean" -eq 1 ]; then
-    passes_clean
-    echo "root-suite: cleaned every saved pass"
-    exit 0
-  fi
-fi
-
 failed=0
 for check in "$ROOT"/checks/*; do
   [ -f "$check" ] || continue
-  if [ ! -x "$check" ]; then
-    echo "root-suite: checks/$(basename "$check") is not executable, so it never runs" >&2
-    failed=1
-    continue
-  fi
   dated "$check" || failed=1
   if ! "$check"; then
     echo "root-suite: checks/$(basename "$check") failed" >&2
@@ -76,6 +55,8 @@ if [ "$failed" -ne 0 ]; then
 fi
 
 if [ "$changed" -eq 0 ]; then
+  # shellcheck source=lib/passes.sh
+  . "$ROOT/bin/lib/passes.sh"
   # shellcheck source=lib/tree-sentinel.sh
   . "$ROOT/bin/lib/tree-sentinel.sh"
   pre_hash="$(tree_hash)"

@@ -43,10 +43,6 @@ show_config() {
   if "$tsc" --showConfig -p "$1" >"$config" 2>&1; then
     return 0
   fi
-  if grep -qE "error TS1800[23]:" "$config"; then
-    echo '{}' >"$config"
-    return 0
-  fi
   cat "$config" >&2
   return 1
 }
@@ -59,7 +55,6 @@ projects=(tsconfig.json)
 if jq -e '(.files // []) == [] and (.references // []) != []' "$config" >/dev/null; then
   projects=()
   while IFS= read -r path; do
-    [ ! -d "$path" ] || path="$path/tsconfig.json"
     config="$(shown_at "${path#./}")"
     show_config "$path" || exit 1
     if jq -e 'any(.include[]?; endswith(".svelte"))' "$config" >/dev/null; then
@@ -89,9 +84,6 @@ for ((i = ${#projects[@]} - 1; i >= 0; i--)); do
   own="$(type_lookup_dir "$scratch/$i")" || exit 1
   jq -n --arg root "$(pwd -P)" --arg project "$project" '{extends: "\($root)/\($project)", include: [], exclude: [],
     files: [$ARGS.positional[] | "\($root)/\(.)"]}' --args "${files[@]}" >"$own/tsconfig.json"
-  if ! jq -e .compilerOptions "$config" >/dev/null; then
-    show_config "$own/tsconfig.json" || exit 1
-  fi
   loose="$(tsconfig_loose "$config" "$tsc")"
   if [ -n "$loose" ]; then
     printf '%s\n' "$loose" >&2

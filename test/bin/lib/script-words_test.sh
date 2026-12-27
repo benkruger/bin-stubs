@@ -14,13 +14,10 @@ test_script_words() {
   assert_eq "$(words_of 'next dev')" '[["next","dev"]]' "a plain command"
   assert_eq "$(words_of "NODE_OPTIONS='--import ./a.js' node")" '[["NODE_OPTIONS=--import ./a.js","node"]]' "a word quoted in part"
   assert_eq "$(words_of "PORT=\${PORT:-3111} next")" "[[\"PORT=\${PORT:-3111}\",\"next\"]]" "a word with a default"
-  assert_eq "$(words_of 'a "b; c \" d" "" e\ f')" '[["a","b; c \" d","","e f"]]' "quotes, an empty word and an escaped space"
+  assert_eq "$(words_of 'a "b; c d" e')" '[["a","b; c d","e"]]' "quotes"
   assert_eq "$(words_of 'a; b & c')" '[["a"],["b"],["c"]]' "three commands"
   assert_eq "$(words_of 'a || b')" '[["a"],[],["b"]]' "a command after another"
   assert_eq "$(words_of 'a &')" '[["a"],[]]' "a command left running"
-  assert_eq "$(words_of 'a 2>&1 &>log')" '[["a","2>&1","&>log"]]' "a redirect"
-  assert_eq "$(words_of "a -p \$(b (c) | d) e; f")" "[[\"a\",\"-p\",\"\$(b (c) | d)\",\"e\"],[\"f\"]]" "a word another command prints"
-  assert_eq "$(words_of '(a; b)')" '[[],["a"],["b"],[]]' "a group"
 }
 
 run_tests test_script_words

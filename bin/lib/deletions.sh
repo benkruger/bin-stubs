@@ -3,17 +3,9 @@
 # shellcheck source=apps.sh
 . "$(dirname "${BASH_SOURCE[0]}")/apps.sh"
 
-change_base() {
-  if git rev-parse --verify -q HEAD >/dev/null; then
-    echo HEAD
-  else
-    git hash-object -t tree /dev/null
-  fi
-}
-
 diff_listing() {
   [ -z "${DIFF_LISTED:-}" ] || return 0
-  DIFF_LISTING="$(git diff -z --name-only --no-renames --relative "$(change_base)" -- . | tr '\0' '\n')" || return 1
+  DIFF_LISTING="$(git diff -z --name-only --no-renames --relative HEAD -- . | tr '\0' '\n')" || return 1
   DIFF_LISTED=1
 }
 
@@ -33,7 +25,7 @@ changed_files() {
     for skip in "$@"; do
       [ "$skip" != "--" ] || continue
       case "$path" in
-        "$skip"/* | */"$skip"/*)
+        "$skip"/*)
           skip_hit=1
           break
           ;;
@@ -49,7 +41,7 @@ deleted_paths() {
   local path
   diff_listing || return 1
   while IFS= read -r path; do
-    [ -n "$path" ] && [ ! -e "$path" ] && [ ! -L "$path" ] || continue
+    [ -n "$path" ] && [ ! -e "$path" ] || continue
     case "$path" in
       .ci-timeout | */.ci-timeout) continue ;;
     esac
@@ -67,7 +59,7 @@ deleted_twin_findings() {
       if [ ! -f "$src" ] || ! is_source "$src"; then
         continue
       fi
-      ! declare -F needs_twin >/dev/null || needs_twin "$src" || continue
+      needs_twin "$src" || continue
       twin="$(test_for_source "$src")"
       [ -f "$twin" ] || printf 'bin/ci: no mirrored test for %s → %s\n' "$src" "$twin"
     elif is_source "$path"; then

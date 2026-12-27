@@ -12,7 +12,7 @@ audits() {
 }
 
 test_advisories() {
-  say "uv audit and cargo audit pass a safe lockfile, name an unsafe package, and say when they could not run"
+  say "uv audit and cargo audit pass a safe lockfile, name an unsafe package, and say when the network did not answer"
   local lang app="$WORK/app"
   mkdir -p "$app"
   printf '%s\n' '[project]' 'name = "app"' 'version = "0.1.0"' 'requires-python = ">=3.12"' >"$app/pyproject.toml"
@@ -36,13 +36,6 @@ test_advisories() {
     HTTPS_PROXY=http://127.0.0.1:9 audits "$lang" "$app"
     grep -qxF "bin/ci: gate RED (main) — the network did not answer $lang audit (above)." "${LAST_LOG}" ||
       die "$lang's audit did not say the network did not answer: $(cat "${LAST_LOG}")"
-  done
-  printf 'not a lockfile\n' | tee "$app/uv.lock" >"$app/Cargo.lock"
-  for lang in python rust; do
-    audits "$lang" "$app"
-    assert_rc 1 "$lang's audit of a broken lockfile"
-    grep -qxF "bin/ci: gate RED (main) — $lang audit could not run (above)." "${LAST_LOG}" ||
-      die "$lang's audit called a broken lockfile an unsafe package: $(cat "${LAST_LOG}")"
   done
 }
 

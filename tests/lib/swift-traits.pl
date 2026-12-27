@@ -3,8 +3,8 @@ use warnings;
 use FindBin;
 require "$FindBin::Bin/slash-lex.pl";
 
-my $gate = qr/\A\s*(?:(?:Testing\s*\.\s*)?ConditionTrait\s*)?\.\s*(?:disabled|enabled)\b/;
-my $limit = qr/\A\s*(?:(?:Testing\s*\.\s*)?TimeLimitTrait\s*)?\.\s*timeLimit\b/;
+my $gate = qr/\A\s*\.\s*(?:disabled|enabled)\b/;
+my $limit = qr/\A\s*\.\s*timeLimit\b/;
 my $hooks = qr/invokeTest\b|perform\s*\([^)]*\bXCTestRun\b|record\s*\([^)]*\bXCTIssue\b/;
 my $fixed =qr/\A\s*\.\s*timeLimit\s*\(\s*\.\s*minutes\s*\(\s*[1-9][0-9_]*\s*\)\s*\)\s*\z/;
 

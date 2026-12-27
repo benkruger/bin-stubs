@@ -6,9 +6,7 @@ TMP_LINK=/tmp
 TMP_ROOT="$TMP_LINK"
 [ ! -L "$TMP_LINK" ] || [ ! -d /private/tmp ] || TMP_ROOT=/private/tmp
 _TMP_LIB="${BASH_SOURCE[0]%/*}"
-[ "$_TMP_LIB" != "${BASH_SOURCE[0]}" ] || _TMP_LIB=.
 _TMP_OWN=""
-_TMP_OWN_HOME=""
 _TMP_EXIT=()
 
 _tmp_refuse() {
@@ -16,54 +14,30 @@ _tmp_refuse() {
   exit 1
 }
 
-_tmp_name() {
-  local name="$1" plain='^[A-Za-z0-9_][A-Za-z0-9._-]*$' sum
-  if [[ "$name" =~ $plain ]] && [ "${#name}" -le 40 ] && [ "$name" != main ]; then
-    printf '%s\n' "$name"
-    return 0
-  fi
-  sum="$(printf '%s' "$name" | cksum)"
-  name="${name//[^A-Za-z0-9._-]/_}"
-  printf 'x%.24s-%08x\n' "$name" "${sum%% *}"
-}
-
 tmp_home() {
   local at="${1:-$_TMP_LIB/../..}" out common gitdir top branch=main sum
-  if out="$(git -C "$at" rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel 2>/dev/null)"; then
-    {
-      IFS= read -r common
-      IFS= read -r gitdir
-      IFS= read -r top
-    } <<<"$out"
-    [ "$gitdir" = "$common" ] || branch="$(_tmp_name "${top##*/}")"
-    [ "${common##*/}" != .git ] || common="${common%/.git}"
-  else
-    common="$(cd "$at" && pwd -P)"
-  fi
+  out="$(git -C "$at" rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel)"
+  {
+    IFS= read -r common
+    IFS= read -r gitdir
+    IFS= read -r top
+  } <<<"$out"
+  [ "$gitdir" = "$common" ] || branch="${top##*/}"
+  common="${common%/.git}"
   sum="$(printf '%s:%s' "$UID" "$common" | cksum)"
-  printf '%s/%s-%08x/%s\n' "$TMP_ROOT" "$(_tmp_name "${common##*/}")" "${sum%% *}" "$branch"
+  printf '%s/%s-%08x/%s\n' "$TMP_ROOT" "${common##*/}" "${sum%% *}" "$branch"
 }
 
 _tmp_live() {
   [ -n "${BIN_TMP_HOME:-}" ] && [ -n "${BIN_TMP_RUN:-}" ] && [ -n "${BIN_TMP_OWNER:-}" ] || return 1
-  case "$BIN_TMP_OWNER" in
-    *[!0-9]*) return 1 ;;
-  esac
   [[ "$BIN_TMP_RUN:$BIN_TMP_HOME" == "$TMP_ROOT"/*:"$TMP_ROOT"/* ]] || return 1
-  [ -d "$BIN_TMP_RUN" ] && [ ! -L "$BIN_TMP_RUN" ] && [ -O "$BIN_TMP_RUN" ] || return 1
+  [ -d "$BIN_TMP_RUN" ] || return 1
   kill -0 "$BIN_TMP_OWNER" 2>/dev/null
 }
 
 _tmp_open() {
-  local home="$1" base="${1%/*}" tries=0
-  while :; do
-    if [ -e "$base" ] || [ -L "$base" ]; then
-      [ -d "$base" ] && [ ! -L "$base" ] && [ -O "$base" ] || _tmp_refuse "$base is not a folder this user owns"
-    fi
-    (umask 077 && mkdir -p "$home/$$/$$") 2>/dev/null || true
-    if [ -d "$home/$$/$$" ] && [ ! -L "$base" ] && [ -O "$base" ]; then
-      return 0
-    fi
+  local home="$1" tries=0
+  until (umask 077 && mkdir -p "$home/$$/$$") 2>/dev/null; do
     tries=$((tries + 1))
     [ "$tries" -lt 5 ] || _tmp_refuse "could not make $home/$$"
   done
@@ -86,13 +60,12 @@ _tmp_exit() {
   [ ! -d "$_TMP_SCOPE" ] || rm -rf "$_TMP_SCOPE"
   [ -n "$_TMP_OWN" ] || return 0
   rm -rf "$_TMP_OWN"
-  [ -z "$_TMP_OWN_HOME" ] ||
-    rmdir "$_TMP_OWN_HOME/kept" "$_TMP_OWN_HOME" "${_TMP_OWN_HOME%/*}" 2>/dev/null || true
+  rmdir "$BIN_TMP_HOME/kept" "$BIN_TMP_HOME" "${BIN_TMP_HOME%/*}" 2>/dev/null || true
 }
 
 _tmp_start() {
   local home
-  if ! _tmp_live || [ ! -w "$BIN_TMP_RUN" ]; then
+  if ! _tmp_live; then
     home="$(tmp_home)"
     _tmp_open "$home"
     _tmp_sweep "$home"
@@ -101,10 +74,7 @@ _tmp_start() {
     BIN_TMP_OWNER="$$"
     export BIN_TMP_HOME BIN_TMP_RUN BIN_TMP_OWNER
   fi
-  if [ "$BIN_TMP_OWNER" = "$$" ]; then
-    _TMP_OWN="$BIN_TMP_RUN"
-    [ "${BIN_TMP_RUN%/*}" != "$BIN_TMP_HOME" ] || _TMP_OWN_HOME="$BIN_TMP_HOME"
-  fi
+  [ "$BIN_TMP_OWNER" != "$$" ] || _TMP_OWN="$BIN_TMP_RUN"
   _TMP_SCOPE="$BIN_TMP_RUN/$$"
   export TMPDIR="$BIN_TMP_RUN"
   trap _tmp_exit EXIT
@@ -139,7 +109,7 @@ _tmp_started() {
       for (i = 1; i <= NR; i++) {
         pid = order[i]
         at = pid
-        for (depth = 0; depth < 64 && at != "" && at > 1 && at != me; depth++) at = parent[at]
+        while (at != "" && at > 1 && at != me) at = parent[at]
         if (at != me || pid == me) continue
         print pid
         if (group[pid] == pid) print "-" pid
@@ -188,7 +158,7 @@ tmp_wipe() {
 tmp_drop() {
   local home
   home="$(tmp_home)"
-  _tmp_remove "${home%/*}/$(_tmp_name "$1")"
+  _tmp_remove "${home%/*}/$1"
   rmdir "${home%/*}" 2>/dev/null || true
 }
 

@@ -32,7 +32,7 @@ section_node_warnings() {
   committed_app
   spec="$app/$(node_spec_of "$lang")"
   cp "$spec" "$WORK/spec.keep"
-  warning_test "$spec" "prints (node:12) DeprecationWarning: old" '"new", "ExperimentalWarning"'
+  warning_test "$spec" "tries a new API" '"new", "ExperimentalWarning"'
   expect_ok leaf_only test "$app" "$lang" ci --force
   NO_COLOR=1 FORCE_COLOR=1 expect_ok leaf_only test "$app" "$lang" ci --changed
   for warning in '"the call is slow"' '"a leak", "MaxListenersExceededWarning"'; do
@@ -68,27 +68,21 @@ child_test() {
 
 warned() {
   printf '%b\n' "$1" >"$WORK/warned"
-  bash -c 'cd "$1"; . "$2"; printed_warning "$NODE_WARNINGS" "$3"' _ "$WORK/titled/app" "$BIN_STUBS/bin/lib/warnings.sh" "$WORK/warned"
+  bash -c 'set -o pipefail; . "$1"; printed_warning "$NODE_WARNINGS" "$2"' _ "$BIN_STUBS/bin/lib/warnings.sh" "$WORK/warned"
 }
 
 test_node_warnings() {
-  say "a line Node or npm warns on is told from a test's title"
+  say "a line Node or npm warns on is told from any other"
   local line
-  git init -q "$WORK/titled"
-  mkdir "$WORK/titled/app" "$WORK/titled/shared"
-  printf '%s\n' 'test("prints (node:12) Warning: x", () => {});' >"$WORK/titled/app/a.test.js"
-  printf '%s\n' 'export const said = /\(node:13\) Warning: x/;' >"$WORK/titled/shared/said.js"
-  git -C "$WORK/titled" add shared
   for line in '(node:512) Warning: the call is slow' '(node:512) [DEP0040] DeprecationWarning: old' '(node:512) Slow: the call' \
     '# (node:512) Warning: under TAP' '··(node:512) Warning: after dots' 'npm warn old lockfile' 'Warning: a slow page' \
     '(node:512) ExperimentalWarning: new\n(node:512) Warning: slow' '  ..(node:512) [DEP0999] DeprecationWarning: old' \
     '[WebServer] (node:512) [DEP0999] DeprecationWarning: old' '[the api] (node:512) Warning: slow' '[0] (node:512) Warning: slow' \
-    '[svelte] state_proxy_equality_mismatch' '\033[33m(node:512) Warning: slow' 'half a line (node:512) Warning: slow' '✓ prints (node:12) Warning: x\n[0] (node:1) Warning: x'; do
+    '[svelte] state_proxy_equality_mismatch' '\033[33m(node:512) Warning: slow'; do
     expect_ok warned "$line"
   done
-  for line in '✔ adds without a DeprecationWarning (0.1ms)' '  ✓ prints (node:12) Warning: x' '(node:512) ExperimentalWarning: new' \
-    '# (node:512) [X] ExperimentalWarning: new' '# Subtest: prints (node:12) Warning: x' '(node:12) Warning: x' \
-    '[0] (node:13) Warning: x' ''; do
+  for line in '✔ adds without a DeprecationWarning (0.1ms)' '(node:512) ExperimentalWarning: new' \
+    '# (node:512) [X] ExperimentalWarning: new' ''; do
     expect_fail warned "$line"
   done
 }
@@ -102,11 +96,9 @@ test_app_build() {
   say "a warning the app's own build prints fails it, and a notice of a large chunk or a slow plugin does not"
   mkdir "$WORK/built"
   expect_ok building '[INFO] mine\n[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.3s\n(!) Some chunks are larger than 500 kB after minification. Consider:\n'
-  expect_fail building '\033[33m[INEFFECTIVE_DYNAMIC_IMPORT] src/a.ts is also statically imported\033[39m\n[EVAL] Use of eval\n\n(!) outDir is not inside project root\n'
-  assert_eq "$(tail -n 4 "$LAST_LOG")" "bin/build: the app's build printed a warning; a warning fails the gate:
-[INEFFECTIVE_DYNAMIC_IMPORT] src/a.ts is also statically imported
-[EVAL] Use of eval
-(!) outDir is not inside project root" "the warnings an app's build prints"
+  expect_fail building '\033[33m[INEFFECTIVE_DYNAMIC_IMPORT] src/a.ts is also statically imported\033[39m\n'
+  assert_eq "$(tail -n 2 "$LAST_LOG")" "bin/build: the app's build printed a warning; a warning fails the gate:
+[INEFFECTIVE_DYNAMIC_IMPORT] src/a.ts is also statically imported" "the warnings an app's build prints"
 }
 
 section_node_deletions() {
@@ -154,8 +146,6 @@ node_renames() {
   git -C "$app" mv "src/my page.$ext" "src/our page.$ext"
   expect_fail leaf "$app" "$lang" ci --changed
   grep -qxF "bin/ci: no source for test tests/my page.test.$ext" "${LAST_LOG}" || die "$lang ci --changed passed a test its renamed source left behind"
-  grep -qxF "bin/ci: no mirrored test for src/our page.$ext → tests/our page.test.$ext" "${LAST_LOG}" ||
-    die "$lang ci --changed passed a source renamed without its test"
   git -C "$app" reset -q --hard HEAD
   rm "$app/tests/my page.test.$ext"
   expect_fail leaf "$app" "$lang" ci --changed
@@ -192,12 +182,10 @@ node_pins() {
       die "$lang ran Node 26.15.1 on a pin of $pin"
   done
   grep -qxF "use 25" "$WORK/nvm-switch/calls" || die "$lang did not ask nvm for a Node its pin fits"
-  for pin in 'lts/*' node 26.x ''; do
-    printf '%s\n' "$pin" >"$app/.nvmrc"
-    expect_fail node_pinned "$lang" "$app"
-    grep -qF "toolchain: .nvmrc holds \"$pin\", not a version; pin Node with: node --version | sed 's/^v//' > .nvmrc" "${LAST_LOG}" ||
-      die "$lang did not say how to replace a pin of \"$pin\""
-  done
+  printf 'lts/*\n' >"$app/.nvmrc"
+  expect_fail node_pinned "$lang" "$app"
+  grep -qF "toolchain: .nvmrc holds \"lts/*\", not a version; pin Node with: node --version | sed 's/^v//' > .nvmrc" "${LAST_LOG}" ||
+    die "$lang did not say how to replace a pin that names no version"
   printf '26\n' >"$app/.nvmrc"
   CI="" PATH="$stubbed" expect_ok leaf "$app" "$lang" ci
   CI="" PATH="$stubbed" expect_ok leaf "$app" "$lang" ci

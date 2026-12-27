@@ -57,18 +57,18 @@ test_ci_time_company() {
   done
   repo="$(new_repo)"
   keep "$repo"
-  timed_repo "$repo" long "mini app"
+  timed_repo "$repo" long mini
   printf '%s\n' '#!/usr/bin/env bash' "printf '%s:%s\n' \"\$1\" \"\$5\" >>'$WORK/judged'" >"$repo/bin/_ci-timeout"
-  for row in "2|long:mini_app+suite,mini app:long+suite," "long|long:suite," "only|long:alone," \
-    "apps|long:mini_app,mini app:long," "1|long:mini_app+suite@1,mini app:long+suite@1,"; do
+  for row in "2|long:mini+suite,mini:long+suite," "long|long:suite," "only|long:alone," \
+    "apps|long:mini,mini:long," "1|long:mini+suite@1,mini:long+suite@1,"; do
     IFS='|' read -r ran want <<<"$row"
     : >"$WORK/judged"
     printf '# Notes %s\n' "$ran" >"$repo/long/notes.md"
-    [ "$ran" = long ] || cp "$repo/long/notes.md" "$repo/mini app/notes.md"
+    [ "$ran" = long ] || cp "$repo/long/notes.md" "$repo/mini/notes.md"
     case "$ran" in
       long) expect_ok "$repo/bin/ci" --jobs 2 ;;
       only) expect_ok "$repo/bin/ci" long --jobs 1 ;;
-      apps) expect_ok "$repo/bin/ci" long "mini app" --jobs 2 ;;
+      apps) expect_ok "$repo/bin/ci" long mini --jobs 2 ;;
       *) expect_ok "$repo/bin/ci" --jobs "$ran" ;;
     esac
     assert_eq "$(tr '\n' ',' <"$WORK/judged")" "$want" "the company of a run given $ran"

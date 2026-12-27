@@ -24,8 +24,6 @@ section_refusals() {
     expect_ok leaf "$app" "$lang" "${script[@]}"
     ! grep -q "═══" "${LAST_LOG}" || die "$lang ${script[*]} ran its steps with nothing changed"
   done
-  expect_ok leaf "$app" "$lang" ci --clean
-  grep -qxF "bin/ci: cleaned every saved pass" "${LAST_LOG}" || die "$lang ci --clean did not say what it did"
   [ "$lang" != shell ] || return 0
   top="$(new_repo)"
   copy_bin "$top"

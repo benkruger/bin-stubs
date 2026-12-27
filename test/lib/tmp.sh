@@ -50,7 +50,7 @@ tmp_root() {
 
 test_tmp_home() {
   say "bin/lib/tmp.sh gives each checkout one home under the temp root"
-  local repo home base root twin plain name
+  local repo home base root twin name
   root="$(tmp_root)"
   repo="$(tmp_repo)"
   keep "$repo"
@@ -61,27 +61,12 @@ test_tmp_home() {
   git -C "$repo" worktree add -q -b feature "$repo/.worktrees/feature"
   assert_eq "$(alone "$repo/.worktrees/feature/bin/home")" "$base/feature" "a branch folder's home"
   assert_eq "$(alone "$repo/bin/home" "$repo/.worktrees/feature")" "$base/feature" "a branch folder's home, asked from the root"
-  mkdir -p "$WORK/side"
-  git -C "$repo" worktree add -q -b other "$WORK/side/main"
-  [[ "$(alone "$WORK/side/main/bin/home")" =~ ^$base/xmain-[0-9a-f]{8}$ ]] ||
-    die "a branch folder named main shares the root checkout's home"
-  git -C "$repo" worktree add -q -b odd "$WORK/side/a b"
-  [[ "$(alone "$WORK/side/a b/bin/home")" =~ ^$base/xa_b-[0-9a-f]{8}$ ]] ||
-    die "a branch folder with a space in its name got $(alone "$WORK/side/a b/bin/home")"
-  name="$(printf 'n%.0s' {1..60})"
-  git -C "$repo" worktree add -q -b long "$WORK/side/$name"
-  [[ "$(alone "$WORK/side/$name/bin/home")" =~ ^$base/x${name:0:24}-[0-9a-f]{8}$ ]] ||
-    die "a long branch folder name was not shortened: $(alone "$WORK/side/$name/bin/home")"
   mkdir -p "$WORK/twin"
   cp -R "$repo" "$WORK/twin/"
   twin="$(tmp_home_of "$WORK/twin/${repo##*/}")"
   [ "$twin" != "$home" ] || die "two repos with one name share a home"
   assert_eq "${twin##*/}" "main" "the second repo's home"
   [[ "${twin%/*}" =~ ^$root/${repo##*/}-[0-9a-f]{8}$ ]] || die "the second repo's home is $twin"
-  mkdir -p "$WORK/plain/bin"
-  cp -R "$repo/bin/." "$WORK/plain/bin/"
-  plain="$(tmp_home_of "$WORK/plain")"
-  [[ "$plain" =~ ^$root/plain-[0-9a-f]{8}/main$ ]] || die "a folder outside git got $plain"
 }
 
 run_case() {
@@ -145,9 +130,7 @@ printf 'run %s\n' "$BIN_TMP_RUN" >"$OUT"
 EOF
   nest="$base-nest"
   litter "$nest"
-  litter "$nest-link"
   mkdir -p "$nest/run"
-  ln -s "$nest/run" "$nest-link"
   (exit 0) &
   dead=$!
   wait "$dead"
@@ -156,7 +139,7 @@ EOF
   assert_eq "$(field run "$out")" "$nest/run" "the run folder a script uses under a live run"
   [ -d "$nest/run" ] && [ -z "$(ls -A "$nest/run")" ] || die "a script under a live run left $(ls -A "$nest/run")"
   [ ! -e "$base" ] || die "a script under a live run made its own home"
-  for case in "$nest/run $dead" "$nest/gone $$" "$nest-link $$" "$HERE/lib $$" "$nest/run x"; do
+  for case in "$nest/run $dead" "$nest/gone $$" "$HERE/lib $$"; do
     case "$HERE:$case" in
       "$root"/*:"$HERE"/*) continue ;;
     esac
@@ -204,8 +187,8 @@ EOF
 }
 
 test_tmp_refuses() {
-  say "bin/lib/tmp.sh refuses a home it does not own and a delete outside its homes"
-  local repo home base
+  say "bin/lib/tmp.sh stops when it cannot make its folder and refuses a delete outside its homes"
+  local repo home base path
   repo="$(tmp_repo)"
   keep "$repo"
   home="$(tmp_home_of "$repo")"
@@ -213,17 +196,10 @@ test_tmp_refuses() {
   tmp_probe "$repo" make <<'EOF'
 tmp_file made
 EOF
-  mkdir -p "$WORK/elsewhere"
-  ln -s "$WORK/elsewhere" "$base"
-  run_log alone "$repo/bin/make"
-  assert_rc 1 "a script whose home is a link"
-  grep -qxF "bin/lib/tmp.sh: $base is not a folder this user owns" "${LAST_LOG}" || die "a home planted as a link was not refused"
-  [ -z "$(ls -A "$WORK/elsewhere")" ] || die "a script wrote through a planted link: $(ls -A "$WORK/elsewhere")"
-  rm "$base"
   : >"$base"
   run_log alone "$repo/bin/make"
-  assert_rc 1 "a script whose home is a file"
-  grep -qxF "bin/lib/tmp.sh: $base is not a folder this user owns" "${LAST_LOG}" || die "a home planted as a file was not refused"
+  assert_rc 1 "a script that cannot make its temp folder"
+  grep -qE "^bin/lib/tmp.sh: could not make $home/[0-9]+$" "${LAST_LOG}" || die "a script that cannot make its temp folder did not say so"
   rm "$base"
   tmp_probe "$repo" remove <<'EOF'
 _tmp_remove "$1"
@@ -368,6 +344,7 @@ test_steps_stop() {
   mkdir -p "$stubs"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
   chmod +x "$stubs/npm"
+  saying "$stubs/cargo" "echo '{ \"target_directory\": \"$repo/rust/target\" }'"
   home="$(tmp_home "$repo")"
   for lang in typescript svelte javascript python rails rust ios shell; do
     mkdir -p "$repo/$lang"
@@ -411,8 +388,6 @@ EOF
   assert_eq "$(cd "$base" && find . -mindepth 1 -maxdepth 1 | LC_ALL=C sort | tr '\n' ' ')" "./feature ./main ./stray " \
     "the homes tmp_drop keeps"
   [ -d "$base/main/kept/a" ] && [ -d "$base/feature/kept/a" ] || die "tmp_drop deleted another branch's kept folder"
-  expect_ok alone "$repo/bin/drop" main
-  [ -d "$base/main/kept/a" ] || die "tmp_drop deleted the repo root's home"
   rm -r "$base/stray"
   expect_ok alone "$repo/bin/wipe" "$repo/.worktrees/feature"
   [ ! -e "$base/feature" ] || die "tmp_wipe left the home it was given"

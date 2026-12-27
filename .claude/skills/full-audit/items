@@ -6,6 +6,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/../../../bin/lib/tmp.sh"
 
 PROMISES='(^|[^a-z])(fails?|refuses?|never|every|any|only|always)([^a-z]|$)'
+BRANCHES=8
 
 cd "${1:?usage: items <folder of the code to audit>}"
 if ! command -v jscpd >/dev/null; then
@@ -71,10 +72,12 @@ promises() {
   done
 }
 
-uses() {
-  local words
-  words="$(tmp_file audit-words)"
-  files | grep -E '^((bin|tests|test|checks|\.githooks|\.claude/hooks)/|\.claude/skills/[^/]+/[^/.]+$)' | while IFS= read -r path; do
+scripts() {
+  files | grep -E '^((bin|tests|test|checks|\.githooks|\.claude/hooks)/|\.claude/skills/[^/]+/[^/.]+$)'
+}
+
+words() {
+  scripts | while IFS= read -r path; do
     awk -v path="$path" '
       ending != "" && $0 ~ ("^[ \t]*" ending "$") { ending = ""; next }
       {
@@ -102,7 +105,10 @@ uses() {
           first = 0
         }
       }' "$path"
-  done >"$words"
+  done
+}
+
+uses() {
   awk -F '\t' '
     { from = ($3 ~ /^test\//) ? "test" : "code" }
     $1 == "use" { used[from, $2] = 1; next }
@@ -118,11 +124,148 @@ uses() {
         ok = called("code", name[i]) || (side[i] == "test" && called("test", name[i]))
         print "3\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
       }
-    }' "$words"
+    }' "$WORDS"
 }
 
+shipped() {
+  local languages path paths=()
+  languages="$(files | sed -nE 's|^bin/_([a-z]+)/ci$|\1|p' | paste -s -d '|' -)"
+  while IFS= read -r path; do
+    paths+=("$path")
+  done < <(scripts | grep -vE '^test/[^/]+/')
+  awk -v languages="(^|[^A-Za-z-])($languages)([^A-Za-z-]|$)" -v most="$BRANCHES" '
+      function item(check, text) {
+        gsub(/\t/, " ", text)
+        sub(/^ +/, "", text)
+        print check "\t" FILENAME "\t" FNR "\t" text
+      }
+      function flush() {
+        if (count) print "2\t" from "\t" where ": branches on lines" at
+        count = 0
+        at = ""
+      }
+      function branch() {
+        if (!count++) from = FILENAME "\t" FNR
+        where = name == "" ? "outside a function" : name
+        at = at " " FNR
+        if (count == most) flush()
+      }
+      FNR == 1 { flush(); name = ""; waiting = denied = 0 }
+      FILENAME == ".claude/settings.json" {
+        if (/\]/) denied = 0
+        if (denied) item(5, $0)
+        if (/"deny": \[/) denied = 1
+        next
+      }
+      FILENAME ~ /\.pl$/ && FNR == 1 { item(3, "the whole file") }
+      FILENAME !~ /\.pl$/ && /(^|[ \t(|"])(perl|node|ruby|python3|awk|"[$]python") |[ \t]-[A-Za-z]*e \047$|^(export )?[A-Z_]+=\047$/ {
+        ticks = $0
+        if (gsub(/\047/, "", ticks) % 2 || /<<-?\047?[A-Z]+/) item(3, $0)
+      }
+      FILENAME ~ /^bin\// && FILENAME !~ /^bin\/_[a-z]+\// && $0 ~ languages { item(6, $0) }
+      {
+        rest = $0
+        while (match(rest, /[$][{][A-Z][A-Z0-9_]*:?[-+]/)) {
+          setting = substr(rest, RSTART + 2, RLENGTH - 2)
+          gsub(/[^A-Z0-9_]/, "", setting)
+          rest = substr(rest, RSTART + RLENGTH)
+          if (!read[setting]++) item(1, "the setting " setting)
+        }
+        if (match($0, /(^|[ \t;|&({\/])((fail|die|stop|refuse) "|error_text [a-z]+ "|block\([^)]).*/) || match($0, /(echo|printf) .*>&2/)) {
+          item(5, substr($0, RSTART, RLENGTH))
+        }
+        if (name == "" && (/^[ \t]*[A-Za-z_][A-Za-z0-9_]*\(\) [({]/ || /^[ \t]*sub [A-Za-z_]+/)) {
+          flush()
+          match($0, /^[ \t]*/)
+          indent = substr($0, 1, RLENGTH)
+          name = $1 == "sub" ? $2 : $1
+          sub(/\(\)$/, "", name)
+        }
+        arm = waiting && /\)/ && !/^[ \t]*esac/
+        if (arm) {
+          waiting = 0
+          choice = substr($0, 1, index($0, ")") - 1)
+          sub(/^[ \t]+/, "", choice)
+          if (choice ~ /(^|[ \t|])--?[a-z]/) item(1, "the option " choice)
+        }
+        if (match($0, /= "?--[a-z][a-z-]*/)) {
+          choice = substr($0, RSTART, RLENGTH)
+          sub(/^= "?/, "", choice)
+          item(1, "the option " choice)
+        }
+        if (/^[ \t]*case .* in$/ || /;;$/) waiting = 1
+        if (/^[ \t]*esac/) waiting = 0
+        if (arm || /^[ \t]*(} *)?(if|elif|elsif|unless)[ (]/ || /[^;] (if|unless) .*;$/ || /&&|\|\|/) branch()
+        if (name != "" && ($0 == indent "}" || $0 == indent ")" || ($0 ~ /\(\) \{ .*\}$/ && !(/^[ \t]*sub /)))) {
+          flush()
+          name = ""
+        }
+      }
+      END { flush() }' "${paths[@]}" .claude/settings.json
+}
+
+tests() {
+  awk -F '\t' '$1 == "def" && $3 ~ /^test\// && $2 ~ /^(test|section)_|_section$/ { print "2\t" $3 "\t" $4 "\tthe test " $2 }' "$WORDS"
+}
+
+layers() {
+  local defs path paths=()
+  defs="$(tmp_file audit-defs)"
+  grep -E '^(def|stem)' "$WORDS" >"$defs"
+  while IFS= read -r path; do
+    paths+=("$path")
+  done < <(scripts)
+  awk '
+    function chosen(word, i) {
+      if (known[word] > 1) return 1
+      for (i = 2; i < length(word); i++) if (substr(word, 1, i) in stem) return 1
+      return 0
+    }
+    function given(body, word, n, i, parts) {
+      n = split(body, parts, " ")
+      if (!(parts[1] in known) || parts[1] == word) return 0
+      if (n == 2 && parts[2] == "\"$@\"") return 1
+      for (i = 2; i <= n; i++) if (parts[i] != "\"$" (i - 1) "\"") return 0
+      return 1
+    }
+    function answer(body) {
+      gsub(/^[ \t]+|[; \t]+$/, "", body)
+      sub(/^return /, "", body)
+      sub(/\(@_\)$/, " \"$@\"", body)
+      print "4\t" place "\t" word "\t" (given(body, word) && !chosen(word) ? "fail" : "pass")
+      open = 0
+    }
+    FILENAME == ARGV[1] {
+      split($0, row, "\t")
+      if (row[1] == "stem") stem[row[2]] = 1
+      else {
+        known[row[2]]++
+        def[row[3], row[4]] = row[2]
+      }
+      next
+    }
+    open && FNR == start + 1 && !((FILENAME, FNR) in def) { body = $0; next }
+    open { answer(/^[ \t]*}$/ && FNR == start + 2 ? body : "") }
+    (FILENAME, FNR) in def {
+      word = def[FILENAME, FNR]
+      place = FILENAME "\t" FNR
+      start = FNR
+      if (match($0, /[({] .*[)}];?$/)) answer(substr($0, RSTART + 2, RLENGTH - 3))
+      else open = 1
+    }' "$defs" "${paths[@]}"
+}
+
+WORDS="$(tmp_file audit-words)"
+words >"$WORDS"
 {
-  copies
-  promises
-  uses
-} | sed 's/^/1./' | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n
+  {
+    copies
+    promises
+    uses
+  } | sed 's/^/1./'
+  {
+    shipped
+    tests
+    layers
+  } | sed 's/^/2./'
+} | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n

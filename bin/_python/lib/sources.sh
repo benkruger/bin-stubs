@@ -16,7 +16,7 @@ django_migration() {
 
 is_source() {
   case "$1" in
-    tests/* | .venv/* | conftest.py) return 1 ;;
+    tests/* | conftest.py) return 1 ;;
     *.py) ;;
     *) return 1 ;;
   esac
@@ -41,7 +41,6 @@ name_missing_inits() {
       sub(/.*\//, "", base)
       if (!sub(/\/[^\/]*$/, "", dir)) dir = "."
       if (base == "__init__.py") { held[dir]; next }
-      if (dir ~ /[^A-Za-z0-9_\/]/) next
       stop = $0 ~ /^tests\// ? "tests" : top
       if (stop != "." && index($0, stop "/") != 1) next
       stem = package = base
@@ -69,11 +68,11 @@ name_missing_inits() {
 python_script() {
   local first=""
   IFS= read -r first <"$1" || true
-  [[ "$first" == '#!'*python* ]] && LC_ALL=C grep -Iq . "$1"
+  [[ "$first" == '#!'*python* ]]
 }
 
 python_file() {
-  [[ "$1" == *.py || "$1" == *.pyi || "$1" == *.ipynb ]] || python_script "$1"
+  [[ "$1" == *.py || "$1" == *.ipynb ]] || python_script "$1"
 }
 
 needs_twin() {

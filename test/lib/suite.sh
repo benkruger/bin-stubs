@@ -118,8 +118,6 @@ BIN_STUBS="$(cd "$HERE/.." && pwd)"
 . "$HERE/lib/repo_cases.sh"
 # shellcheck source=newest.sh
 . "$HERE/lib/newest.sh"
-# shellcheck source=features.sh
-. "$HERE/lib/features.sh"
 # shellcheck source=advisories.sh
 . "$HERE/lib/advisories.sh"
 # shellcheck source=full_audit.sh

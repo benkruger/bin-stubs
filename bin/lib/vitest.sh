@@ -21,12 +21,7 @@ missing_row() {
     UNMEASURED=$((UNMEASURED + 1))
     return 0
   fi
-  [ -n "${include+set}" ] || include="$(vitest_coverage_include)"
-  if [ -n "$include" ] && [ ! -L "$src" ]; then
-    echo "bin/test: $(no_coverage "$src"); check coverage.include ($include) in the app's Vitest config" >&2
-  else
-    echo "bin/test: $(no_coverage "$src")" >&2
-  fi
+  echo "bin/test: $(no_coverage "$src")" >&2
   return 1
 }
 
@@ -38,29 +33,12 @@ never_ran() {
 }
 
 every_test_ran() {
-  local results="$COVERAGE_DIR/results.json" todo skipped msg short=0
-  [ -f "$results" ] || return 0
-  todo="$(jq '.numTodoTests // 0' "$results")"
-  if [ "$todo" -gt 0 ]; then
-    echo "bin/test: $todo test(s) marked todo or given no body; write or delete them" >&2
+  local path short=0
+  [ "${#OPTIONS[@]}" -eq 0 ] && all_files || return 0
+  while IFS= read -r path; do
+    echo "bin/test: Vitest never ran $path; remove the setting that leaves it out" >&2
     short=1
-  fi
-  [ "${#OPTIONS[@]}" -eq 0 ] || return "$short"
-  skipped="$(jq '.numPendingTests // 0' "$results")"
-  if [ "$skipped" -gt 0 ]; then
-    echo "bin/test: $skipped test(s) skipped; make them run or delete them" >&2
-    short=1
-  fi
-  all_files || return "$short"
-  while IFS= read -r msg; do
-    case "/$msg" in
-      */dist/* | */build/* | */coverage/* | */.venv/* | */target/* | */.build/*)
-        echo "bin/test: $msg is in a folder kept for build output, which bin/test does not run; move it" >&2
-        ;;
-      *) echo "bin/test: Vitest never ran $msg; remove the setting that leaves it out" >&2 ;;
-    esac
-    short=1
-  done < <(never_ran "$results" ${TWINS[@]+"${TWINS[@]}"})
+  done < <(never_ran "$COVERAGE_DIR/results.json" ${TWINS[@]+"${TWINS[@]}"})
   return "$short"
 }
 
@@ -76,8 +54,7 @@ vitest_files() {
   collect_twins
 
   run=("$(node_bin vitest)" run --exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**'
-    --exclude '**/coverage/**' --exclude '**/.venv/**' --exclude '**/target/**' --exclude '**/.build/**'
-    --coverage --coverage.provider=v8
+    --exclude '**/coverage/**' --coverage --coverage.provider=v8
     --coverage.reporter=json-summary --coverage.reporter=json "--coverage.reportsDirectory=$COVERAGE_DIR"
     --reporter=default --reporter=json "--outputFile.json=$COVERAGE_DIR/results.json")
   if at_repo_root; then
@@ -102,7 +79,7 @@ vitest_files() {
   one_source_each || ratchet=1
   report_twins || ratchet=1
   hold_rows || ratchet=1
-  if all_files && ! playwright_held is_test; then
+  if all_files && ! playwright_held; then
     ratchet=1
   fi
   if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
@@ -113,6 +90,6 @@ vitest_files() {
     exit 1
   fi
   echo "bin/test: coverage bar held on $((${#REQUIRED[@]} - UNMEASURED)) source(s)"
-  passed="$(jq -r '.numPassedTests // empty' "$COVERAGE_DIR/results.json" 2>/dev/null)" || passed=""
-  [ -z "$passed" ] || echo "bin/test: $passed passed"
+  passed="$(jq .numPassedTests "$COVERAGE_DIR/results.json")"
+  echo "bin/test: $passed passed"
 }

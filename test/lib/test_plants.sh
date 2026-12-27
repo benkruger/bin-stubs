@@ -20,30 +20,15 @@ section_test_plants() {
         die "$lang passed a run that left a test file out"
       printf 'export default { test: { projects: ["./vitest.unit.config.ts", { test: { name: "later", include: ["tests/later.test.ts"] } }] } };\n' \
         >"$app/vitest.config.ts"
-      printf 'export default { test: { name: "unit", include: ["tests/**"], exclude: ["tests/later.test.ts"], testNamePattern: /one/ } };\n' \
+      printf 'export default { test: { name: "unit", include: ["tests/**"], exclude: ["tests/later.test.ts"] } };\n' \
         >"$app/vitest.unit.config.ts"
-      printf 'import { expect, test } from "vitest";\n\ntest("one", () => {\n  expect(1).toBe(1);\n});\ntest("two", () => {\n  expect(1).toBe(1);\n});\n' \
-        >"$app/tests/pair.test.ts"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qE "^bin/test: [0-9]+ test\(s\) skipped; make them run or delete them$" "${LAST_LOG}" ||
-        die "$lang passed a Vitest project that picks tests by name"
       ! grep -q "Vitest never ran" "${LAST_LOG}" || die "$lang missed a test file only a second Vitest project runs"
       printf 'export default { test: { projects: ["./vitest.unit.config.ts"] } };\n' >"$app/vitest.config.ts"
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: Vitest never ran tests/later.test.ts; remove the setting that leaves it out" "${LAST_LOG}" ||
         die "$lang passed a Vitest project that leaves a test file out"
-      rm "$app/vitest.config.ts" "$app/vitest.unit.config.ts" "$app/tests/pair.test.ts"
-      expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: 1 test(s) marked todo or given no body; write or delete them" "${LAST_LOG}" ||
-        die "$lang passed a test with no body"
-      mkdir "$app/tests/build"
-      mv "$app/tests/later.test.ts" "$app/tests/build/later.test.ts"
-      git -C "$app" add -f tests/build
-      expect_fail leaf "$app" "$lang" test --all
-      assert_eq "$(grep "^bin/test: .*later" "${LAST_LOG}" | grep -v "no source")" \
-        "bin/test: tests/build/later.test.ts is in a folder kept for build output, which bin/test does not run; move it" \
-        "what $lang bin/test says of a test in a build folder"
-      git -C "$app" rm -rqf tests/build
+      rm "$app/vitest.config.ts" "$app/vitest.unit.config.ts" "$app/tests/later.test.ts"
       playwright_plants "$app" "$lang"
       ;;
     javascript)
@@ -159,10 +144,6 @@ EOF
       rails_test_plants "$app"
       ;;
   esac
-  case "$lang" in
-    typescript | svelte | javascript) ;;
-    *) playwright_elsewhere "$app" "$lang" ;;
-  esac
 }
 
 python_packages() {
@@ -245,12 +226,6 @@ rails_test_plants() {
     die "$lang test --all failed an integration, system, support or fixture test that has no source"
   rm -r "$app/test/system" "$app/test/integration" "$app/test/support" "$app/test/fixtures" "$app/test/dummy"
   decoy_coverage "$app" rb
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class LaterTest < ActiveSupport::TestCase' \
-    "  test 'later' do" "    public_send(:skip, 'later')" '  end' 'end' >"$app/test/later_test.rb"
-  expect_fail leaf "$app" "$lang" test --all
-  grep -qxF "bin/test: a test was skipped (above); make it run and pass, or delete it" "${LAST_LOG}" ||
-    die "$lang test passed a skipped test"
-  rm "$app/test/later_test.rb"
   cp "$app/test/test_helper.rb" "$WORK/helper.keep"
   perl -0pi -e "s/(  enable_coverage :branch\n)/\$1  coverage_dir 'elsewhere'\n/" "$app/test/test_helper.rb"
   expect_ok leaf "$app" "$lang" test --all

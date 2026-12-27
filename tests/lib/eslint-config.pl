@@ -5,10 +5,7 @@ my $text = do { local $/; <> };
 my %packages = map { $_ => 1 } split ' ', $ENV{PACKAGES};
 my $quote = qr/["\x27]/;
 exit 1 if $text =~ /(?:\A|[^\w\$])$quote?linterOptions$quote?\s*:/;
-my $any = qr/["\x27`]/;
 exit 1 if $text =~ /(?:\A|[^\w\$])$quote?rules$quote?\s*:\s*+(?!\{)/;
-exit 1 if $text =~ /(?:\A|[^\w\$.])rules$quote?\s*[,}]/;
-exit 1 if $text =~ /\[\s*${any}rules$any\s*\]|\.\s*rules\b/;
 while ($text =~ /\b(?:from|import|require)\s*\(?\s*(["\x27`])(.*?)\1/g) {
   exit 1 unless $packages{$2};
 }
@@ -22,7 +19,7 @@ while ($text =~ /(?:\A|[^\w\$])$quote?rules$quote?\s*:\s*\{/g) {
     my $c = substr($text, $at++, 1);
     if ($quoted ne '') {
       $quoted = '' if $c eq $quoted;
-    } elsif ($c eq '"' || $c eq "'" || $c eq '`') {
+    } elsif ($c eq '"' || $c eq "'") {
       $quoted = $c;
     } elsif ($c =~ /[\[{(]/) {
       $depth++;

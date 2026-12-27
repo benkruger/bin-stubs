@@ -6,7 +6,7 @@ use File::Spec;
 sub path_label {
   my ($path, $app, $top) = @_;
   my $real = abs_path($path) // File::Spec->rel2abs($path, $app);
-  1 while $real =~ s{/(?!\.\.?/)[^/]+/\.\.(?=/|\z)}{} || $real =~ s{\A/\.\.(?=/)}{} || $real =~ s{/\.(?=/|\z)}{};
+  1 while $real =~ s{/(?!\.\.?/)[^/]+/\.\.(?=/|\z)}{} || $real =~ s{/\.(?=/|\z)}{};
   my $label = File::Spec->abs2rel($real, $app);
   $label =~ s{\A(?:\.\./)+}{} unless index("$real/", "$top/") == 0;
   return $label;

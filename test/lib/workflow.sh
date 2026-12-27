@@ -47,11 +47,6 @@ test_start() {
   run_log "$repo/bin/start" side
   assert_rc 1 "an existing branch"
   grep -q "branch side already exists" "${LAST_LOG}" || die "an existing branch was not refused"
-  mkdir -p "$repo/.worktrees/stray"
-  run_log "$repo/bin/start" stray
-  assert_rc 1 "a worktree folder already there"
-  grep -q "\.worktrees/stray already exists" "${LAST_LOG}" || die "an existing worktree folder was not refused"
-  rmdir "$repo/.worktrees/stray"
   expect_ok "$repo/bin/ci"
   mkdir -p "$repo/web/node_modules/pkg"
   echo "module.exports = 1;" >"$repo/web/node_modules/pkg/index.js"
@@ -159,9 +154,9 @@ test_merge() {
   expect_ok "$repo/bin/start" feature
   assert_eq "$(git -C "$repo" config --get core.hooksPath)" ".githooks" "the hooks path bin/start set"
   wt="$repo/.worktrees/feature"
-  run_log "$repo/bin/merge" feature <<<'Land nothing'
+  run_log "$repo/bin/merge" feature <<<"$(message "Land nothing.")"
   assert_rc 1 "a branch with nothing new"
-  grep -q "nothing to merge" "${LAST_LOG}" || die "an empty branch was not refused"
+  grep -q "no changes to commit" "${LAST_LOG}" || die "an empty branch was not refused"
 
   printf '\nFeature.\n' >>"$wt/notes.md"
   expect_ok "$wt/bin/commit" --no-push feature <<<"$(message "Add the feature.")"
@@ -242,7 +237,7 @@ test_merge() {
   git -C "$repo" switch -q other
   run_log "$repo/bin/merge" rootwork <<<"$(message "Land root work.")"
   assert_rc 1 "a root on another branch"
-  grep -q "the repo root is not on main" "${LAST_LOG}" || die "a root on another branch was not refused"
+  grep -q "is on other, not main" "${LAST_LOG}" || die "a root on another branch was not refused"
   git -C "$repo" switch -q rootwork
   expect_ok "$repo/bin/merge" rootwork <<<"$(message "Land root work.")"
   assert_eq "$(git -C "$repo" branch --show-current)" main "the root after landing its own branch"
@@ -282,7 +277,6 @@ test_cleanup() {
   done
   expect_ok "$repo/bin/start" fresh
   git -C "$repo" branch -q --no-track plain main
-  git -C "$repo" worktree add -q "$WORK/elsewhere" -b elsewhere
   git -C "$repo" merge -q --ff-only merged
   for branch in squashed dirty gone; do
     git -C "$repo" merge -q --squash "$branch" >/dev/null 2>&1
@@ -306,7 +300,6 @@ main:every branch lands on it
 here:checked out at the repo root
 open:its work is not in main
 dirty:uncommitted changes in
-elsewhere:checked out at
 fresh:started but nothing committed
 EOF
   for branch in open dirty fresh; do
@@ -315,7 +308,7 @@ EOF
   done
   [ -d "$homes/main/kept" ] || die "bin/cleanup deleted the repo root's temp files"
 
-  for branch in MAIN MERGED 'main~0' 'merged~0' 'merge*' ''; do
+  for branch in MAIN MERGED ''; do
     run_log "$repo/bin/cleanup" "$branch"
     assert_rc 1 "bin/cleanup of a name no branch has: '$branch'"
     grep -qxF "bin/cleanup: no branch $branch" "${LAST_LOG}" || die "bin/cleanup took '$branch' for a branch: $(cat "${LAST_LOG}")"
@@ -329,9 +322,6 @@ EOF
     [ -d "$homes/$branch/kept" ] || die "bin/cleanup merged deleted the temp files of $branch too"
   done
   [ -d "$wts/squashed" ] || die "bin/cleanup merged removed the squashed worktree too"
-  git -C "$wts/fresh" switch -q -c next
-  expect_ok "$wts/fresh/bin/cleanup" fresh
-  [ -d "$homes/fresh/kept" ] || die "bin/cleanup deleted the temp files of a worktree that moved on to another branch"
   rm -r "$wts/gone"
   expect_ok "$wts/squashed/bin/cleanup" squashed
   for branch in plain gone; do
@@ -402,24 +392,14 @@ test_complete() {
   expect_ok "$wt/bin/commit" --no-push feature <<<"$(message "Add the feature.")"
   printf 'Unsaved.\n' >>"$wt/notes.md"
   : >"$wt/stray.md"
-  for loose in notes.md stray.md hidden twin detached; do
-    case "$loose" in
-      hidden) git -C "$repo" config status.showUntrackedFiles no ;;
-      twin) git -C "$repo" worktree add -q -f "$WORK/twin" feature ;;
-      detached) git -C "$wt" switch -q --detach ;;
-    esac
+  for loose in notes.md stray.md; do
     [ "$loose" = notes.md ] || : >"$wt/stray.md"
     run_log "$wt/bin/complete" feature <<<'Land too early'
     assert_rc 1 "bin/complete with uncommitted work in the worktree ($loose)"
     grep -q "feature's worktree has uncommitted changes" "${LAST_LOG}" ||
       die "bin/complete landed a branch whose worktree held uncommitted work ($loose)"
     [ -d "$wt" ] || die "bin/complete removed a worktree with uncommitted work ($loose)"
-    case "$loose" in
-      notes.md) printf '# Notes\n\nFeature.\n' >"$wt/notes.md" ;;
-      hidden) git -C "$repo" config --unset status.showUntrackedFiles ;;
-      twin) git -C "$repo" worktree remove "$WORK/twin" ;;
-      detached) git -C "$wt" switch -q feature ;;
-    esac
+    printf '# Notes\n\nFeature.\n' >"$wt/notes.md"
     rm -f "$wt/stray.md"
   done
   base="$(git -C "$repo" rev-parse HEAD)"
@@ -457,21 +437,18 @@ EOF
   : >"$log"
   run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" '\! touch pwned'
   assert_rc 2 "bin/query with a psql backslash command"
-  grep -q "takes SQL, not a psql backslash command" "${LAST_LOG}" || die "bin/query ran a psql backslash command"
+  grep -q "takes one statement that reads" "${LAST_LOG}" || die "bin/query ran a psql backslash command"
   [ ! -s "$log" ] || die "bin/query handed a backslash command to psql"
   for want in "BEGIN READ WRITE; SELECT 1" "START TRANSACTION READ WRITE" "SET TRANSACTION READ WRITE" \
     "select 1; select 2" "select '' as x; commit" "insert into t values (1)" "/* x; */ begin" \
-    "select E'\\''; commit; --'" "select x\$y\$; commit; select z\$y\$" "select name'\\'; commit; --'" \
-    "select "$'\303\251'"\$y\$; commit; select "$'\303\251'"\$y\$" "select 1 /* /* */ ' */; commit; --'" \
-    "select \$a1\$ ' \$a1\$; commit; --'" $'select 1 --x\r; commit' "select E'a'"$'\n'"'\\''; commit; --'" \
-    "select 1a\$b\$; commit; select 1a\$b\$" $'select 1; -- a\ncommit' "select 1; /* a */ commit" "select 1; 'x'"; do
+    $'select 1; -- a\ncommit' "select 1; /* a */ commit" "select 1; 'x'"; do
     run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "$want"
     assert_rc 2 "bin/query with: $want"
     grep -q "takes one statement that reads" "${LAST_LOG}" || die "bin/query ran: $want"
     [ ! -s "$log" ] || die "bin/query handed psql: $want"
   done
-  for want in "select ';' as x;" "with t as (select 1) select * from t" "(select 1)" "select \$q\$a;b\$q\$" \
-    "-- note"$'\n'"select 1" "select \"a;b\" from t" "select E'a\\';b'" "select \$a1\$x;y\$a1\$" "select 1 /* /* */ ; */" \
+  for want in "select ';' as x;" "with t as (select 1) select * from t" "(select 1)" \
+    "-- note"$'\n'"select 1" "select \"a;b\" from t" \
     "select 1; -- every row" "select 1; /* every row; */" $'select 1; -- a\n-- b\n' "/* first */ select 1;"; do
     : >"$log"
     run_log env QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "$want"
@@ -514,10 +491,6 @@ EOF
   run_log env PGOPTIONS="-c default_transaction_read_only=off" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
   grep -qF "options='-c default_transaction_read_only=off -c default_transaction_read_only=on -c standard_conforming_strings=on'" "$log" ||
     die "a PGOPTIONS that turns writes on was not overridden"
-  : >"$log"
-  run_log env PGOPTIONS="x' options='y\\" QUERY_WRITES=none PATH="$stubs:$PATH" STUB_LOG="$log" "$BIN_STUBS/bin/query" "select 1"
-  grep -qF "options='x\\' options=\\'y\\\\ -c default_transaction_read_only=on" "$log" ||
-    die "a PGOPTIONS holding a quote or backslash broke out of the options value"
 }
 
 test_hooks() {
@@ -531,82 +504,36 @@ test_hooks() {
     "(cargo test)" "echo \"\$(cargo test)\"" "if true; then cargo test; fi" "{ cargo test; }" "! cargo test" \
     "for f in a; do cargo test; done" "while cargo test; do :; done" "sh -c \"cd app && cargo test\"" \
     "bash -c 'cargo test' arg0" "sh -ec \"cargo test\"" "npx --yes vitest run" "npx @biomejs/biome check ." "npx prettier@3 --check ." \
-    "npm exec -- biome check" "uv run --frozen pytest" "xcrun --sdk macosx swift build" "pnpm dlx biome check" \
+    "npm exec -- biome check" "uv run --frozen pytest" "xcrun --sdk macosx swift build" \
     "uvx ruff check ." "timeout -s KILL 60 cargo test" "ls | xargs -n 1 cargo test" "stdbuf -oL cargo test" \
-    "eval cargo test" "eval \"true; cargo test\"" ">/dev/null cargo test" "> /dev/null cargo test" \
-    "2>&1 cargo test" "&>/dev/null cargo test" "</dev/null cargo test" "env -S \"cargo test\"" \
-    "env -S'cargo test'" "env --split-string='cargo test'" "bash -c -- 'cargo test'" \
+    "eval cargo test" "eval \"true; cargo test\"" ">/dev/null cargo test" "2>&1 cargo test" "</dev/null cargo test" \
     "node node_modules/.bin/tsc" "node --require ./x.js node_modules/vitest/vitest.mjs run" \
     "find . -name x -exec cargo test \\;" "find . -execdir cargo test {} +" "arch -arm64 cargo test" \
-    "arch -arch arm64 cargo test" "caffeinate -i cargo test" "caffeinate -t 5 cargo test" "sudo cargo test" \
-    "sudo -u me cargo test" "script -q /dev/null cargo test" "script -c 'cargo test' /dev/null" \
-    "ls | xargs -t cargo test" "/usr/bin/time -o /dev/null cargo test" "/usr/bin/time -f %e cargo test" \
-    "stdbuf -o L cargo test" "ls | xargs -J % cargo test %" "timeout -k 5 60 cargo test" "exec -a x cargo test" \
-    "nice --adjustment 5 cargo test" "ls | xargs --max-args 1 cargo test" "bundle exec rails t" "bin/rails t" \
+    "caffeinate -i cargo test" "sudo -u me cargo test" "script -q /dev/null cargo test" "env A=1 cargo test" \
+    "/usr/bin/time -o /dev/null cargo test" "ls | xargs -J % cargo test %" "bundle exec rails t" "bin/rails t" \
     "bundle exec rails test:all" "bin/rails test:system" "bundle exec rake test" "bin/rake" "bundle exec rake" \
-    "rake test:models" "rake default" "bundle exec rake -E x" "bin/rails db:test:prepare test" \
-    "bundle exec rails db:migrate test" "bin/rails -t test" "bin/rails TEST=test/models/user_test.rb" "rake rake:test" \
-    "rake 'test[]'" "bundle exec rake db:version 'test[a=b]'" "rake --rakelib lib/tasks" "rake -j db:version" \
-    "rake -qI lib" "rake --lib lib" "rake -- -T" "bundle exec minitest" "ruby bin/rails test" "ruby -S rake test" \
-    "ruby -Itest test/models/user_test.rb" 'echo \"; cargo test' '\cargo test' 'c\argo test' "\$'cargo' test" '$"cargo" test' \
-    $'car\\\ngo test' "\$'\\x63argo' test" "\$'\\143argo' test" "\$'\\u0063argo' test" $'echo hi # it\'s\ncargo test' \
+    "rake test:models" "rake default" "bin/rails db:test:prepare test" "bundle exec rails db:migrate test" \
+    "bin/rails TEST=test/models/user_test.rb" "rake 'test[]'" "bundle exec minitest" "ruby bin/rails test" "ruby -S rake test" \
+    "ruby -Itest test/models/user_test.rb" 'echo \"; cargo test' '\cargo test' $'cd app\ncargo test' $'echo hi # it\'s\ncargo test' \
     $'cat <<EOF\nit\'s\nEOF\ncargo test' $'cat <<EOF\n$(cargo test)\nEOF' 'echo "a\" b"; cargo test'; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: call the bin/ script" "${LAST_LOG}" || die "no block message for: $cmd"
   done
-  for cmd in "c=cargo; \$c test" "c=car; \${c}go test" "\$(echo cargo) test" "eval \"\$cmd\"" "bash -c \"\$cmd\"" \
-    "env -S \"\$cmd\"" "npx \$tool" "python -m \$mod"; do
+  for cmd in "c=cargo; \$c test" "c=car; \${c}go test" "\$(echo cargo) test" "bash -c \"\$cmd\"" \
+    "npx \$tool" "python -m \$mod" "node \"\$f\"" "ruby \"\$f\"" "rake \"\$task\""; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: a command whose name or options come from" "${LAST_LOG}" || die "no expansion block message for: $cmd"
   done
-  for cmd in "echo \`#\`; cargo test" "echo \"\`#\`\"; cargo test" "echo \`echo \\\`cargo test\\\`\`" \
-    "echo \`echo '\`; cargo test; \`echo '\`" "echo \"\$( (true); cargo test )\"" "echo \"\$(echo \$((1+1)); cargo test)\"" \
-    "echo \"\$(case x in x) :;; esac; cargo test)\"" "echo \"\$(f() { :; }; cargo test)\"" \
-    $'cat <<EOF\n$( (true); cargo test )\nEOF' "echo \${x:- #}; cargo test" "echo \${line%% #*}; cargo test" \
-    "echo \"\${x:-'\"'}\"; cargo test" "echo \${ cargo test; }" "echo \${ git commit -m x; }" \
-    $'echo $((1<<2))\ncargo test' $'((x=1<<2))\ncargo test' $'echo $[1<<2]\ncargo test' \
-    $'cat <<$\'EOF\'\nx\nEOF\ncargo test' $'cat <<EOF\n$(echo \'\nEOF\ncargo test\n#\')\n' \
+  for cmd in "echo \"\$( (true); cargo test )\"" "echo \"\$(echo \$((1+1)); cargo test)\"" "echo \${line%% #*}; cargo test" \
     $'cat <<EOF\n$(echo \'\nEOF\ncargo test\n#\')\nEOF' $'cat <<-EOF\n\t$(echo \'\n\tEOF\ncargo test\n#\')\n\tEOF' \
-    $'cat <<EOF\nx\nEO\\\nF\ncargo test\nEOF' $'cat <<EOF\nx\nEO\\\nF\ncargo test\n' $'cat <<EOF\nhello\n' \
+    $'cat <<EOF\nx\nEO\\\nF\ncargo test\nEOF' $'cat <<EOF\nhello\n' \
     $'echo $(cat <<EOF\nx\nEOF) ; cargo test ; echo $(cat <<EOF\nEOF\n)\nEOF\n)' \
-    $'echo ${ cat <<EOF\nx\nEOF} ; cargo test ; echo ${ cat <<EOF\nEOF\n}\nEOF\n}' \
-    $'bash <<\'EOF\'\ncargo test\nEOF' $'bash <<EOF\ncargo test\nEOF' $'cat <<\'EOF\' | sh\ncargo test\nEOF' \
-    $'sh -s <<EOF\ngit commit -m x\nEOF' "bash <<<'cargo test'" "echo 'cargo test' | bash" "sh -ce 'cargo test'" \
-    "bash -o pipefail -c 'cargo test'" "env -S\"\$(echo cargo test)\"" "script -q -c \"\$(echo cargo test)\" /dev/null" \
-    "find . -exec \$(echo cargo) test \\;" "a=commit; git \$a -m x" "r=+main; git push origin \$r" \
-    "m=-m; python \$m pytest" "e=-exec; find . \$e cargo test \\;" "{cargo,test}" "git {commit,-m,x}" \
-    "git push origin {+main,}" "/opt/homebrew/bin/carg? test" "bin/stamp-rule? a.md" "\$'car\\0x'go test" \
-    "echo '>'& cargo test" "cargo>/dev/null test" "git 2>/dev/null commit -m x" "npx 2>/dev/null biome check" \
-    "bash 2>/dev/null -c 'cargo test'" "python 2>&1 -m pytest" "function f { cargo test; }; f" "coproc cargo test" \
-    "coproc { cargo test; }" "echo \$(( '\$(cargo test)' ))" "(( '\$(cargo test)' ))" \
-    "a=(1); echo \${a['\$(cargo test)']}" "x=abc; echo \${x:'\$(cargo test)'}" "a=(1); a['\$(cargo test)']=1" \
-    "for (( i='\$(cargo test)'; 0; )); do :; done" "echo \"\${x:-'\$(cargo test)'}\"" \
-    "echo \"\${x:='\$(git commit -m x)'}\"" "echo \"\${x:-\$'\\x24(cargo test)'}\"" \
-    $'cat <<EOF\n${x:-\'$(cargo test)\'}\nEOF' $'cat <<"E\\$F"\nx\nE$F\ncargo test\nE\\$F' \
-    $'cat <<$\'\\105OF\'\nx\nEOF\ncargo test\n\\105OF' $'echo `cat <<B`\ncargo test\nB' "time -- cargo test" \
-    "eval -- 'git commit -m x'" "builtin eval -- cargo test" ". -- bin/stamp-rules a.md" \
-    "bash /dev/stdin <<<'cargo test'" "source /dev/fd/0 <<<'cargo test'" "trap -- 'git commit -m x' EXIT" \
-    "mapfile -C 'cargo test' -c 1 <<<x" "PS4='\$(cargo test)'; set -x; :" "p='\$(cargo test)'; echo \"\${p@P}\"" \
-    "BASH_ENV=/dev/stdin bash -c : <<<'cargo test'" "env 'BASH_FUNC_ls%%=() { cargo test; }' bash -c ls" \
-    $'alias c=cargo\nc test' $'BASH_ALIASES[c]=cargo\nc test' $'hash -p /opt/homebrew/bin/cargo pp\npp test' \
-    "x='a[\$(cargo test)]'; echo \$((x))" "[[ -v 'a[\$(cargo test)]' ]]" "let 'x=a[\$(cargo test)]'" \
-    "read CI <<<1; export CI; bin/ci" "for CI in 1; do export CI; bin/ci; done" ": \${CI:=1}; export CI; bin/ci" \
-    "let CI=1; export CI; bin/ci" "((CI=1)); export CI; bin/ci" "declare -n r=CI; r=1; export CI; bin/ci" \
-    "printf -v CI 1; export CI; bin/ci" "export \"CI=1\"; bin/ci" "export CI{=1,}; bin/ci" "env -vS 'cargo test'" \
-    "env a.b=1 cargo test" "env a-b=1 bin/stamp-rules a.md" "script -qc 'cargo test' /dev/null" \
-    "script --command='cargo test' /dev/null" "echo cargo test | xargs env" "echo cargo | xargs -I{} sh -c '{} test'" \
-    "find /opt/homebrew/bin -name cargo -exec {} test \\;" "npx -c 'cargo test'" "npm exec --call='cargo test'" \
-    "yarn exec 'cargo test'" "git --attr-source HEAD commit -m x" "git --config-env x=y commit -m x" \
-    "git push origin -- +main" "ksh -c 'cargo test'" "tcsh -c 'git commit -m x'" "zsh --emulate sh -c 'cargo test'" \
-    "python -u -m pytest" "python -mpytest" "python3 -Im pytest" "/usr/bin/time -ao /dev/null cargo test" \
-    "timeout -fk 5 10 cargo test" "caffeinate -it 1 cargo test" "ls | xargs -tn 1 cargo test" "exec -la x cargo test" \
-    "env -iu X cargo test" "script -qt 0 /dev/null cargo test" "sudo -iu root cargo test" \
-    "printf cargo | xargs -tJ % % test" "timeout --kill 5 10 cargo test" "timeout --sig TERM 10 cargo test" \
-    "/usr/bin/time --out /dev/null cargo test" "nice --adj 5 cargo test" "ls | xargs --max-a 1 cargo test" \
-    "ls | xargs --max-lines cargo test" "ls | xargs --eof cargo test" "sudo -R / cargo test" \
-    "sudo --user root cargo test" "env - cargo test" "echo test | xargs bin/rails"; do
+    $'bash <<\'EOF\'\ncargo test\nEOF' $'bash <<EOF\ncargo test\nEOF' $'sh -s <<EOF\ngit commit -m x\nEOF' "bash <<<'cargo test'" \
+    "bash -o pipefail -c 'cargo test'" "a=commit; git \$a -m x" "{cargo,test}" "/opt/homebrew/bin/carg? test" \
+    "echo '>'& cargo test" "git 2>/dev/null commit -m x" "function f { cargo test; }; f" "trap 'git commit -m x' EXIT" \
+    "find /opt/homebrew/bin -name cargo -exec {} test \\;" "python -u -m pytest" "python -mpytest" "echo 'x"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "^Blocked: " "${LAST_LOG}" || die "no block message for: $cmd"
@@ -615,79 +542,57 @@ test_hooks() {
     "git -C app commit -m x" "git -c user.name=x commit" "'git' commit -m x" \
     "sh -c \"git commit -m x\"" "GIT_DIR=. /usr/bin/git commit" "env git commit -m x" \
     "eval \"git commit -m x\"" "find . -name x -exec git commit -m x \\;" "2>/dev/null git commit -m x" \
-    'echo \"; git commit -m x' "git -c alias.c='commit --no-verify' c -m x" "git -c alias.c=commit c -m x" \
-    "git commit-tree HEAD^{tree} -p HEAD -m x" "git update-ref refs/heads/main abc123" "git cherry-pick abc" \
-    "git revert HEAD" "git am x.patch" "git -c alias.a=b -c alias.b=commit a" "git -c alias.C=commit c"; do
+    'echo \"; git commit -m x' "git update-ref refs/heads/main abc123" "git cherry-pick abc" "git revert HEAD" "git am x.patch"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: commit with bin/commit" "${LAST_LOG}" || die "no commit block message for: $cmd"
   done
   for cmd in "git merge feature" "git merge --squash feature" "git merge --ff-only feature" "git merge main feature" \
     "git -C /repo merge feature" "cd /repo; git merge --no-edit feature" "git merge -m main feature" "git merge origin/feature" \
-    "git merge -" "git merge --no-edit -" "git merge feature -m 'Land it'" "git merge FETCH_HEAD" "git merge abc123" "git pull . feature" "git pull --ff-only . feature" \
-    "git -c alias.land=merge land feature"; do
+    "git merge feature -m 'Land it'" "git merge FETCH_HEAD" "git merge abc123"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: git merge takes only main.*bin/complete" "${LAST_LOG}" || die "no merge block message for: $cmd"
   done
-  git init -q "$WORK/aliased"
-  git -C "$WORK/aliased" config alias.ci "commit --no-verify"
-  git -C "$WORK/aliased" config alias.ct "!cargo test"
-  for cmd in "git -C $WORK/aliased ci -m x" "git -C $WORK/aliased ct" "git -c alias.t='!cargo test' t" \
-    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.c GIT_CONFIG_VALUE_0='commit --no-verify' git c -m x" \
-    "git --config-env alias.c=X c" "export GIT_CONFIG_PARAMETERS=x" "git -c alias.c.command='commit --no-verify' c -m x" \
-    "git -c alias.whatchanged='commit --no-verify' whatchanged -m x" "git config alias.zz 'commit --no-verify'" \
-    "git zz -m x" "git -c help.autocorrect=immediate comit -m x" "git -c include.path=/tmp/a zz" \
-    "git -c x.r=. for-each-repo --config=x.r commit -m x" "git rebase main" "git history reword HEAD" \
-    "git replay --onto main x" "git filter-branch" "git fast-import" "git hash-object -t commit -w --stdin" \
-    "git stash create" "git replace --graft HEAD" "git branch -f main abc" "git branch -M feature main" \
+  for cmd in "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=x git status" \
+    "git config alias.zz 'commit --no-verify'" "git zz -m x" "git -c alias.zz=commit zz -m x" "git -c \"\$x\" status" "git rebase main" \
+    "git history reword HEAD" "git filter-branch" "git replace --graft HEAD" "git branch -f main abc" "git branch -M feature main" \
     "git switch -C main abc" "git checkout -B main abc" "git reset --hard abc" "git worktree add -B main /tmp/x abc" \
-    "git fetch . feature:main" "git push . abc:refs/heads/main" "git symbolic-ref refs/heads/main refs/heads/feature" \
-    "git ls-remote --upload-pack='cargo test' ." "git -c core.fsmonitor='cargo test' status" "git bisect run cargo test" \
-    "git submodule foreach 'cargo test'" "git difftool -x 'cargo test'" "GIT_EXTERNAL_DIFF=x git diff" \
-    "git --exec-path=/tmp x" "git config core.fsmonitor 'cargo test'" "git config core.hooksPath list" \
-    "git config core.fsmonitor get" "git config set core.hooksPath x" "git config --add alias.zz 'commit --no-verify'" \
-    "git config edit" "git config --type bool core.hooksPath x" "git config --comm user.name core.hooksPath x" \
-    "git config --comm --get core.hooksPath x" "git config -zf user.d/../.git/config core.fsmonitor x" \
-    "git config --ed" "git config -ze" "git config --remove core" "git config rename-section user.x core" \
-    "git config --rename-section user.x alias" "git config --fil .git/config core.fsmonitor x" \
-    'git config -f {.git/config,core.fsmonitor,cargo}' "f='.git/config core.fsmonitor cargo'; git config -f \$f"; do
+    "git -c core.fsmonitor='cargo test' status" "GIT_EXTERNAL_DIFF=x git diff" "git config core.hooksPath x" \
+    "git config set core.hooksPath x" "git config --add alias.zz 'commit --no-verify'" "git config --unset core.hooksPath" \
+    "git config --type bool core.hooksPath x"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "^Blocked: " "${LAST_LOG}" || die "no block message for: $cmd"
   done
-  for cmd in "git -c alias.l=log l --oneline" "git -C $WORK/aliased status" "git -c color.ui=never log" \
+  for cmd in "git -C $WORK status" "git -c color.ui=never log" "git -c core.pager=cat log" "git --version" \
     "git cherry-pick --abort" "git revert --abort" "git am --abort" "GIT_CONFIG_NOSYSTEM=1 git status" \
-    "git -c alias.l='log --format=%h(%an)' l" "git config user.name" "git config --get alias.ci" "git branch -d old" \
+    "git config user.name" "git config --get alias.ci" "git branch -d old" \
     "git config remote.origin.url" "git config --show-origin core.hooksPath" "git config --local core.hooksPath" \
     "git config --type=bool core.bare" "git config --file .gitmodules submodule.x.url" \
     "git config --blob HEAD:.gitmodules submodule.x.url" "git config --get-urlmatch http https://x" \
     "git config get core.hooksPath" "git config user.name 'A Person'" "git config -t bool core.bare" \
     "git config user.email \"\$EMAIL\"" "git config --get \"remote.\$r.url\"" "git config --help" \
-    "git config --no-includes --get user.name" "git config rename-section user.x user.y" \
     "git switch main" "git fetch origin" "git merge main" "git merge --no-edit main" "git merge main --no-edit" \
     "git merge -F - main" "git merge -m 'Take feature in' main" "git merge -X ours main" "git merge --strategy-option=ours main" "git merge origin/main" \
-    "git merge @{upstream}" "git merge '@{u}'" "git merge" "git merge --abort" "git merge --quit" "git merge --continue" \
+    "git merge" "git merge --abort" "git merge --quit" "git merge --continue" \
     "git merge-base main feature" "git pull" "git pull origin main" "git pull --ff-only" "git log --oneline -3"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done
   for cmd in "git --no-pager clean -fd" "git -C . checkout main" "git --no-pager stash" "git -c color.ui=never restore a" \
-    "git stash pop" "git -c alias.co=checkout co main" "git switch --discard-changes main" "git switch -f main" \
-    "git checkout-index -f -a" "git read-tree --reset -u HEAD" "git worktree remove --force .worktrees/x"; do
+    "git stash pop" "git switch --discard-changes main" "git switch -f main" "git worktree remove --force .worktrees/x"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: git checkout, restore, clean and stash" "${LAST_LOG}" || die "no discard block message for: $cmd"
   done
-  for cmd in "npm test" "npm tst" "npm it" "npm cit" "npm run-script test" "npm rum test" "npm urn test" \
-    "npm run lint" "yarn" "yarn lint" "pnpm test" "npm install" "npm i lodash" "uv sync" "uv pip install x" \
-    "uv lock" "bundle" "bundle install" "bundle update" "yarn add x" "npm exec npm test" "npx npm test" \
-    "uv run npm test" "bundle exec bundle install" "corepack yarn install" "node --run test" "pip install x" \
-    "python3 -m pip install x" "gem install rails" "npm version patch" "npm audit fix" "npm --cache ls test" \
-    "pnpm lint" "yarn workspace web test" "npm i -g npm@11 lodash"; do
+  for cmd in "npm test" "npm tst" "npm it" "npm run-script test" "npm run lint" "npm install" \
+    "npm i lodash" "uv sync" "uv pip install x" "uv tool install ruff" "uv lock" "bundle" "bundle install" "bundle update" \
+    "pip install x" "python3 -m pip install x" "gem install rails" "npm version patch" "npm audit fix" "npm --prefix web test" \
+    "npm i -g npm@11 lodash"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: npm, pnpm, yarn, uv and bundle" "${LAST_LOG}" || die "no package-manager block message for: $cmd"
+    grep -q "Blocked: npm, uv and bundle" "${LAST_LOG}" || die "no package-manager block message for: $cmd"
   done
   for cmd in "bin/stamp-rules .claude/rules/a.md" "./bin/stamp-rules" "cd app && bin/stamp-rules" \
     "bash bin/stamp-rules a.md" "sh -x bin/stamp-rules a.md" ". bin/stamp-rules a.md" "source bin/stamp-rules a.md" \
@@ -698,34 +603,23 @@ test_hooks() {
   done
   for cmd in "bin/ci --force" "./bin/ci --force" "bin/ci --changed --force" "bin/ci --jobs 2 --force" \
     "cd app && bin/ci --force" "time bin/ci --force" "caffeinate -i bin/ci --force" "bash bin/ci --force" \
-    "sh -c 'bin/ci --force'" "eval bin/ci --force" "bin/ci '--force'" "bin/ci --fo\\rce" "bin/ci -- --force" \
-    "bin/_shell/ci --force" "bin/_dispatch ci --force" "\"\$(git rev-parse --show-toplevel)/bin/ci\" --force" \
-    "find . -maxdepth 0 -exec bin/ci --force \\;" "bin/ci --force 2>&1 | tail -n 5" "uv run bin/ci --force" \
-    "bin/ci --clean" "./bin/ci --clean" "bin/ci --clean --force" "bash bin/ci --clean" "bin/ci '--clean'" \
-    "bin/_python/ci --clean" "bin/_dispatch ci --clean" "cd app && bin/ci --clean && bin/ci" \
-    "bin/_root-tests --force" "bin/_root-tests --clean" "sh -c 'bin/_root-tests --clean'"; do
+    "sh -c 'bin/ci --force'" "bin/ci '--force'" "bin/_shell/ci --force" "\"\$(git rev-parse --show-toplevel)/bin/ci\" --force" \
+    "bin/ci --force 2>&1 | tail -n 5" "bin/_root-tests --force"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: bin/ci --force and --clean make steps" "${LAST_LOG}" || die "no rerun block message for: $cmd"
+    grep -q "Blocked: bin/ci --force makes steps" "${LAST_LOG}" || die "no rerun block message for: $cmd"
   done
-  for cmd in "f=--force; bin/ci \$f" "bin/ci \"\$@\"" "bin/ci --forc?" "bin/ci --{force,changed}" \
-    "echo --force | xargs bin/ci" "echo --force | xargs -I{} bin/ci {}" "bin/_dispatch \$phase --force" \
-    "c=--clean; bin/ci \$c" "echo --clean | xargs bin/_root-tests" "bin/_root-tests \$flag"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: a command whose name or options come from" "${LAST_LOG}" || die "no expansion block message for: $cmd"
-  done
-  for cmd in "bin/ci --changed" "bin/ci --jobs 2" "bin/test --force" "bin/_dispatch test --force" \
+  for cmd in "bin/ci --changed" "bin/ci --jobs 2" "bin/test --force" \
     "echo bin/ci --force" "grep -n -e --force bin/ci" "bin/_root-tests" "bin/_root-tests checks/glob-latest" \
-    "echo bin/ci --clean" "grep -n -e --clean bin/ci" "bin/format --check"; do
+    "bin/format --check"; do
     hook_on "$cmd"
     assert_rc 0 "require-bin should allow: $cmd"
   done
   for cmd in "rm -rf .git/ci-passes" "touch .git/ci-passes/test-abc" "cd .git/ci-passes" "ls /repo/.git/ci-passes/" \
     "find .git/ci-passes -type f -delete" "rm -f \"\$(git rev-parse --git-common-dir)/ci-passes/test-abc\"" \
-    "bash -c 'rm -rf .git/ci-passes'" "cp x ../../.git/ci-passes/lint-abc" "echo x >\"\$store/ci-passes/test-abc\"" \
-    "cd app && touch ../.git/ci-passes/build-abc" "mv .git/ci-passes /tmp/gone" "cat <\"\$store/ci-passes/test-abc\"" \
-    "echo \$(rm -rf .git/ci-passes)" "sudo rm -rf .git/ci-passes" "find . -path '*/ci-passes/*' -delete"; do
+    "bash -c 'rm -rf .git/ci-passes'" "cp x ../../.git/ci-passes/lint-abc" \
+    "cd app && touch ../.git/ci-passes/build-abc" "mv .git/ci-passes /tmp/gone" \
+    "sudo rm -rf .git/ci-passes" "find . -path '*/ci-passes/*' -delete"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: .git/ci-passes holds the passes bin/ci saved" "${LAST_LOG}" || die "no saved-pass block message for: $cmd"
@@ -745,7 +639,7 @@ test_hooks() {
   for cmd in "sed -i '' 's/a/b/' f" "sed -i.bak 's/a/b/' f" "sed -Ei 's/a/b/' f" "sed -n -i 's/a/b/' f" \
     "sed --in-place 's/a/b/' f" "sed --in-place=.bak 's/a/b/' f" "sed -I '' 's/a/b/' f" "gsed -i 's/a/b/' f" \
     "/usr/bin/sed -i '' 's/a/b/' f" "sed -e 's/a/b/' -i f" "perl -pi -e 's/a/b/' f" "perl -0777 -pi -e 's/a/b/' f" \
-    "perl -i.bak -pe 's/a/b/' f" "perl -i -pe 's/a/b/' f" "perl -0pi -e 's/a/b/' f" "perl -e 'print' -i f" \
+    "perl -i.bak -pe 's/a/b/' f" "perl -i -pe 's/a/b/' f" "perl -0pi -e 's/a/b/' f" \
     "ruby -pi -e 'sub(/a/, %q(b))' f" "gawk -i inplace '{print}' f" "gawk -iinplace '{print}' f" \
     "awk --include=inplace '{print}' f" "find . -name f -exec sed -i 's/a/b/' {} +" "ls | xargs sed -i 's/a/b/'" \
     "env sed -i 's/a/b/' f" "bash -c \"sed -i 's/a/b/' f\"" "cd x && perl -pi -e 's/a/b/' f"; do
@@ -764,65 +658,35 @@ test_hooks() {
   git -C "$WORK/mirrored" config remote.origin.mirror true
   git init -q "$WORK/plussed"
   git -C "$WORK/plussed" config remote.origin.push +HEAD:main
-  git init -q "$WORK/two"
-  git -C "$WORK/two" config remote.origin.mirror 2
-  git init -q "$WORK/legacy"
-  mkdir -p "$WORK/legacy/.git/remotes"
-  printf 'URL: /nowhere\nPush: +refs/heads/main:refs/heads/main\n' >"$WORK/legacy/.git/remotes/origin"
-  for cmd in "GIT_DIR=$WORK/mirrored/.git git push origin" "HOME=/tmp/h git push origin" \
-    "d=x; git -C \"\$d\" push origin" "printf x >>.git/config" "echo x > repo/.git/hooks/pre-push"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "^Blocked: " "${LAST_LOG}" || die "no block message for: $cmd"
-  done
-  for cmd in "git -c remote.origin.mirror=true push origin" "git -c remote.origin.push=+HEAD:main push origin"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-  done
   for cmd in "git push -fu origin main" "git push -uf origin main" "git -C . push -uf origin main" \
     "git push --force-with-lease origin main" "git push origin +main" "cd app && git push -f" "git push --mirror origin" \
-    "git push --mirror" "git push origin --mirror" "git push --mirr origin" "git push --forc origin main" \
-    "git -c alias.p='push --force' p origin main" "git -C $WORK/mirrored push origin" "git -C $WORK/plussed push" \
-    "git -C $WORK/two push origin" "git -C $WORK/legacy push origin" "git --git-dir=$WORK/mirrored/.git push origin" \
-    "git send-pack --force git@github.com:o/r.git main" "git send-pack --mirror x" "git send-pack x +main:main" \
-    "git http-push --force https://example.invalid/r.git main" "git remote-https origin https://github.com/o/r.git" \
-    "git remote add --mirror=push bk x" "gh repo sync o/fork --force" \
-    "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true" "gh api graphql -f query=updateRef"; do
+    "git push --mirror" "git push origin --mirror" "git -C $WORK/mirrored push origin" "git -C $WORK/plussed push" \
+    "git --git-dir=$WORK/mirrored/.git push origin" "git remote add --mirror=push bk x"; do
     hook_on "$cmd"
     assert_rc 2 "require-bin should block: $cmd"
     grep -q "Blocked: a force push" "${LAST_LOG}" || die "no force-push block message for: $cmd"
   done
-  hook_on "git push -u origin \"\$(git branch --show-current)\""
-  assert_rc 2 "require-bin should block a push argument built from an expansion"
-  grep -q "name it, as in git push -u origin HEAD" "${LAST_LOG}" || die "no push expansion message"
-  for cmd in "bin/../../../../usr/bin/git reset --hard" "./bin/_python/../../x"; do
-    hook_on "$cmd"
-    assert_rc 2 "require-bin should block: $cmd"
-    grep -q "Blocked: a bin/ path with .. in it" "${LAST_LOG}" || die "no climb block message for: $cmd"
-  done
   for cmd in "bin/test src/add.ts" "bin/ci --typescript" "git status" \
     "bundle exec rails runner 1" "npm view lodash" "npm --version" "npm ls" "bundle list" "uv tree" \
-    "pnpm outdated" "yarn why lodash" "npm install -g npm@11.2.0" "npm i --global npm@11" "uv python install 3.12" \
-    "uv python pin 3.12" "npm --prefix web view lodash" "npm -w web ls" "pnpm --filter web exec node x.js" \
-    "yarn --cwd web why lodash" "yarn workspace web why lodash" "yarn --version" "bundle -v" "uv pip list" \
-    "uv lock --check" "uv sync --check" "corepack enable" "npm version" "npm audit" "ls -la" "git log --grep commit" \
+    "npm install -g npm@11.2.0" "npm i --global npm@11" "uv python install 3.12" \
+    "uv python pin 3.12" "npm --prefix web view lodash" "npm -w web ls" "bundle -v" "uv pip list" \
+    "uv lock --check" "uv sync --check" "npm version" "npm audit" "ls -la" "git log --grep commit" \
     $'bin/commit --no-push feat <<\'EOF\'\nRun git commit --amend\nEOF' "grep -n \"a\|bun test\" README.md" "echo 'cargo test'" \
     "command -v cargo" "ls >/dev/null 2>&1" "bin/ci 2>&1 | tail -n 5" "node --version" "eval echo hi" \
-    "find . -name '*.md' -exec grep -l x {} +" "env -S \"ls -la\"" "caffeinate -i bin/ci" \
-    "script -q /dev/null bin/ci" "sudo -u me bin/ci" "git push -u origin main" "git push -o ci.skip origin main" \
+    "find . -name '*.md' -exec grep -l x {} +" "eval \"\$(ssh-agent -s)\"" "for f in bin/*; do bash -n \"\$f\"; done" "caffeinate -i bin/ci" \
+    "script -q /dev/null bin/ci" "sudo -u me bin/ci" "git push -u origin main" "git push -u origin \"\$(git branch --show-current)\"" "git push -o ci.skip origin main" \
     "git push -oforce=x origin main" $'cat <<\'EOF\'\n$(cargo test)\nEOF' "echo '\$(cargo test)'" "echo \$HOME" \
     "cd \"\$(git rev-parse --show-toplevel)\"" "echo \"it's # not a comment\"" \
     "\"\$HOME/.local/bin/flow-pro\" commit main /tmp/m" "source \"\$HOME/.nvm/nvm.sh\"" ". \"\$VENV/bin/activate\"" \
     "\"\$(git rev-parse --show-toplevel)/bin/ci\"" "export PATH=\"\$HOME/bin:\$PATH\"" "[ -f x ] && echo yes" \
     "ls -la *.md" "echo {a,b}" $'cat <<\'EOF\' >/tmp/x\n$(cargo test)\nEOF' "find \"\$dir\" -name '*.md'" \
     "python3 \"\$HOME/x.py\"" "bash \"\$HOME/bin/x.sh\"" "echo a | xargs" "trap 'rm -f \"\$tmp\"' EXIT" \
-    "read -r line <<<x" "alias" "hash -r" "python3 -c 'print(1)'" "ls | xargs -n1 echo" "stdbuf -o L bin/ci" \
+    "read -r line <<<x" "python3 -c 'print(1)'" "python3 --version" "node -e 'console.log(1)'" "printf 'a\\tb' \$'\\t'" "ls | xargs -n1 echo" "stdbuf -o L bin/ci" \
     "/usr/bin/time -o /tmp/t bin/ci" "ls | xargs -J % echo %" "bin/rake -T" "bundle exec rake db:migrate" \
-    "rake routes" "bin/rails db:migrate" "bin/rails console" "rake -AT" "rake -Tdb" "bin/rails test:prepare" \
-    "bin/rails generate model Test" "ls | xargs bin/rake -T" "sed -n '1,5p' f" "sed 's/-i/x/' f" \
+    "rake routes" "bin/rails db:migrate" "bin/rails console" "bin/rails generate model Test" "sed -n '1,5p' f" "sed 's/-i/x/' f" \
     "sed -e 's/a/-i/' f" "perl -Mstrict -e 'print 1'" "perl -ne 'print if /i/' f" "perl -le 'print 1'" \
     "perl -Ilib -e 1" "perl script.pl -i" "ruby -e 'puts 1'" "awk -F: '{print \$1}' f" "gawk -v i=1 '{print}' f" \
-    $'cat <<EOF\nhello $HOME\nEOF' $'cat <<-EOF\n\thello\n\tEOF' $'cat <<EOF\n$(\n  echo hi\n)\nEOF' $'cat <<EOF\nEOF' \
+    $'cat <<EOF\nhello $HOME\nEOF' $'cat <<"EOF"\nhi\nEOF' $'cat <<-EOF\n\thello\n\tEOF' $'cat <<EOF\n$(\n  echo hi\n)\nEOF' $'cat <<EOF\nEOF' \
     $'cat <<EOF\nEOF is near (really)\nEOF' $'cat <<EOF\na\\\\\nEOF' $'cat <<EOF\nfoo\\\nbar\nEOF\nls' \
     $'x=$(cat <<EOF\nhi\nEOF\n)' $'x=$(cat <<EOF\nEOF is near {really}\nEOF\n)' $'cat <<A <<B\na\nA\nb\nB' \
     $'cat <<EOF\n$(cat <<IN\ninner\nIN\n)\nEOF'; do

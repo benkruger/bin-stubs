@@ -6,10 +6,7 @@ cd "$root"
 
 # shellcheck source=lib/toolchain.sh
 . "$here/lib/toolchain.sh"
-if [ -z "${CI:-}" ]; then
-  toolchain_check "$root"
-fi
-
+toolchain_check "$root"
 packages_check "$root" || exit 1
 # shellcheck source=../lib/open.sh
 . "$here/../lib/open.sh"

@@ -3,56 +3,46 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export GIT_OPTIONAL_LOCKS=0
 
-NEEDS=""
-needs() {
-  case "$1" in
-    every) NEEDS="git perl jq shellcheck shfmt markdownlint-cli2 rg claude" ;;
-    javascript | typescript | svelte) NEEDS="node npm" ;;
-    python) NEEDS="uv" ;;
-    rails) NEEDS="ruby bundle" ;;
-    rust) NEEDS="cargo rustc cargo-llvm-cov cargo-audit" ;;
-    ios) NEEDS="xcodebuild xcrun swift" ;;
-    shell) NEEDS="" ;;
-    *) return 1 ;;
-  esac
+FACTS="every needs git perl jq shellcheck shfmt markdownlint-cli2 rg claude"
+for dir in "$ROOT"/bin/_*/; do
+  lang="${dir%/}"
+  lang="${lang##*/_}"
+  if [ ! -f "${dir}survey.txt" ]; then
+    echo "bin/survey: no tools listed for $lang" >&2
+    exit 1
+  fi
+  FACTS+=$'\n'"$(sed "s/^/$lang /" "${dir}survey.txt")"
+done
+
+listed() {
+  local lang kind names
+  while read -r lang kind names; do
+    [ "$lang $kind" != "$1 $2" ] || printf '%s\n' "$names"
+  done <<<"$FACTS"
 }
 
 UNUSED=""
 unused() {
-  local lang="$1" file="$2" family="$1"
-  case "$lang" in
-    javascript | typescript | svelte) family=node ;;
-  esac
+  local lang="$1" file="$2" owner kind names
   UNUSED=""
-  case "$family/$file" in
-    node/yarn.lock | node/pnpm-lock.yaml | node/bun.lock | node/bun.lockb | node/deno.lock) UNUSED=manager ;;
-    python/poetry.lock | python/Pipfile | python/Pipfile.lock | python/pdm.lock) UNUSED=manager ;;
-    ios/Podfile | ios/Podfile.lock | ios/Cartfile | ios/Cartfile.resolved) UNUSED=manager ;;
-    rails/.rspec | rust/.config/nextest.toml) UNUSED=tester ;;
-    python/.flake8 | python/.pylintrc | rails/.standard.yml | ios/.swiftlint.yml | ios/.swiftformat) UNUSED=config ;;
-  esac
   case "$lang/$file" in
+    python/poetry.lock) UNUSED=manager ;;
+    *script/yarn.lock | *script/pnpm-lock.yaml | *script/bun.lock | *script/bun.lockb) UNUSED=manager ;;
+    svelte/yarn.lock | svelte/pnpm-lock.yaml | svelte/bun.lock | svelte/bun.lockb) UNUSED=manager ;;
     typescript/jest.config.* | svelte/jest.config.*) UNUSED=tester ;;
     javascript/vitest.config.* | javascript/vitest.workspace.*) UNUSED=tester ;;
-    javascript/.eslintrc* | javascript/eslint.config.* | javascript/.prettierrc* | javascript/prettier.config.*) UNUSED=config ;;
-    typescript/biome.json | typescript/biome.jsonc | svelte/biome.json | svelte/biome.jsonc) UNUSED=config ;;
   esac
-  case "$file" in
-    package.json) [ "$family" = node ] || UNUSED=manifest ;;
-    pyproject.toml) [ "$lang" = python ] || UNUSED=manifest ;;
-    Gemfile) [ "$lang" = rails ] || UNUSED=manifest ;;
-    Cargo.toml) [ "$lang" = rust ] || UNUSED=manifest ;;
-  esac
+  while read -r owner kind names; do
+    [[ " $names " == *" $file "* ]] || continue
+    if [ "$owner" = "$lang" ]; then
+      UNUSED="$kind"
+      [ "$kind" != manifest ] || UNUSED=""
+      return
+    elif [ "$kind" = manifest ]; then
+      UNUSED=manifest
+    fi
+  done <<<"$FACTS"
 }
-
-for dir in "$ROOT"/bin/_*/; do
-  [ -d "$dir" ] || continue
-  dir="${dir%/}"
-  if ! needs "${dir##*/_}"; then
-    echo "bin/survey: no tools listed for ${dir##*/_}" >&2
-    exit 1
-  fi
-done
 
 if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then
   echo "usage: bin/survey <repo>" >&2
@@ -137,31 +127,21 @@ repo_facts() {
   echo "upstream: ${upstream:-none}"
   if [[ "$first" =~ ^bin-stubs\ [0-9a-f]{12}(\ changed)?$ ]]; then
     echo "primed: $first"
-  elif [ -f "$REPO/tests/copy-list" ]; then
-    echo "primed: tests/copy-list names no bin-stubs commit"
   else
     echo "primed: never"
   fi
-  if [ -z "$branch" ]; then
-    echo "stop no branch is checked out; prime from main"
-  elif [ "$branch" != main ]; then
-    echo "stop the branch is $branch; prime from main"
-  fi
+  [ "$branch" = main ] || echo "stop the branch is ${branch:-none}; prime from main"
   [ "$changed" -eq 0 ] || echo "stop uncommitted changes: $changed; commit or remove them first"
 }
 
 app_facts() {
-  local i
+  local i title package
   for i in ${names[@]+"${!names[@]}"}; do
     echo "${names[$i]}: ${langs[$i]}"
-    if [ "${langs[$i]}" = svelte ] && lists_package "$REPO/${dirs[$i]}" @sveltejs/kit; then
-      echo "stop ${names[$i]}: a SvelteKit app, and bin-stubs has no scripts for SvelteKit"
-    fi
-    case "${dirs[$i]}" in
-      root | suite | all | check | clean | files | force | jobs)
-        echo "stop ${dirs[$i]}: bin/ci keeps that name for itself; rename the folder"
-        ;;
-    esac
+    while read -r title package; do
+      ! lists_package "$REPO/${dirs[$i]}" "$package" ||
+        echo "stop ${names[$i]}: a $title app, and bin-stubs has no scripts for $title"
+    done < <(listed "${langs[$i]}" unserved)
   done
 }
 
@@ -184,7 +164,7 @@ manifest_facts() {
     my %known = map { $_ => 1 } qw(package.json Gemfile pyproject.toml Cargo.toml Package.swift);
     my %locks = (
       "package.json" => [qw(package-lock.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb)],
-      "pyproject.toml" => [qw(uv.lock poetry.lock pdm.lock)], "Gemfile" => ["Gemfile.lock"],
+      "pyproject.toml" => [qw(uv.lock poetry.lock)], "Gemfile" => ["Gemfile.lock"],
       "Cargo.toml" => ["Cargo.lock"], "Package.swift" => ["Package.resolved"],
     );
     chomp(my @paths = <STDIN>);
@@ -206,17 +186,12 @@ manifest_facts() {
         $label = $foreign{$base};
       } elsif ($base =~ /\.(?:csproj|fsproj|vbproj|slnx?)\z/) {
         $label = ".NET";
-      } elsif ($base eq "setup.py" || $base eq "Pipfile") {
-        next if exists $app{$dir} || $tracked{"${in}pyproject.toml"};
-        $label = "Python";
       } elsif (!$known{$base}) {
         next;
       }
       next if $seen{$manifest}++;
       if (defined $label) {
-        print $label eq "Python"
-          ? "stop $manifest: a Python app with no pyproject.toml, which is how bin/ci finds one\n"
-          : "stop $manifest: a $label app, and bin-stubs has no scripts for $label\n";
+        print "stop $manifest: a $label app, and bin-stubs has no scripts for $label\n";
         next;
       }
       next if exists $app{$dir};
@@ -252,7 +227,7 @@ manifest_tools() {
         echo "stop $name: package.json: sets up Jest, a test tool the $lang scripts do not use"
       ;;
     python)
-      tool="$(perl -ne '$project = 1 if /^\s*\[\s*project\s*\]/; $tool ||= $1 if /^\s*\[\s*tool\s*\.\s*(poetry|pdm)\b/;
+      tool="$(perl -ne '$project = 1 if /^\s*\[\s*project\s*\]/; $tool ||= $1 if /^\s*\[\s*tool\.(poetry)\b/;
         END { print $tool if $tool && !$project }' "$dir/pyproject.toml" 2>/dev/null || true)"
       [ -z "$tool" ] || echo "stop $name: pyproject.toml: is set up for $tool alone, a package manager the $lang scripts do not use"
       ;;
@@ -301,8 +276,7 @@ taken_facts() {
     my ($repo, $listing) = @ARGV;
     my (%old, %new, @taken);
     my ($copy, $update, $same) = (0, 0, 0);
-    my $primed = open my $fh, "<", "$repo/tests/copy-list";
-    if ($primed) {
+    if (open my $fh, "<", "$repo/tests/copy-list") {
       while (<$fh>) {
         chomp;
         my @f = split /\t/;
@@ -316,7 +290,7 @@ taken_facts() {
       next unless defined $target && index($ENV{WANTED}, " $group ") >= 0;
       $new{$target} = 1;
       my $path = "$repo/$target";
-      if (!-e $path && !-l $path) {
+      if (!-e $path) {
         $copy++;
         next;
       }
@@ -338,8 +312,6 @@ taken_facts() {
         push @taken, "$path: bin/_<language>/ holds only bin-stubs\x27s files";
       } elsif ($path =~ m{/bin/(?:ci|format|lint|build|test|dependencies|open|qa)\z}) {
         push @taken, "$path: a gate script inside an app; the root bin/ runs every app";
-      } elsif (!$primed && $path =~ m{\Achecks/[^/.][^/]*\z}) {
-        push @taken, "$path: bin/ci runs every file in checks/ as a dated check";
       }
     }
     my %folder = map { $_ => 1 } map { m{\A([^/]+)/} } keys %new;
@@ -389,11 +361,10 @@ agent_facts() {
   settings="$REPO/.claude/settings.json"
   if [ ! -f "$settings" ]; then
     echo ".claude/settings.json: none"
-  elif line="$(jq -r '"\(.permissions.allow // [] | length) allow, \(.permissions.deny // [] | length) deny, hooks on "
-    + ((.hooks // {}) | keys | if length == 0 then "nothing" else join(" ") end)' "$settings" 2>/dev/null)"; then
-    echo ".claude/settings.json: $line"
   else
-    echo ".claude/settings.json: not valid JSON"
+    line="$(jq -r '"\(.permissions.allow // [] | length) allow, \(.permissions.deny // [] | length) deny, hooks on "
+    + ((.hooks // {}) | keys | if length == 0 then "nothing" else join(" ") end)' "$settings")"
+    echo ".claude/settings.json: $line"
   fi
   for dir in .claude/hooks .claude/skills .claude/commands .claude/agents .grok .codex .cursor .gemini .windsurf; do
     count="$(tracked "$dir" | wc -l | tr -d ' ')"
@@ -443,17 +414,16 @@ big_facts() {
     [[ " $generated_names " != *" ${path##*/} "* ]] || continue
     [[ "$marked" != *$'\n'"$path"$'\n'* ]] || continue
     printf '%s: %s bytes\n' "$path" "$(wc -c <"$REPO/$path" | tr -d ' ')"
-  done < <(cd "$REPO" && CAP="$bytes_cap" perl -0ne 'chomp; print "$_\0" if -f $_ && !-l $_ && -s $_ > $ENV{CAP}' "$listing" |
+  done < <(cd "$REPO" && CAP="$bytes_cap" perl -0ne 'chomp; print "$_\0" if -f $_ && -s $_ > $ENV{CAP}' "$listing" |
     LC_ALL=C xargs -0 grep -lI . -- | LC_ALL=C sort)
 }
 
 lacking_facts() {
   local lang tool who seen=" "
   for lang in every ${found[@]+"${found[@]}"}; do
-    needs "$lang"
     who="a $lang app needs it"
     [ "$lang" != every ] || who="every repo needs it"
-    for tool in $NEEDS; do
+    for tool in $(listed "$lang" needs); do
       [[ "$seen" != *" $tool "* ]] || continue
       seen+="$tool "
       command -v "$tool" >/dev/null 2>&1 || echo "$tool: not installed; $who"

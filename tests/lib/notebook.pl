@@ -5,7 +5,7 @@ use JSON::PP;
 sub notebook_cells {
   my ($text) = @_;
   my $nb = eval { JSON::PP->new->utf8->decode($text) };
-  return undef unless ref $nb eq 'HASH' && ref $nb->{cells} eq 'ARRAY';
+  return undef unless ref $nb eq 'HASH';
   my @code = map { ($_->{cell_type} // '') eq 'code' } @{ $nb->{cells} };
   my ($i, $line, $cell, $key, @stack, %cells) = (0, 1, -1, '');
   my $n = length $text;

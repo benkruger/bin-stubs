@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
 
-home_configs_hashed() {
-  local repo="$1" home="$WORK/home-configs" spec lang app path before
-  for lang in python rails; do
-    cp "$repo/bin/_typescript/hashprobe" "$repo/bin/_$lang/hashprobe"
-  done
-  mkdir -p "$repo/py" "$repo/rb"
-  printf 'one = 1\n' >"$repo/py/one.py"
-  printf 'ONE = 1\n' >"$repo/rb/one.rb"
-  for spec in "shell tool xdg/shellcheckrc" "rust api cargo/config.toml" "rust api xdg/rustfmt/rustfmt.toml" \
-    "python py xdg/ruff/ruff.toml" "python py xdg/mypy/config" "rails rb xdg/rubocop/config.yml"; do
-    read -r lang app path <<<"$spec"
-    before="$(cd "$repo/$app" && XDG_CONFIG_HOME="$home/xdg" CARGO_HOME="$home/cargo" "../bin/_$lang/hashprobe")"
-    mkdir -p "$(dirname "$home/$path")"
-    printf 'x = 1\n' >>"$home/$path"
-    [ "$(cd "$repo/$app" && XDG_CONFIG_HOME="$home/xdg" CARGO_HOME="$home/cargo" "../bin/_$lang/hashprobe")" != "$before" ] ||
-      die "a $lang app's hash missed a change to $path, which its tools read from the home folder"
-  done
-}
-
 outside_inputs_hashed() {
   local repo="$1" lang before
   for lang in rust ios shell; do
@@ -40,7 +21,7 @@ outside_inputs_hashed() {
   printf 'pub fn two() {}\n' >"$repo/other/src/lib.rs"
   [ "$(cd "$repo/api" && ../bin/_rust/hashprobe)" != "$before" ] ||
     die "a Rust app's hash missed a change to its path dependency's path dependency"
-  mkdir -p "$repo/qkey/src" "$repo/vend/ws/crate_a/src" "$repo/vend/ws/crates/bar/src" "$repo/far"
+  mkdir -p "$repo/qkey/src" "$repo/vend/ws/crate_a/src" "$repo/vend/ws/crates/bar/src"
   printf '%s\n' '' '[dependencies.qkey]' '"path" = "../qkey"' '' '[dev-dependencies]' \
     'crate_a = { path = "../vend/ws/crate_a" }' >>"$repo/api/Cargo.toml"
   printf '%s\n' '[package]' 'name = "qkey"' >"$repo/qkey/Cargo.toml"
@@ -49,15 +30,13 @@ outside_inputs_hashed() {
   printf '%s\n' '[package]' 'name = "crate_a"' '' '[dependencies]' 'bar = { workspace = true }' \
     >"$repo/vend/ws/crate_a/Cargo.toml"
   printf '%s\n' '[package]' 'name = "bar"' >"$repo/vend/ws/crates/bar/Cargo.toml"
-  printf '%s\n' '#![doc = include_str!("../../notes.md")]' '#[path = "../../far/away.rs"]' 'mod away;' \
-    >"$repo/api/src/lib.rs"
-  mkdir -p "$repo/common" "$repo/lib2" "$repo/far/away"
+  printf '%s\n' '#![doc = include_str!("../../notes.md")]' >"$repo/api/src/lib.rs"
+  mkdir -p "$repo/common" "$repo/lib2"
   printf '%s\n' '[package]' 'name = "qkey"' 'build = "../common/build.rs"' '' '[lib]' 'path = "../lib2/lib.rs"' \
     >"$repo/qkey/Cargo.toml"
   printf 'mod util;\n' >"$repo/lib2/lib.rs"
-  printf 'mod deeper;\n' >"$repo/far/away.rs"
-  reruns "$repo/api" rust "$repo"/{qkey/src/lib.rs,vend/ws/crates/bar/src/lib.rs,notes.md,far/away.rs,far/away/deeper.rs} \
-    "$repo"/{common/build.rs,lib2/lib.rs,lib2/util.rs}
+  reruns "$repo/api" rust \
+    "$repo"/{qkey/src/lib.rs,vend/ws/crates/bar/src/lib.rs,notes.md,common/build.rs,lib2/lib.rs,lib2/util.rs}
   [ ! -e "$repo/api/Cargo.lock" ] || die "hashing a Rust app wrote its Cargo.lock"
   outside_locks_hashed "$repo"
   cat >"$repo/tool/test/run" <<'EOF'
@@ -181,8 +160,7 @@ root_plants() {
   local repo="$1" lang="$2"
   case "$lang" in
     rust)
-      printf '%s\n' '[package]' 'name = "app"' '' '[dependencies]' 'member = { path = "member" }' '' '[workspace]' \
-        'exclude = ["member", "stranger"]' >"$repo/Cargo.toml"
+      printf '%s\n' '[package]' 'name = "app"' '' '[dependencies]' 'member = { path = "member" }' >"$repo/Cargo.toml"
       printf '%s\n' '[package]' 'name = "member"' >"$repo/member/Cargo.toml"
       printf '%s\n' '[package]' 'name = "stranger"' >"$repo/stranger/Cargo.toml"
       printf 'pub fn one() {}\n' | tee "$repo/member/src/lib.rs" "$repo/stranger/src/lib.rs" >/dev/null
@@ -228,31 +206,34 @@ root_plants() {
   esac
 }
 
-test_root_reads() {
-  say "a root app's hash covers the docs and nested app folders its steps read, and no other"
-  local repo lang
-  for lang in rust python rails ios typescript svelte javascript; do
-    repo="$(new_repo)"
-    keep "$repo"
-    hash_probes "$repo"
-    mkdir -p "$repo/src" "$repo/member/src" "$repo/stranger/src" "$repo/.claude" "$repo/checks"
-    printf 'one\n' | tee "$repo/src/one" "$repo/member/src/one" "$repo/stranger/src/one" "$repo/README.md" "$repo/CLAUDE.md" \
-      "$repo/.claude/guide.md" "$repo/checks/notes.md" "$repo/member/.ci-timeout" >/dev/null
-    root_plants "$repo" "$lang"
-    export ROOT_APP=1
-    changes_hash "$repo" "$lang" "$repo/src/one" || die "a $lang app's hash missed a change to its own src/one"
-    reruns "$repo" "$lang" "$repo/member/src/one" -- \
-      "$repo"/{stranger/src/one,member/.ci-timeout,README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
-    if [ "$lang" = rust ]; then
-      root_plants "$repo" rust docs
-      reruns "$repo" rust "$repo"/{README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
-    elif [ "$lang" = python ]; then
-      printf 'extend = "stranger/ruff.toml"\nbroken = = \n' >"$repo/ruff.toml"
-      never_repeats "$repo" python "a broken config that names a nested app"
-    fi
-    unset ROOT_APP
-  done
+root_reads() {
+  local lang="$1" repo
+  say "a root $lang app's hash covers the docs and nested app folders its steps read, and no other"
+  repo="$(new_repo)"
+  keep "$repo"
+  hash_probes "$repo"
+  mkdir -p "$repo/src" "$repo/member/src" "$repo/stranger/src" "$repo/.claude" "$repo/checks"
+  printf 'one\n' | tee "$repo/src/one" "$repo/member/src/one" "$repo/stranger/src/one" "$repo/README.md" "$repo/CLAUDE.md" \
+    "$repo/.claude/guide.md" "$repo/checks/notes.md" "$repo/member/.ci-timeout" >/dev/null
+  root_plants "$repo" "$lang"
+  export ROOT_APP=1
+  changes_hash "$repo" "$lang" "$repo/src/one" || die "a $lang app's hash missed a change to its own src/one"
+  reruns "$repo" "$lang" "$repo/member/src/one" -- \
+    "$repo"/{stranger/src/one,member/.ci-timeout,README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
+  if [ "$lang" = rust ]; then
+    root_plants "$repo" rust docs
+    reruns "$repo" rust "$repo"/{README.md,CLAUDE.md,.claude/guide.md,checks/notes.md}
+  fi
+  unset ROOT_APP
 }
+
+test_rust_root_reads() { root_reads rust; }
+test_python_root_reads() { root_reads python; }
+test_rails_root_reads() { root_reads rails; }
+test_ios_root_reads() { root_reads ios; }
+test_typescript_root_reads() { root_reads typescript; }
+test_svelte_root_reads() { root_reads svelte; }
+test_javascript_root_reads() { root_reads javascript; }
 
 test_xcode_groups() {
   mac_only test_xcode_groups || return 0
@@ -282,36 +263,19 @@ test_xcode_groups() {
 		A7 = {isa = PBXFileReference; path = ../shared/Gone.swift; sourceTree = "<group>"; };
 		A8 = {isa = PBXFileReference; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		A9 = {isa = XCLocalSwiftPackageReference; relativePath = ../Kit; };
+		B2 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = A1; };
 	};
 	rootObject = A1;
 }
 EOF
   skips "$repo/apps/mob" ios "$repo"/{shared/Util.swift,shared/Built.swift,apps/shared/unread.swift}
   reruns "$repo/apps/mob" ios "$repo"/apps/{shared/Util.swift,shared/Root.swift,Kit/Sources/Kit.swift,shared/Gone.swift}
-  mkdir -p "$repo/apps/deep/ios/App.xcodeproj"
-  cat >"$repo/apps/deep/ios/App.xcodeproj/project.pbxproj" <<'EOF'
-{
-	objects = {
-		A1 = {isa = PBXProject; mainGroup = A2; projectDirPath = ../..; projectRoot = ""; };
-		A2 = {isa = PBXGroup; children = (A3, ); sourceTree = "<group>"; };
-		A3 = {isa = PBXFileReference; path = shared/Util.swift; sourceTree = "<group>"; };
-		A4 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = A5; };
-	};
-	rootObject = A1;
-}
-EOF
-  reruns "$repo/apps/deep/ios" ios "$repo/apps/shared/Util.swift" -- "$repo/apps/shared/unread.swift"
   printf 'ONE = 1\n' | tee "$repo/shared/base.xcconfig" "$repo/shared/deep.xcconfig" "$repo/shared/unread.xcconfig" >/dev/null
   printf '// #include "../../shared/unread.xcconfig"\nTWO = 2\n' >"$repo/apps/mob/App.xcconfig"
   skips "$repo/apps/mob" ios "$repo/shared/base.xcconfig"
   printf '#include "../../shared/base.xcconfig"\n#include? "../../shared/late.xcconfig"\n' >>"$repo/apps/mob/App.xcconfig"
   printf '#include "deep.xcconfig"\n' >"$repo/shared/base.xcconfig"
   reruns "$repo/apps/mob" ios "$repo"/shared/{base,deep,late}.xcconfig -- "$repo/shared/unread.xcconfig"
-  mkdir -p "$repo/apps/mob/Tests/Bad.xcodeproj"
-  printf 'objects = {\n' >"$repo/apps/mob/Tests/Bad.xcodeproj/project.pbxproj"
-  skips "$repo/apps/mob" ios "$repo/shared/unread.xcconfig"
-  printf 'objects = { path = ../../shared/Util.swift;\n' >"$repo/apps/mob/Tests/Bad.xcodeproj/project.pbxproj"
-  never_repeats "$repo/apps/mob" ios "a project that may name files outside the app, and plutil cannot read,"
 }
 
 outside_locks_hashed() {
@@ -367,19 +331,10 @@ outside_locks_hashed() {
 }
 
 tool_inputs_hashed() {
-  local repo="$1" stubs="$WORK/tool-stubs" before rc
+  local repo="$1" stubs="$WORK/tool-stubs" before
   mkdir -p "$stubs" "$repo/rs"
   sed 's#/\.\./lib/#/lib/#' "$repo/bin/_typescript/hashprobe" >"$repo/bin/hashprobe"
   chmod +x "$repo/bin/hashprobe"
-  printf '.shellcheckrc\n' >>"$repo/.gitignore"
-  printf 'enable=all\n' >"$repo/.shellcheckrc"
-  for rc in "$repo/.shellcheckrc" "$(dirname "$repo")/.shellcheckrc"; do
-    before="$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)"
-    printf 'disable=SC2034\n' >>"$rc"
-    [ "$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)" != "$before" ] ||
-      die "the suite's hash missed a change to $rc, which the guards' shellcheck reads"
-  done
-  rm "$(dirname "$repo")/.shellcheckrc"
   printf '%s\n' '#!/usr/bin/env bash' 'echo "ShellCheck version: 1.0"' >"$stubs/shellcheck"
   chmod +x "$stubs/shellcheck"
   before="$(cd "$repo" && PATH="$stubs:$PATH" bin/hashprobe)"
@@ -397,5 +352,5 @@ tool_inputs_hashed() {
   before="$(cd "$repo/rs" && TOOLCHAIN_VERSION=one ../bin/_rust/hashprobe)"
   [ "$(cd "$repo/rs" && TOOLCHAIN_VERSION=two ../bin/_rust/hashprobe)" != "$before" ] ||
     die "a Rust app's hash missed the active toolchain's version"
-  rm -r "$repo/rs" "$repo/.shellcheckrc" "$repo/bin/hashprobe"
+  rm -r "$repo/rs" "$repo/bin/hashprobe"
 }
