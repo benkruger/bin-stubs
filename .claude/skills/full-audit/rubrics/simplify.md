@@ -2,7 +2,7 @@
 
 Code is simple when every part of it is needed and does its job the short way.
 
-- Ask each question of each whole file, and list every finding.
+- Ask each item's question of the whole file, and list every finding.
 - Never cut an everyday case, security, anything that stops lost work, or the
   one check of outside input where it comes in.
 - Tests are code too.
@@ -25,6 +25,8 @@ Code is simple when every part of it is needed and does its job the short way.
   them.
 - Fix: delete it and its tests, or write the shorter code.
 - Finding: nothing uses it, nobody asked for it, or shorter code does the same.
+  Shorter means less custom code to understand and maintain, with the right
+  results. A little slower is fine: Speed is its own step.
 - Proof: the search of the whole repo that found nothing using it; or that no
   README, rule or doc asks for it; or the shorter code, written out.
 
@@ -59,6 +61,9 @@ Code is simple when every part of it is needed and does its job the short way.
 - Fix: keep one, and have everything use it.
 - Finding: the same code, or the same job, is in two places.
 - Proof: both places.
+- An item that says `copied in` is a copy a tool found. Answer it on its own
+  line, and leave it out of the answer for the whole file. It is a finding
+  unless the shared version, written out in the proof, is no shorter.
 
 ### 2.6 Is it a hack instead of a root-cause fix?
 

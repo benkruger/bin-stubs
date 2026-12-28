@@ -9,8 +9,9 @@ code find the same things.
 - The same code always gets the same findings.
 - Everything in it is forward facing: it solves the problem itself, and does
   not just patch a specific problem already fixed.
-- Everything in it is generic: the same rules work in any repo, and each one
-  covers the whole problem, not one example of it.
+- Everything in it is generic: the same rules work in any repo, org, harness,
+  agent and model, and each one covers the whole problem, not one example of
+  it.
 - It is built to run on three things, with the same rules for each:
   - an entire repo: the entire code base;
   - a PR: all the code in its commits;
@@ -28,8 +29,9 @@ rest.
   look at. It answers an item itself only when a script can be right every
   time.
 - `reader-brief.md`: how an auditor reads, answers and proves it, in any step.
-- `audit`: copies the code and splits it into parts, proves every line was
-  read, shows three audits side by side and counts the findings.
+- `audit`: copies the code and splits it into parts, hands every line to the
+  auditors and records it, shows three audits side by side and counts the
+  findings.
 
 The steps are Architecture, Simplify, Test Coverage, Linting, Right Verdicts,
 Lost Work, True Docs and messages, Same in Every Language, Speed and Security.
@@ -67,9 +69,10 @@ Only Architecture and Simplify are written.
    - Good: real, and all three found it. The check works; keep it.
    - Bad: real, but only one or two found it. Find what made the others miss
      it: vague words in the check, or a weak search of the rest of the repo.
-     Every line is read, so skimming is never the cause.
-   - Ugly: it should not have been found, however many found it. Find the words
-     in the rubric that let it through.
+     Every line is handed out, so a file left out is never the cause.
+   - Ugly: its change breaks everyday work or a rule of the repo, however many
+     found it. Try the change: what might happen makes no finding wrong. Find
+     the words in the rubric that let it through.
 6. Report the count of each for every check, then the causes of the bad and the
    ugly, worst first, each with a real example, then ideas to make the step
    better, best first. An idea may change any part of the audit. Say which cause

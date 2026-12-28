@@ -19,10 +19,10 @@ answer_parts() {
 
 test_audit_rounds() {
   say "an audit is split into parts, and shows a file not read, the findings of three audits and an answer left out"
-  local repo finder one two three form asked
+  local repo finder one two three form asked part
   repo="$(audited_repo)"
   finder="$(copy_finder)"
-  for form in "" "prepare 1 2" "unread $WORK/one" "sweep $WORK/one"; do
+  for form in "" "prepare 1 2" "read $WORK/one" "sweep $WORK/one"; do
     IFS=' ' read -ra form <<<"$form"
     run_log audit_in "$repo" "$finder" ${form[@]+"${form[@]}"}
     assert_rc 2 "audit ${form[*]-}"
@@ -32,21 +32,32 @@ test_audit_rounds() {
   AUDIT_PART_LINES=20 expect_ok audit_in "$repo" "$finder" prepare
   one="$(sed 's/: commit .*//' "${LAST_LOG}")"
   [[ "$one" == "$WORK/home/kept/audit."* ]] || die "the audit's folder is outside the branch's: $one"
-  grep -qE "^$one: commit [0-9a-f]+, 14 files, 68 items, parts 1 to [0-9]$" "${LAST_LOG}" || die "the audit did not say what it prepared"
+  grep -qE "^$one: commit [0-9a-f]+, 16 files, 70 items, parts 1 to [0-9]$" "${LAST_LOG}" || die "the audit did not say what it prepared"
   cat "$one"/parts/*/files.txt | LC_ALL=C sort | cmp - <(cut -f 1 "$one/sizes.tsv") || die "a file is not in exactly one part"
   assert_eq "$(find "$one/src" -name not-a-bug.md)" "" "the settled findings an auditor sees"
   assert_eq "$(cut -f 3 "$one/items.tsv" | grep -c made.py)" 0 "the items of a generated file"
 
-  jq -Rc --arg src "$one/src/" 'split("\t") | {type: "user", toolUseResult: {file:
-    {filePath: ($src + .[0]), startLine: 1, numLines: (.[1] | tonumber)}}}' "$one/sizes.tsv" >"$WORK/reads"
-  expect_ok audit_in "$repo" "$finder" unread "$one" "$WORK/reads"
-  grep -v "README.md" "$WORK/reads" >"$WORK/fewer"
-  run_log audit_in "$repo" "$finder" unread "$one" "$WORK/fewer"
-  assert_rc 1 "a file no agent read"
-  grep -qx "part [0-9]: README.md: read 0 of 11 lines" "${LAST_LOG}" || die "a file no agent read was not named"
+  run_log audit_in "$repo" "$finder" read "$one" 99
+  assert_rc 1 "a part the audit does not have"
+  for part in "$one"/parts/*; do
+    part="${part##*/}"
+    : >"$WORK/read.$part"
+    until grep -qx "== That was the last of part $part." "$WORK/read.$part"; do
+      run_log audit_in "$repo" "$finder" unread "$one"
+      assert_rc 1 "an audit whose files are not all handed out"
+      grep -q "^part $part: .*: handed out [0-9]* of [0-9]* lines$" "${LAST_LOG}" || die "a file not handed out in full was not named"
+      AUDIT_PIECE_CHARS=100 expect_ok audit_in "$repo" "$finder" read "$one" "$part"
+      cat "${LAST_LOG}" >>"$WORK/read.$part"
+    done
+  done
+  expect_ok audit_in "$repo" "$finder" unread "$one"
+  grep -qx "0 of 16 files were not handed out in full" "${LAST_LOG}" || die "files handed out in full were named"
+  assert_eq "$(cat "$WORK"/read.* | grep -cE "^[0-9]+$(printf '\t')")" \
+    "$(awk -F '\t' '{ lines += $2 } END { print lines }' "$one/sizes.tsv")" "the lines the pieces hold"
+  grep -qx "== README.md, from line 1" "$WORK"/read.* || die "a piece does not name its file"
   answer_parts "$one" fail
   expect_ok audit_in "$repo" "$finder" report "$one"
-  grep -qx "| 1.3 Every part is used | 10 | 3 |" "${LAST_LOG}" || die "the report did not count the findings of a check"
+  grep -qx "| 1.2 Every part is used | 10 | 3 |" "${LAST_LOG}" || die "the report did not count the findings of a check"
   grep -q "idle" "$one/findings.tsv" || die "a finding was not listed"
 
   expect_ok audit_in "$repo" "$finder" prepare simplify
@@ -71,7 +82,7 @@ test_audit_rounds() {
     audit 2: fail, line 3: nothing calls it; change: delete idle
     audit 2: fail, line 7: one line does it; change: call used
     audit 3: pass, line 1: bin/tool:1 decides it
-1 of 54 items have a finding in some audits and none in others" "three audits side by side"
+1 of 55 items have a finding in some audits and none in others" "three audits side by side"
   expect_ok audit_in "$repo" "$finder" report "$two"
   grep -qx "| 2.1 What can we delete or shorten, with everything still working? | 9 | 2 |" "${LAST_LOG}" ||
     die "the report did not count both findings of one file"

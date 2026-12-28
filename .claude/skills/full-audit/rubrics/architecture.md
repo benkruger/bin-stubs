@@ -10,32 +10,17 @@
 
 ## 1. Architecture
 
-### 1.1 Each behavior has one home
-
-- Wrong today: one fix has to be made in every copy, and the copy that is
-  missed stays broken.
-- Fix: move the block into one shared file that both load, or have a test
-  compare the two whole files.
-- Items: each pair of copied blocks of ten lines or more that `jscpd` finds.
-- `pass`: a test compares the two whole files, or both with the same third
-  file, and fails when they differ. Name the test and the line that lists
-  them.
-- `pass`: every line of the block only starts the script, which it must do
-  before it can share anything: a shebang, a `set`, finding the script's or
-  the app's folder, a `cd` into it, a variable set to a plain value, a
-  `shellcheck source=` line, a `.` that loads a shared file, or a blank line.
-- `fail`: every other case, two blocks in one file included.
-
-### 1.2 A promise has a check, and the check has a test
+### 1.1 A promise has a check, and the check has a test
 
 - Wrong today: nobody can tell whether the promise is kept, and `bin/ci` stays
   green when it stops being kept.
 - Fix: add the missing test, or cut the promise.
 - Items: each sentence, cut at a semicolon too, of a paragraph or list entry
-  in the README, a `CLAUDE.md` or a rule that says fails, refuses, never,
-  every, any, only or always. A bold lead-in is a heading, not an item. Read
-  the whole paragraph to learn what "it", "they" or "the rest" means. Error
-  messages are not items: True Docs and messages covers them.
+  in the README, an `AGENTS.md`, a `CLAUDE.md` or a file of an agent's `rules`
+  folder that says fails, refuses, never, every, any, only or always. A bold
+  lead-in is a heading, not an item. Read the whole paragraph to learn what
+  "it", "they" or "the rest" means. Error messages are not items: True Docs
+  and messages covers them.
 - Judge the sentence's main verbs, those joined by "and", "or" or "but"
   included. A verb inside a phrase that only describes a thing, as in "a check
   that fails on its date" or "a check `bin/ci` runs", is not one.
@@ -76,7 +61,7 @@
   hunt for a case the check misses, or for an exception the block leaves out:
   True Docs and messages covers those.
 
-### 1.3 Every part is used
+### 1.2 Every part is used
 
 - Wrong today: the function does nothing, yet everyone reads it, tests it and
   keeps it working.

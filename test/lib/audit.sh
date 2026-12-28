@@ -8,6 +8,8 @@ copy_finder() {
 #!/usr/bin/env bash
 while [ "$1" != --output ]; do shift; done
 printf '%s' '{"duplicates": [{"firstFile": {"name": "bin/tool", "startLoc": {"line": 1}, "endLoc": {"line": 9}},
+  "secondFile": {"name": "bin/twice", "startLoc": {"line": 2}, "endLoc": {"line": 10}}},
+  {"firstFile": {"name": "README.md", "startLoc": {"line": 1}, "endLoc": {"line": 9}},
   "secondFile": {"name": "bin/twice", "startLoc": {"line": 2}, "endLoc": {"line": 10}}}]}' >"$2/jscpd-report.json"
 EOF
   chmod +x "$WORK/jscpd/jscpd"
@@ -60,6 +62,9 @@ never read
 
 Nothing here.
 PLANT
+  printf '%s\n' '# Agents' '' 'Tests never sleep.' >"$repo/AGENTS.md"
+  mkdir -p "$repo/.cursor/rules"
+  printf '%s\n' '# Rule' '' 'Every script is strict.' >"$repo/.cursor/rules/strict.mdc"
   printf '%s\n' '- A settled finding.' >"$repo/.claude/not-a-bug.md"
   printf '%s\n' '- A settled finding.' >"$repo/$AUDIT_SKILL/not-a-bug.md"
   git -C "$repo" add -A

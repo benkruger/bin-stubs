@@ -27,20 +27,20 @@ before changing anything in this folder.
    splits the files into parts, each file in exactly one.
 2. **Launch one new agent per part, all at once,** in the background, each
    with this prompt, only the part's number changed. `{audit}` is the folder
-   the script printed.
+   the script printed, and `{skill}` this skill's folder.
 
    > Follow {audit}/reader-brief.md. Read it in full first. The rubrics are in
    > {audit}/rubrics. The copy of the code is {audit}/src. Your part's
-   > folder is {audit}/parts/{N}. Open every file in files.txt in full with
-   > the Read tool; the reads are checked line by line. Prohibited: git
-   > commands, running the copy's scripts or tests, chained commands, printing
-   > the environment, getting a refused command done another way, starting
-   > agents, timers, opening any other folder beside the ones named here, and
-   > writing anything but answers.tsv and notes.md in your part's folder.
+   > folder is {audit}/parts/{N}. Your read command is
+   > `{skill}/audit read {audit} {N}`. Prohibited: git commands, running the
+   > copy's scripts or tests, chained commands, printing the environment,
+   > getting a refused command done another way, starting agents, timers,
+   > opening any other folder beside the ones named here, and writing anything
+   > but answers.tsv and notes.md in your part's folder.
 
-3. **Check the reading.** Run `audit unread {audit}` with the output file of
-   every agent. For a file not read in full, launch a new agent on its whole
-   part, and count nothing of the first one's.
+3. **Check the reading.** Run `audit unread {audit}`. For a file not handed
+   out in full, write `0` to `given` in its part's folder, launch a new agent
+   on the whole part, and count nothing of the first one's.
 4. **Read every `notes.md`.** An item no rule settles, a missing item or a
    wrong worked-out answer is a fault in the rubric: follow `maintaining.md`.
 5. **Report.** Run `audit report {audit}`. It names an item left with no
@@ -54,12 +54,15 @@ before changing anything in this folder.
    user says a finding is not a bug: one line, the behavior and why it is
    right, in the repo's own list, or in this folder's when the repo is
    bin-stubs. No agent is told of either list.
+6. **Look at the whole repo.** Group the findings, and ask of each group:
+   "What one design mistake caused all of these?" Report each mistake first,
+   then its findings.
 
 ## Fix
 
-1. **Plan first.** Group the findings by cause, not by file, and show the user
-   the groups: one fix often clears many findings.
-2. **One worktree per group, one commit per cause**, through the repo's own
+1. **Plan first.** Take the report's groups, and show the user how each design
+   mistake is fixed: one fix often clears many findings.
+2. **One worktree per group, one commit per fix**, through the repo's own
    commit flow; land each group as one squash before starting the next.
 3. **Pick the side.** When a rule or doc and the code disagree, work out from
    the other rules and the history which one is right, and fix the other; when

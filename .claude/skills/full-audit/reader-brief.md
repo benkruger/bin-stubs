@@ -19,10 +19,12 @@ first.
 
 ## Read
 
-- Open every file in `files.txt` with the Read tool and read every line of it,
-  from the first to the last. Never skim. When a read stops early, read on from
-  the next line until the end. Your reads are checked line by line against each
-  file, and one line missed means the whole part is done again.
+- Run the read command your task names, again and again, until it says that was
+  the last of your part. Each run hands out the next piece of your files, with
+  line numbers, and records it. Run it once at a time, and read every line of a
+  piece before you ask for the next. Never skim. When a piece is cut short,
+  open the lines you did not get in the copy. A part not handed out to its end
+  is done again from the start.
 - Never search a file to choose what to read, and never answer from a search,
   a name, a guess or memory. One search does prove something: one of the whole
   copy that finds nothing proves that nothing there uses the code. Read a file
@@ -44,8 +46,7 @@ first.
   answer.
 - Write `answers.tsv` in your part's folder, in the order of the items, tabs
   between the fields: id, answer, and proof, which is the file and line that
-  decide it and a few words, then any field the rubric adds. Use the Write
-  tool, and add to the file with the Edit tool.
+  decide it and a few words, then any field the rubric adds.
 - Write `notes.md` there too: each item no rule settles, by id, and why; each
   thing the check's own words make an item that `items.tsv` lacks; and each
   answer already worked out that is wrong by the check's own words. Write
@@ -57,8 +58,8 @@ first.
 - Read only the copy, the rubrics, your part's folder and tools' public docs.
   Write only `answers.tsv` and `notes.md`. Change nothing else.
 - Never print the environment or any variable that may hold a secret.
-- Run no script of the copy, no test and no git command. Put one command in a
-  Bash call, with no chaining.
+- Run no script of the copy, no test and no git command. Run one command at a
+  time, with no chaining.
 - When a command is refused, leave it; never get the result another way.
 - Start no agents, and set no timers.
 

@@ -6,25 +6,33 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/../../../bin/lib/tmp.sh"
 
 PROMISES='(^|[^a-z])(fails?|refuses?|never|every|any|only|always)([^a-z]|$)'
-PROSE='\.(md|mdx|markdown|rst|adoc)$|(^|/)(LICENSE|NOTICE|COPYING|AUTHORS|CHANGELOG)[^/]*$'
+PROSE='\.(md|mdc|mdx|markdown|rst|adoc)$|(^|/)(LICENSE|NOTICE|COPYING|AUTHORS|CHANGELOG)[^/]*$'
 LOCKFILE='(\.lockb?|[.-]lock\.(json|yaml)|(^|/)(npm-shrinkwrap\.json|go\.sum|Package\.resolved))$'
 
 files() {
-  find . -type f -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort
+  find . -type f | sed 's|^\./||' | LC_ALL=C sort
+}
+
+code() {
+  files | grep -vE "$PROSE|$LOCKFILE|\.svg$" | tr '\n' '\0' | xargs -0 grep -lI ''
 }
 
 copies() {
   local out
+  if ! command -v jscpd >/dev/null; then
+    echo "items: jscpd, which finds copied code, is not installed; run brew install jscpd" >&2
+    exit 1
+  fi
   out="$(tmp_dir audit-copies)"
-  jscpd --min-lines 10 --min-tokens 50 --max-lines 100000 --max-size 1mb \
-    --reporters json --output "$out" --silent . >/dev/null
-  jq -r '.duplicates[]
+  jscpd --max-lines 100000 --max-size 1mb --reporters json --output "$out" --silent . >/dev/null
+  code | jq -rRn --slurpfile found "$out/jscpd-report.json" '[inputs] as $code | $found[0].duplicates[]
+    | select([.firstFile.name, .secondFile.name] - $code == [])
     | [.firstFile, .secondFile] | map("\(.name):\(.startLoc.line)-\(.endLoc.line)") | sort
-    | ["1", (.[0] | split(":")[0]), (.[0] | split(":")[1]), "copied in " + .[1]] | @tsv' "$out/jscpd-report.json" | LC_ALL=C sort
+    | ["2.5", (.[0] | split(":")[0]), (.[0] | split(":")[1]), "copied in " + .[1]] | @tsv'
 }
 
 promises() {
-  files | grep -E '(^|/)(README|CLAUDE)\.md$|\.claude/rules/' | while IFS= read -r path; do
+  files | grep -E '(^|/)(README|CLAUDE|AGENTS)\.md$|(^|/)\.[^/]+/rules/' | while IFS= read -r path; do
     awk -v path="$path" -v promises="$PROMISES" '
       function keep(sentence) {
         if (sentence == "" || sentence ~ /^(- )?[*][*][^*]*[*][*]$/) return
@@ -47,7 +55,7 @@ promises() {
       }
       function flush(i) {
         keep(text)
-        if (tolower(block) ~ promises) for (i = 1; i <= n; i++) print "2\t" path "\t" starts[i] "\t" said[i]
+        if (tolower(block) ~ promises) for (i = 1; i <= n; i++) print "1\t" path "\t" starts[i] "\t" said[i]
         text = block = ""
         n = 0
       }
@@ -117,30 +125,26 @@ uses() {
     END {
       for (i = 1; i <= n; i++) {
         ok = called("code", name[i]) || (side[i] == "test" && called("test", name[i]))
-        print "3\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
+        print "2\t" path[i] "\t" line[i] "\t" name[i] "\t" (ok ? "pass" : "fail")
       }
     }'
 }
 
 architecture() {
-  if ! command -v jscpd >/dev/null; then
-    echo "items: jscpd, which finds copied code, is not installed; run brew install jscpd" >&2
-    exit 1
-  fi
   {
-    copies
     promises
     uses
   } | sed 's/^/1./'
 }
 
 simplify() {
-  files | grep -vE "$PROSE|$LOCKFILE|\.svg$" | tr '\n' '\0' | xargs -0 grep -lI '' |
-    awk '{ for (check = 1; check <= 6; check++) print "2." check "\t" $0 "\t1\tthe whole file" }'
+  code | awk '{ for (check = 1; check <= 6; check++) print "2." check "\t" $0 "\t1\tthe whole file" }'
+  copies
 }
 
 cd "${1:?usage: items <folder of the code to audit> <step>}"
 case "$2" in
+  files) files ;;
   architecture) architecture ;;
   simplify) simplify ;;
 esac | LC_ALL=C sort -s -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n
