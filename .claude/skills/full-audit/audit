@@ -13,23 +13,29 @@ stop() {
 }
 
 usage() {
-  echo "usage: audit prepare [area number]
+  echo "usage: audit prepare [step]
        audit unread <audit folder> <transcript>...
-       audit compare <audit folder> <audit folder>
+       audit compare <audit folder> <audit folder> <audit folder>
        audit report <audit folder>" >&2
   exit 2
 }
 
 prepare() {
-  local dir top part path
+  local dir top part path rubric
   top="$(git rev-parse --show-toplevel)"
   dir="$(tmp_keep audit)"
-  mkdir "$dir/src"
+  mkdir "$dir/src" "$dir/rubrics"
   git -C "$top" archive HEAD | tar -xf - -C "$dir/src"
   rm -f "$dir/src/.claude/not-a-bug.md" "$dir/src/.claude/skills/full-audit/not-a-bug.md"
-  cp "$here/rubric.md" "$here/reader-brief.md" "$dir/"
-  "$here/items" "$dir/src" |
-    awk -F '\t' -v area="${1:-}" 'area == "" || index($1, area ".") == 1 { print ++n "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" ($5 == "" ? "?" : $5) }' >"$dir/items.tsv"
+  cp "$here/reader-brief.md" "$dir/"
+  cp "$@" "$dir/rubrics/"
+  git -C "$top" ls-files | git -C "$top" check-attr --stdin linguist-generated |
+    sed -nE 's/: linguist-generated: (set|true)$//p' >"$dir/generated.txt"
+  for rubric in "$dir"/rubrics/*.md; do
+    "$here/items" "$dir/src" "$(basename "$rubric" .md)"
+  done | awk -F '\t' '
+    FILENAME == ARGV[1] { generated[$0] = 1; next }
+    !($2 in generated) { print ++n "\t" $1 "\t" $2 "\t" $3 "\t" $4 "\t" ($5 == "" ? "?" : $5) }' "$dir/generated.txt" - >"$dir/items.tsv"
   (
     cd "$dir/src"
     find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r path; do
@@ -81,52 +87,71 @@ unread() {
 
 answered() {
   cat "$1"/parts/*/answers.tsv | awk -F '\t' '
-    FILENAME != ARGV[1] { if ($1 in row && answer[$1] == "?") { gsub(/ /, "", $2); answer[$1] = $2; proof[$1] = $3 } next }
-    { n++; id[n] = $1; row[$1] = $2 "\t" $3 "\t" $4 "\t" $5; answer[$1] = $6 }
-    END { for (i = 1; i <= n; i++) print id[i] "\t" row[id[i]] "\t" answer[id[i]] "\t" proof[id[i]] }' "$1/items.tsv" -
+    FILENAME == ARGV[1] { n++; id[n] = $1; where[$1] = $2 "\t" $3; line[$1] = $4; item[$1] = $5; answer[$1] = $6; next }
+    answer[$1] == "?" {
+      gsub(/ /, "", $2)
+      said[$1] = said[$1] where[$1] "\t" ($4 == "" ? line[$1] : $4) "\t" item[$1] "\t" $2 "\t" $3 "\t" $5 "\n"
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        if (!(id[i] in said)) said[id[i]] = where[id[i]] "\t" line[id[i]] "\t" item[id[i]] "\t" answer[id[i]] "\t\t\n"
+        rows = split(said[id[i]], row, "\n")
+        for (r = 1; r < rows; r++) print id[i] "\t" row[r]
+      }
+    }' "$1/items.tsv" -
 }
 
 compare() {
-  cmp -s "$1/items.tsv" "$2/items.tsv" || stop "the two audits answered different items; audit the same commit"
-  answered "$1" >"$2/other.tsv"
-  answered "$2" | awk -F '\t' '
-    FILENAME == ARGV[1] { answer[$1] = $6; proof[$1] = $7; next }
-    { n++ }
-    $6 != answer[$1] {
-      differ++
-      print $2 " " $3 ":" $4 " " $5 "\n    " answer[$1] ": " proof[$1] "\n    " $6 ": " $7
-    }
-    END { print differ + 0 " of " n " answers differ"; exit differ > 0 }' "$2/other.tsv" -
+  local dir number=0
+  for dir in "$@"; do
+    cmp -s "$1/items.tsv" "$dir/items.tsv" || stop "the audits answered different items; audit the same commit"
+  done
+  for dir in "$@"; do
+    number=$((number + 1))
+    answered "$dir" | sed "s/^/$number$(printf '\t')/"
+  done | awk -F '\t' '
+    !($2 in shown) { n++; id[n] = $2; shown[$2] = $3 " " $4 " " $6 }
+    $7 == "fail" && !(($2, $1) in failed) { failed[$2, $1] = 1; audits[$2]++ }
+    { shown[$2] = shown[$2] "\n    audit " $1 ": " $7 ", line " $5 ": " $8 ($9 == "" ? "" : "; change: " $9) }
+    END {
+      for (i = 1; i <= n; i++) {
+        if (audits[id[i]]) print shown[id[i]]
+        if (audits[id[i]] % 3) differ++
+      }
+      print differ + 0 " of " n " items have a finding in some audits and none in others"
+      exit differ > 0
+    }'
 }
 
 report() {
   answered "$1" >"$1/answers.tsv"
   awk -F '\t' -v out="$1/findings.tsv" '
-    FILENAME == ARGV[1] {
+    FILENAME ~ /\.md$/ {
       if (sub(/^### /, "")) { check = substr($0, 1, index($0, " ") - 1); name[check] = $0 }
       if (/^- Wrong today: /) harm[check] = 1
       if (/^- Fix: /) fix[check] = 1
       next
     }
-    !($2 in harm && $2 in fix) { if (!bare[$2]++) print "rubric.md: " $2 " needs a `Wrong today` line and a `Fix` line"; open++; next }
+    !($2 in harm && $2 in fix) { if (!bare[$2]++) print "the rubric: " $2 " needs a `Wrong today` line and a `Fix` line"; open++; next }
     $6 == "?" { open++; print $1 ": " $3 ":" $4 " has no answer"; next }
-    { if (!seen[$2]++) order[++n] = $2 }
+    !counted[$1]++ { if (!seen[$2]++) order[++n] = $2 }
     $6 == "fail" { failed[$2]++; print >out }
     END {
       if (open) exit 1
-      print "| Check | Items | Failed |\n|---|---|---|"
+      print "| Check | Items | Findings |\n|---|---|---|"
       for (i = 1; i <= n; i++) print "| " name[order[i]] " | " seen[order[i]] " | " failed[order[i]] + 0 " |"
-    }' "$1/rubric.md" "$1/answers.tsv"
+    }' "$1"/rubrics/*.md "$1/answers.tsv"
 }
 
 case "${1:-}:$#" in
-  prepare:1 | prepare:2)
-    [ "$#" -eq 1 ] || grep -q "^## $2\. " "$here/rubric.md" || stop "rubric.md has no area '$2'"
-    prepare "${@:2}"
+  prepare:1) prepare "$here"/rubrics/*.md ;;
+  prepare:2)
+    [ -f "$here/rubrics/$2.md" ] || stop "there is no step '$2' in rubrics/"
+    prepare "$here/rubrics/$2.md"
     ;;
   unread:1 | unread:2) usage ;;
   unread:*) unread "${@:2}" ;;
-  compare:3) compare "$2" "$3" ;;
+  compare:4) compare "${@:2}" ;;
   report:2) report "$2" ;;
   *) usage ;;
 esac

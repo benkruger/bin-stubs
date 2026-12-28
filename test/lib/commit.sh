@@ -5,56 +5,13 @@ fake_claude() {
   cat >"$1/claude" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-prompt="$(cat)"
-case "$prompt" in
-  *"You are the rule-fixer."*)
-    echo "fix $*" >>"$FAKE_CLAUDE_LOG"
-    if [ "${FAKE_FIX:-}" = none ]; then
-      echo '{"type":"result","is_error":false}'
-      exit 0
-    fi
-    files='[]'
-    while IFS= read -r f; do
-      case "${FAKE_FIX:-}" in
-        good) text="$(perl -pe 's/A BAD rule\./A GOOD rule/' "$f")" ;;
-        cut) text="$(grep -v 'A BAD rule' "$f")" ;;
-        longer) text="$(perl -pe 's/A BAD rule\./A GOOD rule, said at length./' "$f")" ;;
-        grow) text="$(cat "$f" && for _ in $(seq 1 50); do echo "- more"; done)" ;;
-        long) text="$(perl -0pe 's/\n- y/ - y/' "$f")" ;;
-        *) continue ;;
-      esac
-      files="$(jq -c --arg p "$f" --arg c "$text"$'\n' '. + [{path: $p, content: $c}]' <<<"$files")"
-    done < <(awk '/^## Files you may change$/ { on = 1; next } /^## / { on = 0 }
-      on && /^- / { print substr($0, 3) }' <<<"$prompt")
-    printf '{"type":"result","is_error":false,"structured_output":{"files":%s}}\n' "$files"
-    ;;
-  *)
-    if grep -q '^audit' "$FAKE_CLAUDE_LOG"; then
-      echo "verify $*" >>"$FAKE_CLAUDE_LOG"
-      printf '%s\n' "$prompt" >"$FAKE_CLAUDE_LOG.recheck"
-      if [ -n "${FAKE_VERIFY_SEQ:-}" ]; then
-        word="$(printf '%s\n' ${FAKE_VERIFY_SEQ} | sed -n "$(grep -c '^verify' "$FAKE_CLAUDE_LOG")p")"
-        if [ -n "$word" ]; then
-          printf '{"type":"result","is_error":false,"structured_output":{"findings":[{"file":".claude/rules/probe.md","requirement":"r","offending":"%s","fix":"f"}]}}\n' "$word"
-        else
-          echo '{"type":"result","is_error":false,"structured_output":{"findings":[]}}'
-        fi
-      elif [ "${FAKE_VERIFY:-}" = none ]; then
-        echo '{"type":"result","is_error":false}'
-      else
-        printf '{"type":"result","is_error":false,"structured_output":{"findings":%s}}\n' "${FAKE_VERIFY:-[]}"
-      fi
-      exit 0
-    fi
-    echo "audit $*" >>"$FAKE_CLAUDE_LOG"
-    printf '%s\n' "$prompt" >"$FAKE_CLAUDE_LOG.prompt"
-    if [ "${FAKE_AUDIT:-}" = none ]; then
-      echo '{"type":"result","is_error":false}'
-    else
-      printf '{"type":"result","is_error":false,"structured_output":{"findings":%s}}\n' "${FAKE_AUDIT:-[]}"
-    fi
-    ;;
-esac
+cat >"$FAKE_CLAUDE_LOG.prompt"
+echo "audit $*" >>"$FAKE_CLAUDE_LOG"
+if [ "${FAKE_AUDIT:-}" = none ]; then
+  echo '{"type":"result","is_error":false}'
+else
+  printf '{"type":"result","is_error":false,"structured_output":{"findings":%s}}\n' "${FAKE_AUDIT:-[]}"
+fi
 EOF
   chmod +x "$1/claude"
 }
@@ -108,7 +65,7 @@ commit() {
   done
   [ "$#" -eq 0 ] || shift
   : >"$CLAUDE_LOG"
-  rm -f "$CLAUDE_LOG.prompt" "$CLAUDE_LOG.recheck"
+  rm -f "$CLAUDE_LOG.prompt"
   run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
     ${vars[@]+"${vars[@]}"} "$repo/bin/commit" "$@" <<<"${COMMIT_MESSAGE-  $(message "Add notes.")  }"
 }
@@ -120,7 +77,7 @@ commit_setup() {
   CLAUDE_LOG="$WORK/claude.log"
   fake_claude "$FAKE_CLAUDE"
   commit_base
-  finding='[{"file":".claude/rules/probe.md","requirement":"r","offending":"BAD","fix":"say GOOD"}]'
+  finding='[{"file":".claude/rules/probe.md","requirement":"r","offending":"BAD","problem":"says nothing"}]'
 }
 
 test_commit() {
@@ -252,9 +209,8 @@ test_commit_review() {
   tail -n 1 "$rule" | grep -qE '^<!-- audited: [0-9a-f]{12} -->$' || die "a clean review did not stamp the rule"
   assert_eq "$(sessions)" "audit " "a clean review's sessions"
   grep -q -- "--json-schema" "$CLAUDE_LOG" || die "the auditor ran without a findings schema"
-  assert_eq "$(grep -A 1 "^3\. " "$CLAUDE_LOG.prompt")" \
-    "$(printf '3. A fix only cuts or shortens. Report nothing that only added words would\n   fix.')" \
-    "what a review may ask for, as the fixer throws longer text away"
+  grep -qF '"enum":[".claude/rules/probe.md"]' "$CLAUDE_LOG" || die "the review may name a rule that was not edited"
+  grep -q "never write it for them" "$CLAUDE_LOG.prompt" || die "the review may write the fix"
   if grep -q "## Changes since the last review" "$CLAUDE_LOG.prompt"; then
     die "a new rule was judged on changed lines only"
   fi
@@ -399,50 +355,17 @@ test_commit_unchanged() {
   assert_eq "$(sessions)" "audit " "the review of a second copy of a rule"
 }
 
-test_commit_fix() {
-  say "commit keeps only the fixer's edits to the flagged rules"
+test_commit_caps() {
+  say "commit refuses a rule over a cap before any review"
   local repo origin rule finding
   commit_setup
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
-  assert_rc 0 "a fixed finding"
-  grep -q "A GOOD rule" "$rule" || die "the fixer's text was not written"
-  tail -n 1 "$rule" | grep -qE '^<!-- audited: ' || die "a fixed rule was not stamped"
-  assert_eq "$(sessions)" "audit fix verify " "a fixed finding's sessions"
-  grep -qx "+A GOOD rule" "$CLAUDE_LOG.recheck" ||
-    die "the review after a fix did not see the lines the fix changed"
-  grep -qF -- "- .claude/rules/probe.md: r — BAD → say GOOD" "$CLAUDE_LOG.recheck" ||
-    die "the review after a fix did not check the prior findings"
-
-  assert_eq "$(grep -cF '"enum":[".claude/rules/probe.md"]' "$CLAUDE_LOG")" "3" \
-    "the review, fix and recheck that may name only the edited rule"
-  grep -qF "Only a file under audit can change" "$CLAUDE_LOG.prompt" ||
-    die "the review was not told to report an overlap against the edited rule"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=grow -- main
-  assert_rc 0 "an over-bound fix"
-  [ "$(grep -c -- "- more" "$rule" || true)" -eq 0 ] || die "an over-bound fix was kept"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=longer -- main
-  grep -qx "A BAD rule." "$rule" || die "bin/commit kept a fix that made a rule longer"
-
-  commit_case
-  printf '# Probe\n\n- BAD %s\n- %s\n' "$(printf 'x%.0s' $(seq 1 40))" "$(printf 'y%.0s' $(seq 1 40))" >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=long -- main
-  [ "$(grep -c '^- ' "$rule")" -eq 2 ] || die "a fix with a line over the line cap was kept"
 
   commit_case
   {
     printf '# Probe\n\n'
     for i in $(seq 1 20); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
+  commit -- main
   assert_rc 1 "a rule over the line count cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 22 lines (cap 20)" \
     "a rule over the line count cap"
@@ -454,7 +377,7 @@ test_commit_fix() {
     printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
     for i in $(seq 1 19); do printf -- '- Line %s.\n' "$i"; done
   } >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
+  commit -- main
   assert_rc 1 "a scoped rule over the line count cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 lines (cap 20)" \
     "a scoped rule over the line count cap, its paths: list not counted"
@@ -470,7 +393,7 @@ test_commit_fix() {
 
   commit_case
   printf '# Probe\n\n- %s\n' "$(printf 'wide%.0s' $(seq 1 30))" >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
+  commit -- main
   assert_rc 1 "a rule with a line over the line cap"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: line 3: 122 characters (cap 80)" \
     "a rule with a line over the line cap"
@@ -479,7 +402,7 @@ test_commit_fix() {
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
   sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=20/' "$repo/tests/guards" >"$WORK/guards.capped"
   cat "$WORK/guards.capped" >"$repo/tests/guards"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
+  commit -- main
   assert_rc 1 "a rule one character over the cap tests/guards sets"
   assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 characters (cap 20)" \
     "a rule one character over the cap, its final newline counted"
@@ -494,124 +417,34 @@ test_commit_fix() {
     die "bin/commit refused a rule within the cap, counting bytes not characters"
 }
 
-test_commit_cuts() {
-  say "commit prints what its rule review cut and why"
-  local repo origin rule finding whole
+test_commit_stops() {
+  say "commit says what its rule review found and leaves the rule alone"
+  local repo origin rule finding missed="" noclaude dirs dir before
   commit_setup
-
-  commit_case
-  printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- main
-  assert_rc 0 "a clean rule review"
-  assert_eq "$(commit_json 'has("review")')" "false" "a review that cut nothing"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
-  assert_rc 0 "a fixed finding"
-  assert_eq "$(commit_json '.review | length')" "1" "the rules a fix changed"
-  assert_eq "$(commit_json '.review[0].file')" ".claude/rules/probe.md" "the rule a fix changed"
-  assert_eq "$(commit_json '.review[0].why | join("|")')" "r — BAD → say GOOD" "why the review changed a rule"
-  commit_json '.review[0].cut' | grep -qx -- "-A BAD rule." || die "bin/commit did not print the line its review cut"
-  commit_json '.review[0].cut' | grep -qx -- "+A GOOD rule" || die "bin/commit did not print the line its review wrote"
-  if commit_json '.review[0].cut' | grep -q "audited"; then
-    die "bin/commit reported the audit stamp as a cut"
-  fi
-
-  commit_case
-  whole='[{"file":".claude/rules/guard-tests.md","requirement":"said twice","offending":"- A BAD rule.","fix":"delete it"}]'
-  perl -0pi -e 's/\n<!-- audited/\n- A BAD rule.\n<!-- audited/' "$repo/.claude/rules/guard-tests.md"
-  commit FAKE_AUDIT="$whole" FAKE_FIX=cut -- main
-  assert_rc 1 "a rule edit its review cut whole"
-  assert_eq "$(commit_json .step)" "empty" "a commit its review left with no change"
-  assert_eq "$(commit_json '.review[0].file')" ".claude/rules/guard-tests.md" "the rule whose edit was cut whole"
-  assert_eq "$(commit_json '.review[0].why | join("|")')" "said twice — - A BAD rule. → delete it" \
-    "why the review cut a whole edit"
-  commit_json '.review[0].cut' | grep -qx -- "-- A BAD rule." || die "bin/commit did not print the edit its review cut whole"
-
-  commit_case
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/checks/red"
-  chmod +x "$repo/checks/red"
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good -- main
-  assert_rc 1 "a red bin/ci after a fix"
-  assert_eq "$(commit_json .step)" "ci" "a red bin/ci after a fix"
-  commit_json '.review[0].cut' | grep -qx -- "-A BAD rule." || die "a refusal after a fix did not print what the review cut"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY="$finding" -- main
-  assert_rc 1 "an unresolved finding after a fix"
-  commit_json '.review[0].cut' | grep -qx -- "+A GOOD rule" || die "a refused rule did not print what the fix wrote"
-}
-
-test_commit_rounds() {
-  say "commit runs fix rounds until the review is clean or stuck"
-  local repo origin rule finding before
-  commit_setup
-
-  commit_case
-  mkdir -p "$WORK/rounds-tmp"
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit BIN_TMP_RUN="$WORK/rounds-tmp" BIN_TMP_OWNER="$$" FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="one two three four" -- main
-  assert_rc 0 "a new finding each round until clean"
-  assert_eq "$(sessions)" "audit fix verify fix verify fix verify fix verify fix verify " \
-    "rounds that keep making progress"
-  assert_eq "$(find "$WORK/rounds-tmp" -mindepth 1)" "" "the temp files a review that ended clean left"
-  assert_eq "$(git -C "$repo" status --porcelain --ignored)" "" "the files a review that ended clean left in the repo"
 
   commit_case
   before="$(git -C "$repo" rev-parse HEAD)"
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_VERIFY="$finding" -- main
-  assert_rc 1 "an unresolved finding"
-  assert_eq "$(commit_json .step)" "ci" "an unresolved finding"
-  assert_eq "$(commit_json .detail | head -n 2)" "$(printf 'rule audit: 1 violation(s)\n- .claude/rules/probe.md: r — BAD → say GOOD')" "the finding detail"
-  assert_eq "$(sessions)" "audit fix verify " "a finding that comes back unchanged stops the rounds"
-  assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "an unresolved finding committed"
-  if tail -n 1 "$rule" | grep -q "audited"; then
-    die "an unresolved finding stamped the rule"
-  fi
-  commit_json .detail | grep -qx "stopped: round 1 found the same findings as the round before" ||
-    die "a refusal did not say why the rounds stopped"
-  local review_log
-  review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
-  [ -f "$review_log/round-0-findings.json" ] && [ -f "$review_log/round-1-findings.json" ] &&
-    [ -f "$review_log/round-1-fixed.txt" ] || die "the review log is missing a round"
-  assert_eq "${review_log%/*}" "$BIN_TMP_HOME/kept" "the folder a refused review's log is kept in"
+  commit FAKE_AUDIT="$finding" -- main
+  assert_rc 1 "a rule its review faulted"
+  assert_eq "$(commit_json .detail)" "rule audit: 1 violation(s)
+- .claude/rules/probe.md: BAD
+  wrong: says nothing
+  breaks: r
+limits: 20 lines, 2000 characters, 80 characters a line
+Fix each one as .claude/rules/rule-authoring.md says, then commit again." "what a refused rule's author is told"
+  assert_eq "$(cat "$rule")" $'# Probe\n\nA BAD rule.' "the text of a rule its review faulted"
+  assert_eq "$(sessions)" "audit " "the sessions for a rule its review faulted"
+  assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "HEAD after a rule its review faulted"
+  printf '# Probe\n\nA GOOD rule.\n' >"$rule"
+  commit -- main
+  assert_rc 0 "a rule its author fixed"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
   commit FAKE_AUDIT=none -- main
-  assert_eq "$(commit_json .detail | head -n 1)" "rule audit: the auditor session never submitted a verdict" "no verdict"
-  review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
-  grep -qxF '{"type":"result","is_error":false}' "$review_log/round-0-review-error.txt" ||
-    die "a review with no verdict kept no record of what its session said"
-}
-
-test_commit_stops() {
-  say "commit names why its rule review stopped"
-  local repo origin rule finding missed="" noclaude dirs dir review_log
-  commit_setup
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY_SEQ="1 2 3 4 5 6 7 8 9 10" -- main
-  commit_json .detail | grep -qx "stopped: ran 10 rounds" || missed+=" [ran out of rounds]"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=none -- main
-  commit_json .detail | grep -qx "stopped: the fix in round 1 failed" || missed+=" [fix failed]"
-
-  commit_case
-  printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  commit FAKE_AUDIT="$finding" FAKE_FIX=good FAKE_VERIFY=none -- main
-  commit_json .detail | grep -qx "stopped: the review in round 1 submitted no verdict" || missed+=" [no recheck verdict]"
-  review_log="$(commit_json .detail | sed -n 's/^review log: //p')"
-  grep -qxF '{"type":"result","is_error":false}' "$review_log/round-1-review-error.txt" ||
-    missed+=" [no recheck output kept]"
+  [ "$(commit_json .detail)" = 'rule audit: the auditor session never submitted a verdict
+{"type":"result","is_error":false}' ] || missed+=" [no verdict]"
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"

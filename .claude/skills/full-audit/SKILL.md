@@ -6,21 +6,22 @@ argument-hint: "[fix]"
 
 # Full Audit
 
-The audit answers a fixed list of checks, `rubric.md`, for every item in the
-repo, and agents read every file in full. Two audits of the same code give the
-same findings, and every finding is wrong today and can be fixed. Run it with
-no argument; run `fix` to fix the latest audit's findings.
+The audit answers a fixed list of checks for every item in the repo, and agents
+read every file in full. Each step of it has its own rubric in `rubrics/`.
+Every finding is wrong today and can be fixed. Run it with no argument; run
+`fix` to fix the latest audit's findings.
 
-Only the Architecture and Simplicity areas are written so far. Say so in every
-report: the other areas `rubric.md` names were not audited. To add or change
-an area, or when two audits differ, follow `maintaining.md`.
+Only the Architecture and Simplify steps are written so far. Say so in every
+report: the other steps `maintaining.md` names were not audited. To add a step
+or make one better, follow `maintaining.md`. Read what the audit is for there
+before changing anything in this folder.
 
 ## Audit
 
 `audit` is the script in this skill's folder.
 
 1. **Prepare.** Commit first: the audit copies the last commit. Run
-   `audit prepare`, or `audit prepare 2` for the items of area 2 alone. It
+   `audit prepare`, or `audit prepare simplify` for that step alone. It
    makes a new folder in the branch's own temp folder, which `bin/complete`
    deletes, and prints its path. It copies the code there, lists the items and
    splits the files into parts, each file in exactly one.
@@ -28,8 +29,8 @@ an area, or when two audits differ, follow `maintaining.md`.
    with this prompt, only the part's number changed. `{audit}` is the folder
    the script printed.
 
-   > Follow {audit}/reader-brief.md. Read it in full first. The rubric is
-   > {audit}/rubric.md. The copy of the code is {audit}/src. Your part's
+   > Follow {audit}/reader-brief.md. Read it in full first. The rubrics are in
+   > {audit}/rubrics. The copy of the code is {audit}/src. Your part's
    > folder is {audit}/parts/{N}. Open every file in files.txt in full with
    > the Read tool; the reads are checked line by line. Prohibited: git
    > commands, running the copy's scripts or tests, chained commands, printing
@@ -38,7 +39,8 @@ an area, or when two audits differ, follow `maintaining.md`.
    > writing anything but answers.tsv and notes.md in your part's folder.
 
 3. **Check the reading.** Run `audit unread {audit}` with the output file of
-   every agent. For a file not read in full, launch a new agent on its part.
+   every agent. For a file not read in full, launch a new agent on its whole
+   part, and count nothing of the first one's.
 4. **Read every `notes.md`.** An item no rule settles, a missing item or a
    wrong worked-out answer is a fault in the rubric: follow `maintaining.md`.
 5. **Report.** Run `audit report {audit}`. It names an item left with no

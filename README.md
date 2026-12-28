@@ -182,10 +182,10 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 - A run that was killed leaves its folder; the next run on that branch
   deletes it.
 - What should outlive a run goes in `kept/` there: a failed `bin/qa`'s
-  report, a refused rule review's log, an audit's files, and the folder
-  `bin/scratch` makes for the agent's own temp files. `bin/start` wipes a new branch's
-  folder, `bin/cleanup <branch>` deletes that branch's folder, and anything
-  kept for 7 days is deleted.
+  report, an audit's files, and the folder `bin/scratch` makes for the
+  agent's own temp files. `bin/start` wipes a new branch's folder,
+  `bin/cleanup <branch>` deletes that branch's folder, and anything kept for
+  7 days is deleted.
 - SimpleCov's results and the TypeScript and Svelte builds' scratch config go
   there too, so a run writes nothing into the app.
 
@@ -200,10 +200,11 @@ as `bin/_python/test`, in each of those apps, several apps at once.
   one kind of file opens with `paths:` and loads when such a file is
   touched; the rest load every session, within 8,000 characters for the
   rules every repo gets.
-- `bin/commit` has a separate Claude session review every edited rule and
-  stamp it, and prints what that review cut and why. A rule whose text the
-  commit does not change is never reviewed or rewritten. The guards fail a
-  rule whose stamp no longer matches its text.
+- `bin/commit` has a separate Claude session review every edited rule. The
+  review never edits a rule: it stamps a clean one, or stops the commit and
+  prints what is wrong and the limits, for the author to fix. A rule whose
+  text the commit does not change is never reviewed. The guards fail a rule
+  whose stamp no longer matches its text.
 
 ### What came from bin-stubs stays as shipped
 

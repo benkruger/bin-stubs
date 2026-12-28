@@ -20,5 +20,4 @@ A rule holds only what the agent needs, said once and briefly.
   rules loaded at launch over 12,000 characters in all, a nested rule, other
   frontmatter, a bad H1, a `NARRATIVE_HEADING`, `BACKWARD_FACING` wording,
   a missing cited rule and an unmatched stamp.
-- Edit a rule only through `bin/commit`; a fix only cuts.
-<!-- audited: f3a626d26657 -->
+<!-- audited: b3f5c25d8af1 -->
