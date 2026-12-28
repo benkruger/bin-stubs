@@ -85,6 +85,11 @@ npm_newest() {
   return 1
 }
 
+newest_packages() {
+  cd "$(packages_home npm "$1")" || return 1
+  install_once "npm $(pwd -P)" npm_newest npm update
+}
+
 range_edits() {
   HELD="$(held_packages)" perl "${BASH_SOURCE[0]%/*}/ranges.pl" "$@"
 }

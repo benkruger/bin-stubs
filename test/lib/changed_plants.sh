@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language plants seeds test_plants
+
 section_changed_plants() {
   local lang="$1" repo app
   committed_app

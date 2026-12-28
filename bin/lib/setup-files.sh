@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 
+# shellcheck source=playwright.sh
+. "${BASH_SOURCE[0]%/*}/playwright.sh"
+
 vitest_says() {
   compgen -G './vite*.config.*' >/dev/null || return 0
   node --input-type=module -e '
@@ -17,7 +20,7 @@ vitest_says() {
   ' 3>&1 >/dev/null 2>&1 || true
 }
 
-vitest_setup_files() {
+runner_setup_files() {
   vitest_says '
     const configs = [vitest.config, ...vitest.projects.map(({ config }) => config)];
     const files = new Set(configs.flatMap((config) => [config.setupFiles ?? [], config.globalSetup ?? []].flat()));

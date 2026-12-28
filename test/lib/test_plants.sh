@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language language_cases node_helpers plants seeds
+
 section_test_plants() {
   local lang="$1" repo app
   committed_app

@@ -2,32 +2,11 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-# shellcheck source=../lib/gate.sh
-. "$here/../lib/gate.sh"
+# shellcheck source=../lib/node-gate.sh
+. "$here/../lib/node-gate.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 # shellcheck source=../lib/setup-files.sh
 . "$here/../lib/setup-files.sh"
-# shellcheck source=../lib/playwright.sh
-. "$here/../lib/playwright.sh"
-
-AUDIT_TOOL="npm audit"
-AUDIT_FINDS="a moderate or worse advisory"
-CHANGED_TESTS=sources
-EVERY_RUN=(--settings)
-STEP_WARNINGS="$NODE_WARNINGS"
-TEST_FLAGS=(--all)
-
-setup_files() {
-  SETUP_FILES="$(
-    vitest_setup_files
-    playwright_setup_files
-  )"
-  export SETUP_FILES
-}
-
-tally() {
-  awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$1"
-}
 
 run_ci "$@"

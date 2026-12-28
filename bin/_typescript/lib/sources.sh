@@ -30,11 +30,10 @@ is_stray_test() {
 
 is_source() {
   ! is_node_setting "$1" || return 1
+  ! is_stray_test "$1" || return 1
   case "$1" in
     tests/* | e2e/* | dist/* | public/* | coverage/*) return 1 ;;
     *.d.ts | *.d.mts | *.d.cts) return 1 ;;
-    *.test.[jt]s | *.test.[cm][jt]s | *.test.[jt]sx) return 1 ;;
-    *.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) return 1 ;;
     *.[jt]s | *.[cm][jt]s | *.[jt]sx) return 0 ;;
     *) return 1 ;;
   esac
@@ -52,29 +51,23 @@ test_for_source() {
   echo "tests/${rel}.test.${1##*.}"
 }
 
-source_for_test() {
+source_candidates() {
   local rel="${1#tests/}" base ext
   rel="${rel%.test.*}"
   for base in "src/${rel}" "${rel}"; do
     for ext in "${1##*.}" "${SCRIPT_EXTS[@]}"; do
-      if [ -f "${base}.${ext}" ] && is_source "${base}.${ext}"; then
-        echo "${base}.${ext}"
-        return
-      fi
+      printf '%s\n' "${base}.${ext}"
     done
   done
-  echo "src/${rel}.ts"
 }
 
-sources_of_twin() {
-  local rel="${1#tests/}" base ext
-  rel="${rel%.test.*}"
-  for base in "src/${rel}" "${rel}"; do
-    for ext in "${SCRIPT_EXTS[@]}"; do
-      if [ -f "${base}.${ext}" ] && is_source "${base}.${ext}" && [ "$(test_for_source "${base}.${ext}")" = "$1" ] &&
-        ! in_sibling_app "${base}.${ext}"; then
-        echo "${base}.${ext}"
-      fi
-    done
-  done
+source_for_test() {
+  local rel="${1#tests/}" name
+  while IFS= read -r name; do
+    if [ -f "$name" ] && is_source "$name"; then
+      echo "$name"
+      return
+    fi
+  done < <(source_candidates "$1")
+  echo "src/${rel%.test.*}.ts"
 }

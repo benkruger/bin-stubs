@@ -106,12 +106,3 @@ source_for_test() {
   done < <(source_candidates "$1")
   echo ""
 }
-
-sources_of_twin() {
-  local s
-  while IFS= read -r s; do
-    if [ -f "$s" ] && is_source "$s" && [ "$(test_for_source "$s")" = "$1" ]; then
-      echo "$s"
-    fi
-  done < <(source_candidates "$1" | awk '!seen[$0]++')
-}

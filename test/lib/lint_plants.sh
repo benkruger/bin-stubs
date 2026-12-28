@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language language_cases node_helpers open plants seeds svelte_plants
+
 section_lint_plants() {
   local lang="$1" app
   committed_app

@@ -5,5 +5,4 @@ set -euo pipefail
 toolchain_ready
 # shellcheck source=../lib/newest.sh
 . "$here/../lib/newest.sh"
-cd "$(packages_home npm "$root")"
-install_once "npm $(pwd -P)" npm_newest npm update
+newest_packages "$root"

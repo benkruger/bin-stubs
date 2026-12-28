@@ -66,16 +66,6 @@ message() {
   printf '%s\n\ntl;dr\n\nA test needs it.\n\n- notes.md: One more line.\n' "$1"
 }
 
-hook_on() {
-  LAST_LOG="$(mktemp "$WORK/hook.XXXXXX")"
-  if jq -n --arg c "$1" "{tool_input:{command:\$c}}" |
-    "$BIN_STUBS/.claude/hooks/require-bin" >"${LAST_LOG}" 2>&1; then
-    LAST_RC=0
-  else
-    LAST_RC=$?
-  fi
-}
-
 assert_rc() {
   [ "${LAST_RC}" -eq "$1" ] || die "exit ${LAST_RC}, expected $1 — ${2:-command}"
 }
@@ -96,29 +86,6 @@ copy_dir() {
 clone_dir() {
   perl -e 'exit($^O eq "darwin" && syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)' "$1" "$2" 2>/dev/null ||
     cp -cR "$1" "$2" 2>/dev/null || cp -R "$1" "$2"
-}
-
-test_clone_dir() {
-  say "a copy of a folder is whole, made in one call on a Mac and file by file elsewhere"
-  local from="$WORK/original" stubs="$WORK/stubs" how
-  mkdir -p "$from/deep" "$stubs/clone" "$stubs/files"
-  printf '#!/usr/bin/env bash\n' >"$from/deep/tool"
-  chmod +x "$from/deep/tool"
-  ln -s deep/tool "$from/link"
-  for how in clone files; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo ran >>\"$WORK/$how.ran\"" 'exit 1' >"$stubs/$how/tool"
-    chmod +x "$stubs/$how/tool"
-  done
-  mv "$stubs/clone/tool" "$stubs/clone/cp"
-  mv "$stubs/files/tool" "$stubs/files/perl"
-  ! on_mac || PATH="$stubs/clone:$PATH" clone_dir "$from" "$WORK/clone-copy"
-  [ ! -e "$WORK/clone.ran" ] || die "a Mac copied a folder file by file"
-  PATH="$stubs/files:$PATH" clone_dir "$from" "$WORK/files-copy"
-  [ -e "$WORK/files.ran" ] || die "the copy never tried one call"
-  for how in "$WORK"/*-copy; do
-    diff -r "$from" "$how" >&2 || die "${how##*/} differs from its folder"
-    [ -x "$how/deep/tool" ] && [ -L "$how/link" ] || die "${how##*/} lost a mode or a link"
-  done
 }
 
 SHIPPED="${BASH_SOURCE[0]%/*}/../.."
@@ -187,7 +154,7 @@ stub_npm_install() {
 }
 
 clean_audits() {
-  local tool real package
+  local tool real
   mkdir -p "$WORK/audits"
   for tool in uv cargo bundle; do
     real="$(command -v "$tool")" || continue
@@ -200,12 +167,9 @@ exec "$real" "\$@"
 EOF
     chmod +x "$WORK/audits/$tool"
   done
+  real="$(command -v npm)"
   PATH="$WORK/audits:$PATH"
-  real="$(command -v npm)" || return 0
-  mkdir -p "$WORK/npm/bin"
-  package="$(perl -MCwd=abs_path -MFile::Basename=dirname -e 'print dirname(dirname(abs_path($ARGV[0]))), "/package.json"' "$real")"
-  [ ! -f "$package" ] || cp "$package" "$WORK/npm/package.json"
-  cat >"$WORK/npm/bin/npm" <<EOF
+  cat >"$WORK/audits/npm" <<EOF
 #!/usr/bin/env bash
 if [ "\${1:-}" = audit ] && [ -z "\${REAL_AUDIT:-}" ]; then
   echo "found 0 vulnerabilities"
@@ -213,8 +177,7 @@ if [ "\${1:-}" = audit ] && [ -z "\${REAL_AUDIT:-}" ]; then
 fi
 exec "$real" "\$@"
 EOF
-  chmod +x "$WORK/npm/bin/npm"
-  PATH="$WORK/npm/bin:$PATH"
+  chmod +x "$WORK/audits/npm"
 }
 
 shipped_shellcheck() {
@@ -254,32 +217,6 @@ exec "$real" "${args[@]}"
 STUB
   chmod +x "$WORK/shellcheck/shellcheck"
   PATH="$WORK/shellcheck:$PATH"
-}
-
-test_shipped_shellcheck() {
-  say "a test repo's shellcheck leaves the unchanged shipped scripts to this repo's own lint, and no other script"
-  mkdir -p bin/lib
-  cp "$SHIPPED/bin/lib/tmp.sh" bin/lib/
-  expect_ok shellcheck bin/lib/tmp.sh
-  [ ! -s "${LAST_LOG}" ] || die "shellcheck ran on a shipped script"
-  printf '%s\n' "echo \$1" >>bin/lib/tmp.sh
-  expect_fail shellcheck -x bin/lib/tmp.sh
-  grep -q "SC2086" "${LAST_LOG}" || die "a shipped script a test changed went unchecked"
-  cp "$SHIPPED/bin/lib/tmp.sh" bin/lib/
-  printf 'enable=require-variable-braces\n' >.shellcheckrc
-  expect_fail shellcheck bin/lib/tmp.sh
-  grep -q "SC2250" "${LAST_LOG}" || die "a .shellcheckrc a test planted reached no shipped script"
-}
-
-test_fake_npm_version() {
-  say "the fake npm holds the real one's package.json, so its version is read, not asked for"
-  local npm
-  npm="$(command -v npm)"
-  mkdir -p "$WORK/named"
-  cp -R "${npm%/npm}" "$WORK/named/bin"
-  jq '.version = "99.0.0"' "${npm%/bin/npm}/package.json" >"$WORK/named/package.json"
-  assert_eq "$(PATH="$WORK/named/bin:$PATH" bash -c '. "$1"; pm_version npm' _ "$BIN_STUBS/bin/_javascript/lib/toolchain.sh")" \
-    "99.0.0" "the version the gate reads from the fake npm"
 }
 
 passes_of() {
@@ -401,36 +338,6 @@ mac_only() {
   on_mac && return 0
   printf '%s: skipped, the computer is not a Mac\n' "$1"
   return 1
-}
-
-fake_uname() {
-  local fake="$WORK/uname-$1"
-  mkdir -p "$fake"
-  printf '%s\n' '#!/usr/bin/env bash' "echo $1" >"$fake/uname"
-  chmod +x "$fake/uname"
-  printf '%s\n' "$fake"
-}
-
-mac_only_case() {
-  local fake script="$WORK/mac-only-$1"
-  fake="$(fake_uname "$1")"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'mac_only test_named' >"$script"
-  chmod +x "$script"
-  run_log env PATH="$fake:$PATH" "$script"
-}
-
-test_mac_only_on_mac() {
-  say "on a Mac a Mac-only test runs and prints nothing"
-  mac_only_case Darwin
-  assert_rc 0 "mac_only on a Mac"
-  assert_eq "$(cat "${LAST_LOG}")" "" "what mac_only prints on a Mac"
-}
-
-test_mac_only_off_mac() {
-  say "off a Mac a Mac-only test prints one skip line"
-  mac_only_case Linux
-  assert_rc 1 "mac_only on Linux"
-  assert_eq "$(cat "${LAST_LOG}")" "test_named: skipped, the computer is not a Mac" "what mac_only prints on Linux"
 }
 
 summary() { tail -n 20 "${LAST_LOG}"; }

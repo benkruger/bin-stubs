@@ -2,30 +2,14 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-# shellcheck source=../lib/gate.sh
-. "$here/../lib/gate.sh"
+# shellcheck source=../lib/node-gate.sh
+. "$here/../lib/node-gate.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 # shellcheck source=lib/mocha.sh
 . "$here/lib/mocha.sh"
-# shellcheck source=../lib/playwright.sh
-. "$here/../lib/playwright.sh"
 
-AUDIT_TOOL="npm audit"
-AUDIT_FINDS="a moderate or worse advisory"
-CHANGED_TESTS=sources
-EVERY_RUN=(--settings)
-STEP_WARNINGS="$NODE_WARNINGS"
 BUILD_FLAGS=(--all)
-TEST_FLAGS=(--all)
-
-setup_files() {
-  SETUP_FILES="$(
-    script_setup_files
-    playwright_setup_files
-  )"
-  export SETUP_FILES
-}
 
 tally() {
   awk '($1 == "ℹ" || $1 == "#") && $2 == "pass" { n = $3 } END { if (n != "") print n " passed" }' "$1"

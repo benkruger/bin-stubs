@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load seeds_node
+
 seed_svelte() {
   local app="$1"
   node_app "$app" @sveltejs/vite-plugin-svelte @testing-library/svelte eslint-plugin-svelte globals jsdom \

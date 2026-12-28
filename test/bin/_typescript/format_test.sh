@@ -2,4 +2,6 @@
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+load language
+
 language_sections typescript root

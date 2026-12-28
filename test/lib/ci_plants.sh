@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language node_gate seeds
+
 section_ci_plants() {
   local lang="$1" app spec warning
   committed_app

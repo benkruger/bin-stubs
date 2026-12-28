@@ -61,6 +61,13 @@ playwright_setup_files() {
   done < <(git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')
 }
 
+setup_files() {
+  SETUP_FILES="$(
+    runner_setup_files
+    playwright_setup_files
+  )"
+}
+
 playwright_findings() {
   local path home out
   local configs=() specs=()

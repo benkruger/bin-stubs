@@ -32,6 +32,16 @@ hold_row() {
   return 1
 }
 
+sources_of_twin() {
+  local name
+  while IFS= read -r name; do
+    if [ -f "$name" ] && is_source "$name" && [ "$(test_for_source "$name")" = "$1" ] &&
+      ! in_sibling_app "$name"; then
+      printf '%s\n' "$name"
+    fi
+  done < <(source_candidates "$1" | awk '!seen[$0]++')
+}
+
 one_source_each() {
   local src twin owners shared=()
   for src in ${REQUIRED[@]+"${REQUIRED[@]}"}; do

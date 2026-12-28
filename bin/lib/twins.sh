@@ -5,7 +5,15 @@
 
 needs_twin() { return 0; }
 needs_source() { return 0; }
+holds_test() { return 0; }
 kept() { is_source "$2" || is_test "$2" || is_stray_test "$2"; }
+
+has_test_call() {
+  grep -qE "$2" "$1" || {
+    echo "bin/test: $1 holds no test" >&2
+    return 1
+  }
+}
 
 listed() {
   local want="$1" held
@@ -152,6 +160,9 @@ report_twins() {
   for path in ${STRAYS[@]+"${STRAYS[@]}"}; do
     stray "$path"
     short=1
+  done
+  for path in ${TWINS[@]+"${TWINS[@]}"}; do
+    holds_test "$path" || short=1
   done
   return "$short"
 }

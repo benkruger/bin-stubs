@@ -1,27 +1,5 @@
 #!/usr/bin/env bash
 
-plant_ok_configs() {
-  local cfg="$1"
-  mkdir -p "$cfg/.cargo" "$cfg/table" "$cfg/cfgs"
-  printf '[package]\nname = "app"\n\n[lints.clippy.pedantic]\nlevel = "deny"\npriority = -1\n\n[lints.rust.unexpected_cfgs]\nlevel = "warn"\ncheck-cfg = [%s]\n' \
-    "'cfg(coverage_nightly)'" >"$cfg/table/Cargo.toml"
-  printf '[package]\nname = "app"\n\n[lints.rust.unexpected_cfgs]\nlevel = "deny"\npriority = -1\ncheck-cfg = ["cfg(tokio_unstable)"]\n' \
-    >"$cfg/cfgs/Cargo.toml"
-  printf '{ "%sschema": "x", "files": { "maxSize": 2000000 }, "formatter": { "indentStyle": "space" }, "assist": { "actions": { "source": { "organizeImports": "on" } } }, "linter": { "enabled": true, "rules": { "preset": "all", "style": "error" } } }\n' "\$" >"$cfg/biome.json"
-  printf '%s\n' 'import base from "@eslint/js";' 'import svelte from "eslint-plugin-svelte";' '' \
-    'export default [{ files: ["**/*.ts"], extends: [base, svelte.configs.recommended], rules: {' \
-    '  "no-console": "error", eqeqeq: "error", "@typescript-eslint/no-explicit-any": 2, "svelte/no-at-html-tags": "error",' '} }];' \
-    >"$cfg/eslint.config.js"
-  printf 'plugins:\n  - rubocop-rails\nAllCops:\n  NewCops: enable\n  SuggestExtensions: false\nStyle/Documentation:\n  Enabled: false\nStyle/Copyright:\n  Enabled: true\n' >"$cfg/.rubocop.yml"
-  printf 'max_width = 100\n' >"$cfg/rustfmt.toml"
-  printf '[build]\nrustflags = ["-C", "target-cpu=native"]\n' >"$cfg/.cargo/config.toml"
-  printf '#[derive(Debug)]\npub struct Probe;\n\n#[must_use]\npub fn probe() -> u8 {\n    1\n}\n' >"$cfg/probe.rs"
-  printf '[package]\nname = "app"\n\n[lints.clippy]\npedantic = { level = "deny", priority = -1 }\n' >"$cfg/Cargo.toml"
-  printf '[project]\nname = "app"\n\n[tool.ruff]\nline-length = 100\n\n[tool.ruff.format]\nquote-style = "double"\n\n[tool.ruff.lint]\nextend-select = ["ALL"]\n\n[tool.mypy]\npython_version = "3.12"\nplugins = ["pydantic.mypy"]\n' >"$cfg/pyproject.toml"
-  printf '{ "lineLength": 100, "rules": { "AlwaysUseLowerCamelCase": true } }\n' >"$cfg/.swift-format"
-  printf 'source-path=SCRIPTDIR\n' >"$cfg/.shellcheckrc"
-}
-
 plant_bad_configs() {
   local cfg="$1" repo="$2" dir mdtoken pytoken rbtoken
   for dir in files formatter assist variable local package dynamic require .cargo mypy \
@@ -232,57 +210,4 @@ check_guard_branches() {
     grep -qF "guards: $msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "a guard branch passed its planted violation:$missed"
-}
-
-pin_names() {
-  local app="$1"
-  if [ -f "$app/package.json" ]; then
-    jq -r '((.dependencies // {}), (.devDependencies // {}) | to_entries[] | select(.value != "latest") | .key),
-      ((.overrides // {}) | keys[])' "$app/package.json"
-  fi
-  if [ -f "$app/pyproject.toml" ]; then
-    grep -oE '"[A-Za-z0-9_.-]+[^";]*(==|<|~=)[^"]*"' "$app/pyproject.toml" |
-      sed -E 's/^"([A-Za-z0-9_.-]+).*/\1/' || true
-  fi
-  if [ -f "$app/Gemfile" ]; then
-    sed -nE "s/^[[:space:]]*gem ['\"]([^'\"]+)['\"], *['\"].*/\1/p" "$app/Gemfile"
-  fi
-}
-
-pin_findings() {
-  local checks="$1" app name
-  shift
-  for app in "$@"; do
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      grep -qxF -- "pins=$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
-    done < <(pin_names "$app" | sort -u)
-  done
-}
-
-test_pins() {
-  say "every pin a test app makes has a dated check"
-  local lang found found_name want="" root
-  root="$(cd "$HERE/.." && pwd)"
-  for lang in typescript svelte javascript python rails; do
-    "seed_$lang" "$WORK/pins/$lang"
-  done
-  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
-  [ -z "$found" ] || die "$found"
-  copy_dir "$root/checks" "$WORK/pin-checks"
-  rm "$WORK/pin-checks/typescript-6.0"
-  assert_eq "$(pin_findings "$WORK/pin-checks" "$WORK/pins/typescript")" \
-    "typescript pins typescript with no check in checks/ naming it" "a pin whose own check is gone"
-  jq '.overrides["left-pad"] = "1.0.0" | .devDependencies["@biomejs/biome"] = "^2.0.0" | .dependencies["is-odd"] = "1.0.0"' \
-    "$WORK/pins/javascript/package.json" >"$WORK/pins.json"
-  mv "$WORK/pins.json" "$WORK/pins/javascript/package.json"
-  perl -pi -e 's/"ruff>=0.8"/"ruff==0.8"/; s/"mypy>=2.4"/"mypy~=2.4"/; s/"pytest>=8"/"pytest>=8,<9"/;
-    s/(dev = \[)/$1"tomli>=1.1; python_version < \x273.11\x27", /' "$WORK/pins/python/pyproject.toml"
-  printf '%s\n' "gem 'rack', '< 3'" 'gem "json", "2.0.0"' "  gem 'thor', '1.0.0'" >>"$WORK/pins/rails/Gemfile"
-  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
-  for found_name in "javascript @biomejs/biome" "javascript is-odd" "javascript left-pad" \
-    "python mypy" "python pytest" "python ruff" "rails json" "rails rack" "rails thor"; do
-    want+="${found_name% *} pins ${found_name#* } with no check in checks/ naming it"$'\n'
-  done
-  assert_eq "$found" "${want%$'\n'}" "pins with no check"
 }

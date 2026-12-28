@@ -184,13 +184,11 @@ if [ "${#sources[@]}" -gt 0 ]; then
     fi
   done <<<"$rows"
 fi
-[ "$short" -eq 0 ] || exit 1
 measured="${#sources[@]}"
 
-orphan=0
 for t in ${strays[@]+"${strays[@]}"}; do
   stray "$t"
-  orphan=1
+  short=1
 done
 while IFS= read -r t; do
   t="${t#./}"
@@ -203,8 +201,9 @@ while IFS= read -r t; do
   src="$(source_for_test "$t")"
   if [ ! -f "$src" ]; then
     echo "bin/test: no source for test $t → $src" >&2
-    orphan=1
+    short=1
   fi
+  has_test_call "$t" 'def test_|^[[:space:]]*include |(^|[^[:alnum:]_.])(test|it|should|specify)[ (]' || short=1
 done < <(tests_to_check "$@")
-[ "$orphan" -eq 0 ] || exit 1
+[ "$short" -eq 0 ] || exit 1
 echo "bin/test: coverage bar held on $measured source(s)"

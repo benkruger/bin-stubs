@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language node_files plants seeds svelte_plants test_plants
+
 section_build_plants() {
   local lang="$1" app msg
   committed_app

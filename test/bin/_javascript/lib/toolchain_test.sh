@@ -2,5 +2,8 @@
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
-language_sections typescript toolchain audit
-run_tests test_javascript_checked_once test_node_toolchain_missing test_npm_links test_npm_workspace
+load toolchain
+
+test_javascript_checked_once() { checked_once javascript; }
+
+run_tests test_javascript_checked_once

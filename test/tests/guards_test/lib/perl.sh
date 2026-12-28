@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
 
-plant() {
-  mkdir -p "$(dirname "$1")"
-  printf '%s\n' "${@:2}" >"$1"
-}
-
-finds() {
-  local tool="$1" file="$2" want="$3"
-  assert_eq "$(perl "$BIN_STUBS/tests/lib/$tool.pl" "$file" | sed "s|^$file:||" | tr '\n' ' ')" "$want" "what $tool.pl finds in ${file##*/}"
-}
-
 test_time_limit_flags() {
   say "the guards find a time limit a test command sets, wherever a repo writes it, and no other command's"
   local dir="$WORK/limits"
@@ -79,21 +69,4 @@ test_js_call_forms() {
   local dir="$WORK/calls"
   plant "$dir/a.test.ts" 'test.beforeEach(ctx => { ctx.skip(); });' 'test("c", () => {});'
   assert_eq "$(perl "$BIN_STUBS/tests/lib/js-test-calls.pl" "$dir/a.test.ts")" "skip $dir/a.test.ts:1" "what js-test-calls.pl finds"
-}
-
-toml_kinds() {
-  perl -e 'require shift; print join(" ", map { "$_->{path}[0]=$_->{type}" } toml_file(shift)), "\n"' "$BIN_STUBS/bin/lib/toml.pl" "$1"
-}
-
-test_toml_forms() {
-  say "the TOML reader reads every kind of key and value, and refuses a line with no key or a version with no quotes"
-  local file="$WORK/a.toml"
-  printf '%s\n' "'a' = '''x'''" '"b" = 1.5' 'c = true' 'd = """' 'x' '"""' >"$file"
-  assert_eq "$(toml_kinds "$file")" "a=string b=float c=bool d=string" "the kinds in a TOML file"
-  printf '= 1\n' >"$file"
-  expect_fail toml_kinds "$file"
-  grep -q "line 1: no key" "${LAST_LOG}" || die "the TOML reader did not name the line with no key"
-  printf 'version = 1.0.0\n' >"$file"
-  expect_fail toml_kinds "$file"
-  grep -q "line 1: no value" "${LAST_LOG}" || die "the TOML reader did not name the line with an unquoted version"
 }

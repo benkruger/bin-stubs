@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language seeds
+
 section_named() {
   local lang="$1" app
   committed_app

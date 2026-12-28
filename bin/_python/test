@@ -57,6 +57,10 @@ needs_source() {
   ! django_migration "$2"
 }
 
+holds_test() {
+  has_test_call "$1" '^[[:space:]]*(async )?def test|^class [[:alnum:]_]+\('
+}
+
 stray() {
   echo "bin/test: $1 is a pytest file outside tests/, which bin/test never runs" >&2
 }

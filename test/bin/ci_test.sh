@@ -2,4 +2,8 @@
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+load twins
+
+test_wrapper_ci() { wrapper_case ci; }
+
 run_tests test_wrapper_ci

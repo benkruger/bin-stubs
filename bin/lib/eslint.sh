@@ -3,6 +3,16 @@
 # shellcheck source=gated.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gated.sh"
 
+eslint_app() {
+  local path gated=()
+  list_files true "$@"
+  only_authored
+  for path in ${FILES[@]+"${FILES[@]}"}; do
+    is_ungated "$path" || is_bash_script "$path" || gated+=("$path")
+  done
+  [ "${#gated[@]}" -eq 0 ] || eslint_files "${gated[@]}"
+}
+
 eslint_files() {
   local logs rc=0 generated
   logs="$(tmp_dir bin-lib-eslint)"
@@ -22,7 +32,7 @@ eslint_files() {
       { name: "@eslint/css", exts: ["css"], configs: (css) => [{ ...css.configs.recommended, language: "css/css" }] },
     ];
     const component = [
-      { name: "@eslint/js", configs: (js) => [js.configs.recommended] },
+      kinds[0],
       { name: "eslint-plugin-svelte", configs: (svelte) => svelte.configs.recommended },
     ].map((kind) => ({ ...kind, exts: ["svelte"] }));
     const offOnly = (config) => ({ ...config, rules: Object.fromEntries(Object.entries(config.rules ?? {}).filter(([, level]) => level === "off")) });

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load language node_gate same_checks seeds_node seeds_svelte svelte_plants
+
 leaf() {
   local app="$1" lang="$2" script="$3"
   shift 3
@@ -270,100 +272,6 @@ seed_of() {
   esac
 }
 
-red_file() {
-  local app="$1" lang="$2"
-  case "$lang" in
-    svelte) idle_test red 0 >"$app/tests/red.test.js" ;;
-    typescript)
-      cat >"$app/tests/red.test.ts" <<'EOF'
-import { expect, test } from "vitest";
-
-test("red", () => {
-  expect(1).toBe(0);
-});
-EOF
-      ;;
-    javascript)
-      cat >"$app/tests/red.test.js" <<'EOF'
-import assert from "node:assert/strict";
-import test from "node:test";
-
-test("red", () => {
-  assert.equal(1, 0);
-});
-EOF
-      ;;
-    python)
-      cat >"$app/tests/test_red.py" <<'EOF'
-def test_red() -> None:
-    assert str(1) == "0"
-EOF
-      ;;
-    rails)
-      cat >"$app/test/red_test.rb" <<'EOF'
-# frozen_string_literal: true
-
-require 'test_helper'
-
-class RedTest < ActiveSupport::TestCase
-  test 'fails' do
-    assert_equal 1, 0
-  end
-end
-EOF
-      ;;
-    rust)
-      mkdir -p "$app/tests"
-      cat >"$app/tests/red.rs" <<'EOF'
-#[test]
-fn red() {
-    assert_eq!(1, 0);
-}
-EOF
-      ;;
-    ios)
-      cat >"$app/Tests/AppTests/RedTests.swift" <<'EOF'
-import Testing
-
-@Test func red() {
-  #expect(1 == 0)
-}
-EOF
-      ;;
-    shell)
-      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo red' >"$app/red"
-      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'exit 1' >"$app/test/red_test.sh"
-      chmod +x "$app/red" "$app/test/red_test.sh"
-      ;;
-  esac
-}
-
-orphan_file() {
-  local app="$1" lang="$2"
-  case "$lang" in
-    svelte) idle_test orphan 1 >"$app/tests/orphan.test.js" ;;
-    typescript)
-      printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("orphan", () => {' \
-        '  expect(1).toBe(1);' '});' >"$app/tests/orphan.test.ts"
-      ;;
-    javascript)
-      printf '%s\n' 'import assert from "node:assert/strict";' 'import test from "node:test";' '' \
-        'test("orphan", () => {' '  assert.equal(1, 1);' '});' >"$app/tests/orphan.test.js"
-      cp "$app/tests/orphan.test.js" "$app/tests/orphan_test.js"
-      ;;
-    python)
-      printf '%s\n' 'def test_orphan() -> None:' '    assert str(1) == "1"' >"$app/tests/test_orphan.py"
-      cp "$app/tests/test_orphan.py" "$app/tests/orphan_test.py"
-      ;;
-    rails)
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' \
-        'class OrphanTest < ActiveSupport::TestCase' "  test 'passes' do" '    assert true' \
-        '  end' 'end' >"$app/test/orphan_test.rb"
-      ;;
-    *) return 1 ;;
-  esac
-}
-
 twinless() {
   local app="$1" lang="$2" src twin body flag named words selector="" tests=tests cases=()
   case "$lang" in
@@ -439,54 +347,6 @@ twinless() {
   expect_ok leaf "$app" "$lang" test test/system
   grep -qE "^1 runs," "${LAST_LOG}" || die "$lang test given test/system ran none of its tests"
   rm -r "$app/test/system"
-}
-
-changed_readers() {
-  local app="$1" lang="$2" lib script calls log="$WORK/changed-calls" readers
-  case "$lang" in
-    typescript | svelte | python | rails) readers=" format lint test " ;;
-    javascript) readers=" format lint build test " ;;
-    ios | shell) readers=" format lint " ;;
-    *) readers=" " ;;
-  esac
-  lib="$(git -C "$app" rev-parse --show-toplevel)/bin/lib/deletions.sh"
-  cp "$lib" "$lib.real"
-  sed 's/^changed_files()/_changed_files_real()/' "$lib.real" >"$lib"
-  cat >>"$lib" <<EOF
-
-changed_files() {
-  printf 'call\n' >>"$log"
-  _changed_files_real "\$@"
-}
-EOF
-  for script in format lint build test; do
-    : >"$log"
-    run_log leaf "$app" "$lang" "$script"
-    calls="$(cat "$log")"
-    case "$readers" in
-      *" $script "*) assert_eq "$calls" "call" "the times $lang $script given no path read changed_files" ;;
-      *) assert_eq "$calls" "" "the times $lang $script given no path read changed_files" ;;
-    esac
-  done
-  mv "$lib.real" "$lib"
-}
-
-listing_counter() {
-  local dir="$WORK/listing-counter" real
-  if [ ! -x "$dir/git" ]; then
-    real="$(command -v git)"
-    mkdir -p "$dir"
-    cat >"$dir/git" <<EOF
-#!/usr/bin/env bash
-case " \$* " in
-  *" diff "*) printf 'diff\n' >>"\$LISTING_LOG" ;;
-  *" ls-files -z --others --exclude-standard -- . "*) printf 'others\n' >>"\$LISTING_LOG" ;;
-esac
-exec "$real" "\$@"
-EOF
-    chmod +x "$dir/git"
-  fi
-  printf '%s\n' "$dir"
 }
 
 deleted_change() {
@@ -769,7 +629,8 @@ EOF
 }
 
 lint_plant_of() {
-  source_plant="" source_body="" lint_twin="" lint_twin_body=""
+  export source_plant="" source_body=""
+  lint_twin="" lint_twin_body=""
   case "$1" in
     typescript)
       lint_plant=src/unused.ts
@@ -839,7 +700,7 @@ lint_plant_of() {
 }
 
 changed_checks() {
-  local app="$1" lang="$2" lint_plant lint_body lint_find lint_twin lint_twin_body source_plant source_body
+  local app="$1" lang="$2" lint_plant lint_body lint_find lint_twin lint_twin_body
   lint_plant_of "$lang"
   mkdir -p "$app/$(dirname "$lint_plant")"
   printf '%s\n' "$lint_body" >"$app/$lint_plant"
@@ -862,28 +723,6 @@ changed_checks() {
   assert_rc 2 "$lang format given an unknown flag"
   grep -qxF "bin/format: unknown argument: --chek" "${LAST_LOG}" || die "$lang format took an unknown flag as a path"
   rm -f "$app/$lint_plant" "$app/${lint_twin:-$lint_plant}"
-}
-
-whole_app() {
-  local app="$1" lang="$2" lint_plant lint_body lint_find lint_twin lint_twin_body source_plant source_body
-  lint_plant_of "$lang"
-  mkdir -p "$app/$(dirname "$lint_plant")"
-  printf '%s\n' "$lint_body" >"$app/$lint_plant"
-  [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
-  git -C "$app" add -- "$lint_plant"
-  git -C "$app" commit -q -m "lint plant"
-  expect_fail leaf_only lint "$app" "$lang" ci --force
-  grep -qF "$lint_find" "${LAST_LOG}" || die "$lang ci did not lint a committed file"
-  git -C "$app" rm -qf -- "$lint_plant"
-  git -C "$app" commit -q -m "lint plant gone"
-  [ -n "${source_plant:-}" ] || return 0
-  printf '%s\n' "$source_body" >"$app/$source_plant"
-  git -C "$app" add -- "$source_plant"
-  git -C "$app" commit -q -m "source plant"
-  expect_fail leaf_only test "$app" "$lang" ci --force
-  grep -qF "no mirrored test for $source_plant" "${LAST_LOG}" || die "$lang ci did not test a committed source"
-  git -C "$app" rm -qf -- "$source_plant"
-  git -C "$app" commit -q -m "source plant gone"
 }
 
 source_rules() {
@@ -1260,34 +1099,13 @@ brakeman_plant() {
 }
 
 nvm_stub() {
-  local dir="$1" node
-  node="$(command -v node)"
-  mkdir -p "$dir/bin"
-  cat >"$dir/bin/node" <<EOF
-#!/usr/bin/env bash
-if [ "\${1:-}" = --version ]; then
-  echo v1.0.0
-  exit 0
-fi
-exec "$node" "\$@"
-EOF
-  chmod +x "$dir/bin/node"
+  local dir="$1"
+  node_saying "$dir/bin" 1.0.0
   cat >"$dir/nvm.sh" <<EOF
 nvm() {
   [ "\$*" = "use 1.0.0" ] && PATH="$dir/bin:\$PATH"
 }
 EOF
-}
-
-mode_file_of() {
-  case "$1" in
-    typescript | javascript | svelte) printf '%s\n' package.json ;;
-    python) printf '%s\n' pyproject.toml ;;
-    rails) printf '%s\n' Gemfile ;;
-    rust) printf '%s\n' Cargo.toml ;;
-    ios) printf '%s\n' Package.swift ;;
-    shell) printf '%s\n' notes ;;
-  esac
 }
 
 decoy_coverage() {

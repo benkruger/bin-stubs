@@ -14,13 +14,11 @@ packages_check "$root" || exit 1
 . "$here/lib/sources.sh"
 # shellcheck source=lib/mocha.sh
 . "$here/lib/mocha.sh"
-# shellcheck source=../lib/playwright.sh
-. "$here/../lib/playwright.sh"
-SETUP_FILES="$(
-  script_setup_files
-  playwright_setup_files
-)"
-export SETUP_FILES
+setup_files
+
+holds_test() {
+  has_test_call "$1" '(^|[^[:alnum:]_.])(test|it|specify|assert|expect)[.(]|[.]run\('
+}
 
 read_words javascript "$@"
 for arg in ${SPLIT_WORDS[@]+"${SPLIT_WORDS[@]}"}; do

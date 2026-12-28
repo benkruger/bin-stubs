@@ -4,8 +4,6 @@
 . "${BASH_SOURCE[0]%/*}/c8.sh"
 # shellcheck source=workspace.sh
 . "${BASH_SOURCE[0]%/*}/workspace.sh"
-# shellcheck source=playwright.sh
-. "${BASH_SOURCE[0]%/*}/playwright.sh"
 # shellcheck source=setup-files.sh
 . "${BASH_SOURCE[0]%/*}/setup-files.sh"
 
@@ -58,10 +56,7 @@ settings_held() {
 vitest_files() {
   local lang="$1" dir src passed run left_out rc=0 ratchet=0
   shift
-  SETUP_FILES="$(
-    vitest_setup_files
-    playwright_setup_files
-  )"
+  setup_files
   read_words "$lang" "$@"
   name_targets
   collect_twins

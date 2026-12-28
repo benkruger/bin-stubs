@@ -2,4 +2,6 @@
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-language_sections ios smoke same_checks xcode
+load same_checks smoke
+
+language_sections ios smoke same_checks

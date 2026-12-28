@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load node_files node_helpers plants seeds seeds_svelte
+
 component() {
   local script="$1" markup="$2"
   [ -z "$script" ] || printf '<script%s>\n  %s\n</script>\n\n' "${3:-}" "$script"
@@ -165,94 +167,4 @@ svelte_root_types() {
   mv "$WORK/uses.plant" "$app/src/Uses.svelte"
   expect_fail leaf "$app" svelte build
   grep -q "src/Uses.svelte.*missingGlobal" "${LAST_LOG}" || die "a root svelte app's build passed a name no type package declares"
-}
-
-svelte_apps() {
-  local dir spec want
-  dir="$(mktemp -d "$WORK/app.XXXXXX")"
-  for spec in 'svelte { "dependencies": { "svelte": "5" } }' 'svelte { "devDependencies": { "svelte": "5" } }' \
-    'svelte { "peerDependencies": { "svelte": "5" } }' 'javascript { "devDependencies": { "svelte-check": "4" } }' \
-    'javascript { "name": "svelte" }' 'javascript { "dependencies":'; do
-    want="${spec%% *}"
-    printf '%s\n' "${spec#* }" >"$dir/package.json"
-    assert_eq "$(app_language "$dir")" "$want" "the language of an app whose package.json is ${spec#* }"
-  done
-  printf '{ "devDependencies": { "svelte": "5" } }\n' >"$dir/package.json"
-  : >"$dir/tsconfig.json"
-  assert_eq "$(app_language "$dir")" svelte "the language of a Svelte app with a tsconfig.json"
-}
-
-tsconfig_probe() {
-  bash -c '. "$1"; "${@:2}"' _ "$BIN_STUBS/bin/lib/tsconfig.sh" "$@" 2>&1
-}
-
-test_tsconfig() {
-  say "the shared tsconfig checks name what loosens the types and where types are looked up"
-  local config="$WORK/shown.json" dir
-  printf '{ "compilerOptions": { "strict": true, "skipLibCheck": true } }\n' >"$config"
-  assert_eq "$(tsconfig_probe tsconfig_loose "$config")" "" "a strict tsconfig"
-  run_log tsconfig_probe skipped_declarations "$config" src/a.ts src/b.d.ts
-  assert_rc 1 "an app's own declarations under skipLibCheck"
-  assert_eq "$(cat "${LAST_LOG}")" "bin/build: skipLibCheck skips the app's own src/b.d.ts" "what it printed"
-  run_log tsconfig_probe skipped_declarations "$config" src/a.ts
-  assert_rc 0 "an app with no declarations of its own"
-  printf '{ "compilerOptions": {} }\n' >"$config"
-  mkdir -p "$WORK/tsc"
-  saying "$WORK/tsc/5" 'echo "Version 5.9.3"'
-  saying "$WORK/tsc/6" 'echo "Version 6.0.3"'
-  assert_eq "$(tsconfig_probe tsconfig_loose "$config" "$WORK/tsc/5")" "bin/build: tsconfig turns type checking down: strict is not true" \
-    "a tsconfig that leaves strict out under TypeScript 5"
-  assert_eq "$(tsconfig_probe tsconfig_loose "$config" "$WORK/tsc/6")" "" "the same tsconfig under TypeScript 6, where strict is on when left out"
-  run_log tsconfig_probe skipped_declarations "$config" src/b.d.ts
-  assert_rc 0 "an app's own declarations tsc checks"
-  mkdir -p "$WORK/lookup" "$WORK/typed/node_modules/@types/plant"
-  dir="$(cd "$WORK/typed" && tsconfig_probe type_lookup_dir "$WORK/lookup")"
-  [ -d "$dir/node_modules/@types/plant" ] || die "the type lookup folder does not reach the app's node_modules"
-}
-
-svelte_notes() {
-  cat >"$1/C.svelte" <<'EOF'
-<script module>
-  // flagged
-  const url = "http://x";
-</script>
-
-<script
-  lang="ts"
-  generics="T extends Map<string, number>"
->
-  let { a, items } = $props(); /* flagged */
-  const near = `${a} // not`;
-</script>
-
-<!-- flagged -->
-<!-- flagged where it starts
-  and nowhere else
--->
-<a href="http://x" title="it's // fine">don't // stop, a < b /* nor this */</a>
-<a href=//x.example>plain</a>
-{#if a / 2 > 1}
-  <button type="button" onclick={() => pick(a) /* flagged */}>{a.replace("/", "//")}</button>
-{:else if a}
-  <p class="big {a ? '//' : `${a}//`}">{@html a}</p>
-{/if}
-{#each items as item (item)}
-  <input value={item} />
-  <!-- flagged after an unclosed tag -->
-{/each}
-<div class="x">
-  {a // flagged inside an expression
-  }
-</div>
-
-<style>
-  a {
-    background: url(http://x);
-    /* flagged */
-  }
-</style>
-EOF
-  printf '%s\n' '<p>a</p>' "<!-- svelte-""ignore a11y_missing_attribute -->" '<img src="a.png" />' '<script>' \
-    "  // svelte-""ignore state_referenced_locally" '</script>' >"$1/quiet.svelte"
-  printf '%s\n' 'export default {' "  compilerOptions: { warning""Filter: () => false }," '};' >"$1/svelte.config.js"
 }

@@ -4,6 +4,8 @@
 . "${BASH_SOURCE[0]%/*}/../../lib/script-words.sh"
 # shellcheck source=../../lib/workspace.sh
 . "${BASH_SOURCE[0]%/*}/../../lib/workspace.sh"
+# shellcheck source=../../lib/playwright.sh
+. "${BASH_SOURCE[0]%/*}/../../lib/playwright.sh"
 
 SCRIPT_RUNS="$SCRIPT_WORDS"'
     import { existsSync, readFileSync, realpathSync, writeSync } from "node:fs";
@@ -28,7 +30,7 @@ SCRIPT_RUNS="$SCRIPT_WORDS"'
     const mochas = file ? runs(/^(?:_|ts-)?mocha$/).map((words) => words.slice(1)) : [];
 '
 
-script_setup_files() {
+runner_setup_files() {
   node --input-type=module -e "$SCRIPT_RUNS"'
     import { spawnSync } from "node:child_process";
     const own = realpathSync(".");

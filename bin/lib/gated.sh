@@ -8,11 +8,13 @@ is_npm_lockfile() {
 }
 
 is_ungated() {
-  local name="${1##*/}" entry
-  for entry in "${UNGATED_NAMES[@]}"; do
-    [ "$name" = "$entry" ] && return 0
-  done
-  return 1
+  case "$1" in
+    *.md | tests/lib/*.pl | bin/*.pl | bin/*.txt) return 0 ;;
+  esac
+  case "${1##*/}" in
+    .gitignore | .gitattributes | .nvmrc | .ci-timeout | .ci-knobs | .editorconfig) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 is_bash_script() {

@@ -797,7 +797,7 @@ for path in "${files[@]}"; do
 done
 if [ "${#gate_scripts[@]}" -gt 0 ]; then
   while IFS= read -r path; do
-    grep -qx 'packages_check() {' "${path%/*}/lib/toolchain.sh" 2>/dev/null || continue
+    grep -qxE 'packages_check\(\) \{|\. .*/lib/node-toolchain\.sh"' "${path%/*}/lib/toolchain.sh" 2>/dev/null || continue
     fail "$path: never runs packages_check; every gate script but bin/dependencies does"
   done < <(grep_scan packages_check -LwE 'packages_check|run_ci' -- "${gate_scripts[@]}")
 fi

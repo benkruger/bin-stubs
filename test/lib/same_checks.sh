@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+load changed_ci language node_helpers node_sources seeds
+
 both_catch() {
   local what="$1" run said check=(leaf)
   [ "$2" = all ] || check=(leaf_only "$2")
