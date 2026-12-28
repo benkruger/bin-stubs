@@ -9,10 +9,6 @@ set -euo pipefail
 
 CHANGED_TESTS=whole
 
-lang_changed_files() {
-  changed_files .build
-}
-
 before_steps() {
   local pins=(.xcode-version) path
   while IFS= read -r -d '' path; do

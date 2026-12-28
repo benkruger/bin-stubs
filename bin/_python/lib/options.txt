@@ -2,7 +2,7 @@ value -p -o -W -c -k -m -r --override-ini --pythonwarnings --config-file --repor
 value --doctest-report --doctest-glob --lfnf --last-failed-no-failures --log-disable --maxfail --max-warnings
 value --junitxml --junit-xml --junitprefix --junit-prefix --ignore --ignore-glob --deselect --confcutdir
 value --import-mode --rootdir --basetemp --pastebin --durations --durations-min --verbosity --tb --show-capture
-value --color --code-highlight --assert --cache-show --debug --runpytest --log-level --log-format
+value --color --code-highlight --assert --cache-show --debug --log-level --log-format
 value --log-date-format --log-cli-level --log-cli-format --log-cli-date-format --log-file --log-file-mode
 value --log-file-level --log-file-format --log-file-date-format --log-auto-indent --cov --cov-report --cov-config
 value --cov-fail-under --cov-precision --cov-context

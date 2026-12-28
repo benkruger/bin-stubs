@@ -2,58 +2,37 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=lib/files.sh
 . "$here/lib/files.sh"
-swift_files "$@"
-[ "${#SWIFT_FILES[@]}" -gt 0 ] || exit 0
-files=("${SWIFT_FILES[@]}")
+list_files swift_file "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
+swift=("${FILES[@]}")
 
-mirror_check() {
-  local real copy dir differ file unformatted=0
-  real="$(pwd -P)"
-  copy="$mirror$real"
-  mkdir -p "$copy" || return 2
-  dir="$real"
-  while :; do
-    if [ -f "$dir/.swift-format" ]; then
-      { mkdir -p "$mirror$dir" && cp "$dir/.swift-format" "$mirror$dir/"; } || return 2
-    fi
-    [ -n "$dir" ] || break
-    dir="${dir%/*}"
-  done
-  app_files '*.swift-format' || return 2
-  printf '%s\0' "${files[@]}" ${APP_FILES[@]+"${APP_FILES[@]}"} |
-    tar -chf - --null -T - | tar -xf - -C "$copy" || return 2
-  (cd "$copy" && xcrun swift-format format --in-place --parallel "${files[@]}") 2>"$mirror/err" || return 2
-  differ="$(COPY="$copy" perl -e '
-    for my $file (@ARGV) {
-      open my $real, "<", $file or exit 2;
-      open my $formatted, "<", "$ENV{COPY}/$file" or exit 2;
-      local $/;
-      print "$file\n" if <$real> ne <$formatted>;
-    }' "${files[@]}")" || return 2
-  cat "$mirror/err" >&2
-  while IFS= read -r file; do
-    [ -n "$file" ] || continue
-    echo "bin/format: $file is not formatted (bin/format rewrites it)" >&2
-    unformatted=1
-  done <<<"$differ"
-  return "$unformatted"
+format_settings() {
+  [[ "$1" == *.swift-format ]]
 }
 
 if check_only; then
   mirror="$(tmp_dir bin-ios-format)"
-  rc=0
-  mirror_check || rc=$?
-  [ "$rc" -eq 2 ] || exit "$rc"
+  dir="$(pwd -P)"
+  copy="$mirror$dir"
+  mkdir -p "$copy"
+  while :; do
+    [ ! -f "$dir/.swift-format" ] || cp "$dir/.swift-format" "$mirror$dir/"
+    [ -n "$dir" ] || break
+    dir="${dir%/*}"
+  done
+  list_files format_settings --all
+  printf '%s\0' "${swift[@]}" ${FILES[@]+"${FILES[@]}"} | tar -chf - --null -T - | tar -xf - -C "$copy"
+  (cd "$copy" && xcrun swift-format format --in-place --parallel "${swift[@]}")
   unformatted=0
-  for file in "${files[@]}"; do
-    if ! xcrun swift-format format "$file" | cmp -s - "$file"; then
+  for file in "${swift[@]}"; do
+    cmp -s "$file" "$copy/$file" || {
       echo "bin/format: $file is not formatted (bin/format rewrites it)" >&2
       unformatted=1
-    fi
+    }
   done
   exit "$unformatted"
 fi
-xcrun swift-format format --in-place --parallel "${files[@]}"
+xcrun swift-format format --in-place --parallel "${swift[@]}"

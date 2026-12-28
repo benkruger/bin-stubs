@@ -17,7 +17,7 @@ SCRIPT_RUNS="$SCRIPT_WORDS"'
       const given = k === all.length - 1 ? [...words, ...passed] : words;
       const at = given.findIndex((word) => runner.test(word) || runner.test(basename(word)));
       if (at >= 0) return [given.slice(at)];
-      const tool = given.findIndex((word) => ["npm", "pnpm", "yarn", "bun"].includes(word));
+      const tool = given.indexOf("npm");
       if (tool < 0) return [];
       const rest = given.slice(tool + 1);
       if (rest[0] === "run") rest.shift();
@@ -25,7 +25,7 @@ SCRIPT_RUNS="$SCRIPT_WORDS"'
       if (typeof scripts[name] !== "string") return [];
       return runs(runner, scripts[name], rest.filter((word) => word !== "--"));
     });
-    const home = (require.resolve.paths("mocha") ?? []).map((folder) => join(folder, "mocha")).find((folder) => existsSync(folder));
+    const home = require.resolve.paths("mocha").map((folder) => join(folder, "mocha")).find((folder) => existsSync(folder));
     const file = home && ["cjs", "js"].map((ext) => join(home, "lib/cli/options." + ext)).find((path) => existsSync(path));
     const mochas = file ? runs(/^(?:_|ts-)?mocha$/).map((words) => words.slice(1)) : [];
 '

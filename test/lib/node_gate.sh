@@ -21,18 +21,10 @@ warning_test() {
   printf '%s\n' '' "test(\"$2\", () => {" "  Reflect.get(globalThis, \"process\").emitWarning($3);" '});' >>"$1"
 }
 
-node_spec_of() {
-  case "$1" in
-    typescript) printf 'tests/add.test.ts\n' ;;
-    javascript) printf 'tests/index.test.js\n' ;;
-    svelte) printf 'tests/Add.test.js\n' ;;
-  esac
-}
-
 section_node_warnings() {
   local lang="$1" app spec warning
   committed_app
-  spec="$app/$(node_spec_of "$lang")"
+  spec="$app/$(twin_of "$lang")"
   cp "$spec" "$WORK/spec.keep"
   warning_test "$spec" "tries a new API" '"new", "ExperimentalWarning"'
   expect_ok leaf_only test "$app" "$lang" ci --force

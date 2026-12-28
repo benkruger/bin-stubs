@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 load language_cases node_helpers
 
 mocha_says() {
@@ -53,7 +53,7 @@ script_names() {
 test_script_setup_files() {
   say "a test script names its setup files with the words it gives each runner"
   local app="$WORK/top/app"
-  mkdir -p "$app/hooks" "$WORK/top/node_modules/.bin"
+  mkdir -p "$app/hooks"
   touch "$app/boot.js" "$app/hooks/index.js"
   assert_eq "$(script_names "$app" "node --test")" "" "the setup files of a plain script"
   assert_eq "$(script_names "$app" "node --import ./boot.js --test")" "boot.js" "the setup files a script gives node"
@@ -62,9 +62,8 @@ test_script_setup_files() {
   printf '{ "require": ["./hooks", "tsx"], "file": ["./boot"] }\n' >"$app/mocha.settings"
   assert_eq "$(script_names "$app" "mocha --require ./hooks")" "hooks/index.js
 boot.js" "the setup files Mocha loads without an extension"
-  printf '%s\n' '#!/usr/bin/env bash' "[ \"\$*\" = \"--config unit.config.js --showConfig\" ] || exit 1" \
-    "printf '{ \"configs\": [{ \"setupFiles\": [\"%s/boot.js\"] }] }' \"\$PWD\"" >"$WORK/top/node_modules/.bin/jest"
-  chmod +x "$WORK/top/node_modules/.bin/jest"
+  saying "$WORK/top/node_modules/.bin/jest" "[ \"\$*\" = \"--config unit.config.js --showConfig\" ] || exit 1" \
+    "printf '{ \"configs\": [{ \"setupFiles\": [\"%s/boot.js\"] }] }' \"\$PWD\""
   assert_eq "$(FLOW_CHECKED_APP="$app" FLOW_PACKAGES_HOME="$WORK/top" script_names "$app" "jest --config unit.config.js")" \
     "boot.js" "the setup files of the config the script gives a workspace's Jest"
 }

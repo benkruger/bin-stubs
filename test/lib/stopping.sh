@@ -6,7 +6,7 @@ stopped_clean() {
   litter "${home%/*}"
   export PIDS="$WORK/stopped.pids"
   rm -f "$PIDS"
-  "${ALONE[@]}" perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$@" >/dev/null 2>&1 &
+  "${ALONE[@]}" "${OWN_GROUP[@]}" "$@" >/dev/null 2>&1 &
   pid=$!
   until [ -f "$PIDS" ] && [ "$(wc -l <"$PIDS")" -ge "$started" ]; do
     kill -0 "$pid" 2>/dev/null || die "$what exited before its work started"

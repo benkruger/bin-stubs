@@ -7,10 +7,6 @@
 # shellcheck source=warnings.sh
 . "${BASH_SOURCE[0]%/*}/warnings.sh"
 
-STEP_NAMES=()
-STEP_PIDS=()
-STEP_LOGS=()
-
 steps_init() {
   STEP_NAMES=()
   STEP_PIDS=()
@@ -45,28 +41,9 @@ start_step() {
     return 0
   fi
   step_log="$STEPS_LOG.$name"
-  rm -f "$step_log.rc"
-  if [ "$POOL" -gt 0 ]; then
-    pooled recorded "$step_log.rc" "$@" >"$step_log" 2>&1 &
-  else
-    recorded "$step_log.rc" "$@" >"$step_log" 2>&1 &
-  fi
+  start_job "$step_log" "$@"
   STEP_PIDS+=("$!")
   STEP_LOGS+=("$step_log")
-}
-
-save_steps() {
-  local name
-  if [ "$(tree_hash)" = "$STEPS_HASH" ]; then
-    for name in "$@"; do
-      pass_save "$name" "$STEPS_HASH"
-    done
-    return 0
-  fi
-  STEPS_END=" — no sentinel: the hash of what the steps read changed during the run"
-  for name in "$@"; do
-    pass_unsaved "$name"
-  done
 }
 
 say_green() {
@@ -98,7 +75,8 @@ finish_steps() {
     fi
     echo "bin/ci: $label $mark"
   done
-  [ "$STEPS_NO_RECORD" -ne 0 ] || [ "${#passed[@]}" -eq 0 ] || save_steps "${passed[@]}"
+  [ "$STEPS_NO_RECORD" -ne 0 ] || [ "${#passed[@]}" -eq 0 ] || passes_save "$STEPS_HASH" "${passed[@]}" ||
+    STEPS_END=" — no sentinel: the hash of what the steps read changed during the run"
   [ "${#failed[@]}" -gt 0 ] || return 0
   cat "$STEPS_LOG" >&2
   for name in "${failed[@]}"; do

@@ -11,9 +11,8 @@ jsx_scripts() {
   expect_ok leaf "$app" javascript build src/App.js
   cp -P "$biome" "$WORK/biome.keep"
   rm "$biome"
-  printf '%s\n' '#!/usr/bin/env bash' "echo started >>\"$WORK/biome.starts\"" \
-    "exec \"\${BASH_SOURCE[0]%/*}/../@biomejs/biome/bin/biome\" \"\$@\"" >"$biome"
-  chmod +x "$biome"
+  saying "$biome" "echo started >>\"$WORK/biome.starts\"" \
+    "exec \"\${BASH_SOURCE[0]%/*}/../@biomejs/biome/bin/biome\" \"\$@\""
   : >"$WORK/biome.starts"
   expect_ok leaf "$app" javascript build --all
   mv "$WORK/biome.keep" "$biome"

@@ -31,11 +31,11 @@ check_only() {
 
 app_listing() {
   if [ "$ALL_FILES" -eq 1 ]; then
-    git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n'
+    named_files .
   elif [ "${#NAMED[@]}" -gt 0 ]; then
     named_files "${NAMED[@]}"
   else
-    lang_changed_files
+    changed_files
   fi
 }
 

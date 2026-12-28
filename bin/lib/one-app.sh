@@ -8,7 +8,7 @@ run_app_script() {
   shift
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   app="."
-  if [ "$#" -gt 0 ] && [ -d "$root/$1" ] && is_app_dir "$root/$1"; then
+  if [ "$#" -gt 0 ] && is_app_dir "$root/$1"; then
     app="$1"
     shift
   fi

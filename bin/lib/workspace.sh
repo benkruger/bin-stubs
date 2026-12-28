@@ -5,7 +5,7 @@ workspace_home() {
   app="$(cd "$2" && pwd -P)"
   top="$(git -C "$app" rev-parse --show-toplevel)"
   at="$app"
-  while [ "$at" != "$top" ] && [ "${at#"$top"/}" != "$at" ]; do
+  while [ "$at" != "$top" ]; do
     at="${at%/*}"
     case "$kind" in
       npm)
@@ -28,7 +28,7 @@ workspace_home() {
 
 packages_home() {
   local kind="$1" root="$2"
-  if [ "${FLOW_CHECKED_APP:-}" = "$root" ] && [ -n "${FLOW_PACKAGES_HOME:-}" ]; then
+  if [ "${FLOW_CHECKED_APP:-}" = "$root" ]; then
     printf '%s\n' "$FLOW_PACKAGES_HOME"
   else
     workspace_home "$kind" "$root"

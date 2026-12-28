@@ -3,7 +3,7 @@ set -euo pipefail
 export UV_NO_SYNC=1
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 PYTHONPYCACHEPREFIX="$(tmp_dir bin-python-build)"
 export PYTHONPYCACHEPREFIX
 
@@ -11,33 +11,22 @@ export PYTHONPYCACHEPREFIX
 . "$here/lib/sources.sh"
 files=()
 scripts=()
-git ls-files -z --cached --others --exclude-standard -- . >"$PYTHONPYCACHEPREFIX/listed"
-while IFS= read -r -d '' path; do
-  [ -f "$path" ] || continue
-  ! in_sibling_app "$path" || continue
-  if [[ "$path" == *.py ]]; then
-    files+=("$path")
-  elif python_script "$path"; then
-    scripts+=("$path")
-  fi
-done <"$PYTHONPYCACHEPREFIX/listed"
-if [ "${#files[@]}" -gt 0 ]; then
-  uv run python -m compileall -q "${files[@]}"
-fi
-if [ "${#scripts[@]}" -gt 0 ]; then
-  uv run python -m py_compile "${scripts[@]}"
-fi
+list_files python_file --all
+for path in ${FILES[@]+"${FILES[@]}"}; do
+  case "$path" in
+    *.py) files+=("$path") ;;
+    *.ipynb) ;;
+    *) scripts+=("$path") ;;
+  esac
+done
+[ "$((${#files[@]} + ${#scripts[@]}))" -eq 0 ] ||
+  uv run python -m py_compile ${files[@]+"${files[@]}"} ${scripts[@]+"${scripts[@]}"}
 if [ ! -f .mypy_cache/.gitignore ]; then
   mkdir -p .mypy_cache
   printf '*\n' >.mypy_cache/.gitignore
 fi
 [ ! -d src ] || export MYPYPATH="$PWD/src"
-if [ "${#files[@]}" -gt 0 ]; then
-  if ! uv run python -m mypy --strict "${files[@]}" | tee "$PYTHONPYCACHEPREFIX/mypy.log"; then
-    name_missing_inits "$PYTHONPYCACHEPREFIX/mypy.log"
-    exit 1
-  fi
-fi
+[ "${#files[@]}" -eq 0 ] || uv run python -m mypy --strict "${files[@]}"
 for script in ${scripts[@]+"${scripts[@]}"}; do
   uv run python -m mypy --strict "$script"
 done

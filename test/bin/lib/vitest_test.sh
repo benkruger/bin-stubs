@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 vitest_probe() {
-  (cd "$1" && bash -c 'set -euo pipefail; . "$1/tmp.sh"; . "$1/../_typescript/lib/sources.sh"
-    . "$1/vitest.sh"; shift; vitest_files typescript "$@"' _ "$BIN_STUBS/bin/lib" "${@:2}")
+  (cd "$1" && bash -c 'set -euo pipefail; . "$1/tmp.sh"; . "$1/vitest.sh"
+    . "$1/../_typescript/lib/sources.sh"; shift; vitest_files typescript "$@"' _ "$BIN_STUBS/bin/lib" "${@:2}")
 }
 
 test_vitest_files() {
@@ -43,7 +43,7 @@ EOF
   grep -qx "bin/test: 3 passed" "${LAST_LOG}" || die "the Vitest run did not count its tests"
   PCT=99.5 run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run below 100%"
-  grep -qxE "bin/test: src/a.ts at 99.50 functions, .* \(need 100% each\); not covered: line 1, 2, 40, 51" "${LAST_LOG}" ||
+  grep -qxE "bin/test: src/a.ts at 99.5 functions, .* \(need 100% each\); not covered: line 1, 2, 40, 51" "${LAST_LOG}" ||
     die "the Vitest run did not name the source below the bar and its uncovered lines"
   PCT=100 LISTED=other.test.ts run_log vitest_probe "$app" --all
   assert_rc 1 "a Vitest run that leaves a test file out"

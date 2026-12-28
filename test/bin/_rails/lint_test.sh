@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load inputs knobs lint_plants
 
 test_rails_lint_tools() {

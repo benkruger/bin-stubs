@@ -47,16 +47,14 @@ EOF
 
 <p>{sum}</p>
 EOF
-  cat >"$app/tests/Add.test.js" <<'EOF'
-import { render, screen } from "@testing-library/svelte";
-import { expect, test } from "vitest";
-import Add from "../src/Add.svelte";
+  component_test Add ../src/Add.svelte ', { a: 1, b: 2 }' 3 >"$app/tests/Add.test.js"
+}
 
-test("add", () => {
-  render(Add, { a: 1, b: 2 });
-  expect(screen.getByText("3")).toBeTruthy();
-});
-EOF
+component_test() {
+  local name="$1" from="$2" props="$3" text="$4"
+  printf '%s\n' 'import { render, screen } from "@testing-library/svelte";' 'import { expect, test } from "vitest";' \
+    "import $name from \"$from\";" '' "test(\"$name\", () => {" "  render($name$props);" \
+    "  expect(screen.getByText(\"$text\")).toBeTruthy();" '});'
 }
 
 stub_svelte() {
@@ -81,36 +79,10 @@ svelte_typescript() {
   }
 }
 EOF
-  cat >"$app/eslint.config.js" <<'EOF'
-import js from "@eslint/js";
-import json from "@eslint/json";
-import svelte from "eslint-plugin-svelte";
-import { defineConfig } from "eslint/config";
-import globals from "globals";
-import tseslint from "typescript-eslint";
-
-export default defineConfig([
-  {
-    files: ["**/*.js", "**/*.ts", "**/*.svelte"],
-    extends: [
-      js.configs.recommended,
-      tseslint.configs.recommended,
-      svelte.configs.recommended,
-    ],
-    languageOptions: { globals: globals.browser },
-  },
-  {
-    files: ["**/*.svelte"],
-    languageOptions: { parserOptions: { parser: tseslint.parser } },
-  },
-  {
-    files: ["**/*.json"],
-    plugins: { json },
-    language: "json/json",
-    extends: ["json/recommended"],
-  },
-]);
-EOF
+  perl -0pi -e 's/from "globals";\n/$&import tseslint from "typescript-eslint";\n/; s/"\*\*\/\*\.js", /$&"**\/*.ts", /;
+    s/\[(js\S+) (svelte\S+)\],/[\n      $1\n      tseslint.configs.recommended,\n      $2,\n    ],/;
+    s/  \{\n    files: \["\*\*\/\*\.json"/  {\n    files: ["**\/*.svelte"],\n    languageOptions: { parserOptions: { parser: tseslint.parser } },\n  },\n$&/' \
+    "$app/eslint.config.js"
   cat >"$app/src/Add.svelte" <<'EOF'
 <script lang="ts">
   let { a, b }: { a: number; b: number } = $props();

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 test_fingerprint() {
   say "a new file git does not ignore reruns an app, and one it ignores does not"
@@ -12,9 +12,8 @@ test_fingerprint() {
   stub_suite "$repo"
   grep -vx 'vendor/' "$repo/.gitignore" >"$WORK/fingerprint.gitignore"
   cat "$WORK/fingerprint.gitignore" >"$repo/.gitignore"
-  mkdir -p "$repo/sh/test" "$repo/sh/vendor"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/sh/test/run"
-  chmod +x "$repo/sh/test/run"
+  shell_app "$repo/sh"
+  mkdir "$repo/sh/vendor"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "shell app"
   expect_ok "$repo/bin/ci"
@@ -33,18 +32,14 @@ test_fingerprint() {
 }
 
 sentinel_repo() {
-  local app
   repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
   mkdir -p "$repo/shared/src"
   printf 'one\n' >"$repo/shared/src/one"
-  for app in one two; do
-    mkdir -p "$repo/$app/test"
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/$app/test/run"
-    chmod +x "$repo/$app/test/run"
-  done
+  shell_app "$repo/one"
+  shell_app "$repo/two"
   printf '../shared\n' >"$repo/one/.ci-inputs"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "two apps"
@@ -75,7 +70,7 @@ test_sentinels() {
   ci_rows "PASS SKIP" "a new file in a folder one app lists"
   printf '../shared\n../two' >"$repo/one/.ci-inputs"
   ci_rows "PASS SKIP" "a second folder on one app's list"
-  printf 'host 1 5\n' >"$repo/two/.ci-timeout"
+  printf '0123456789ab alone 5\n' >"$repo/two/.ci-timeout"
   ci_rows "SKIP SKIP" "a saved time in an app another lists"
   printf 'one\n' >"$repo/two/notes"
   ci_rows "PASS PASS" "an edit in an app another lists"
@@ -103,9 +98,8 @@ test_root_hash() {
   local repo before path
   repo="$(new_repo)"
   keep "$repo"
-  mkdir -p "$repo/src" "$repo/web/test" "$repo/.claude" "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/web/test/run"
-  chmod +x "$repo/web/test/run"
+  mkdir -p "$repo/src" "$repo/.claude" "$repo/checks"
+  shell_app "$repo/web"
   export ROOT_APP=1
   before="$(fingerprint_in "$repo")"
   for path in README.md CLAUDE.md .claude/guide.md checks/notes.md web/one; do

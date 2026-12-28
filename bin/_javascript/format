@@ -5,17 +5,9 @@ set -euo pipefail
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 
-formatted() {
-  case "$1" in
-    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.yml | *.yaml | *.scss | *.graphql | *.gql | \
-      *.webmanifest) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-list_files formatted "$@"
+list_files biome_reads "$@"
 only_authored
 [ "${#FILES[@]}" -gt 0 ] || exit 0
 biome="$(node_bin biome)"

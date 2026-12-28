@@ -2,22 +2,25 @@
 
 load seeds_svelte
 
-make_stub() {
-  cat >"$1/$2" <<'EOF'
-#!/usr/bin/env bash
-printf '%s %s\n' "$(basename "$0")" "$*" >>"$STUB_LOG"
-EOF
-  chmod +x "$1/$2"
-}
+make_stub() { saying "$1/$2" "printf '$2 %s\\n' \"\$*\" >>\"\$STUB_LOG\""; }
 
-open_repo() {
-  local lang tool
+stub_repo() {
   repo="$(new_repo)"
   keep "$repo"
   stubs="$repo/.stubs"
   home="$repo/.home"
   log="$repo/stub.log"
   mkdir -p "$stubs" "$home"
+}
+
+stubbed() {
+  : >"$log"
+  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$@"
+}
+
+open_repo() {
+  local lang tool
+  stub_repo
   for tool in npm bundle curl open; do
     make_stub "$stubs" "$tool"
   done
@@ -59,8 +62,7 @@ EOF
 not_opened() {
   local want="$1" lang="$2"
   shift 2
-  : >"$log"
-  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$lang" "$@"
+  stubbed "$repo/bin/open" "$lang" "$@"
   assert_rc 1 "bin/open that should say $want"
   grep -qxF "bin/open: $want" "${LAST_LOG}" || die "bin/open did not say: $want"
   ! grep -qE "^(npm run|bundle exec rails|open) " "$log" || die "bin/open went on after it said: $want"
@@ -72,8 +74,7 @@ port_taken() {
 
 server_ended() {
   local asked
-  : >"$log"
-  run_log env STUB_DOWN=1 PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" "$1"
+  stubbed STUB_DOWN=1 "$repo/bin/open" "$1"
   sleep 0.7
   asked="$(grep -c "^curl " "$log" || true)"
   sleep 1.2
@@ -83,9 +84,8 @@ server_ended() {
 opened() {
   local want="$1" page="$2" serves=0
   shift 2
-  : >"$log"
   [ -z "$page" ] || serves=1
-  run_log env STUB_SERVES="$serves" PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript "$@"
+  stubbed STUB_SERVES="$serves" "$repo/bin/open" typescript "$@"
   assert_rc 0 "bin/open that should run $want"
   grep -qxF "npm run dev -- $want" "$log" || die "bin/open ran $(cat "$log") in place of $want"
   [ -z "$page" ] || grep -qxF "open $page" "$log" || die "bin/open never opened $page"

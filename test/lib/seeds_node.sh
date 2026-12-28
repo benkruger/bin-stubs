@@ -2,7 +2,7 @@
 
 hold_typescript() {
   local top
-  top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  top="$(git -C "$1" rev-parse --show-toplevel)"
   mkdir -p "$top/checks"
   cp "$BIN_STUBS/checks/typescript-6.0" "$top/checks/typescript-6.0"
 }
@@ -80,9 +80,8 @@ EOF
 
 seed_javascript() {
   local app="$1"
-  mkdir -p "$app"
-  node --version | sed 's/^v//' >"$app/.nvmrc"
   mkdir -p "$app/src" "$app/tests"
+  node --version | sed 's/^v//' >"$app/.nvmrc"
   cat >"$app/package.json" <<'EOF'
 {
   "name": "app",

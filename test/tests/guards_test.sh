@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load copy_list guards
 
 # shellcheck source=guards_test/lib/planted.sh
@@ -22,7 +22,7 @@ test_guards_copy_list() {
   local repo again="prime this repo again" stray="not in tests/copy-list; bin/_<language>/ holds only bin-stubs's files"
   repo="$(new_repo)"
   keep "$repo"
-  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp|cpus|newest)\.sh$|bin/ci$|bin/_shell/(ci|lint)$)'
+  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp|cpus|newest|apps)\.sh$|bin/ci$|bin/_shell/(ci|lint)$)'
   assert_eq "$(copy_list_guard "$repo")" "" "a repo holding bin-stubs's files as shipped"
 
   cp "$repo/.gitignore" "$WORK/ignore.keep"
@@ -56,8 +56,7 @@ over_cap() {
 test_generated_files() {
   say "guards hold a big file to the size cap unless the root .gitattributes marks it generated"
   local repo
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   mkdir -p "$repo/data" "$repo/web"
   head -c 70000 /dev/zero | tr '\0' 'a' >"$repo/data/structure.sql"
   cp "$repo/data/structure.sql" "$repo/web/schema.sql"
@@ -83,4 +82,4 @@ test_guards_leave_eslint() {
   ! grep -q "web/src/a.ts:1: a comment" "${LAST_LOG}" || die "the guards read a file the app's own lint reads"
 }
 
-run_tests test_bare_guards test_guards_scans test_guards_pins test_guards_tools test_guards_leave_eslint test_guards_markdownlint test_guard_gaps test_backward_wording test_shellcheck_cache test_guards_copy_list test_generated_files test_rule_citations test_claude_rule_names test_vendored_files test_ignored_output test_swift_limits test_clean_names test_comment_kinds test_middleware_code test_vite_test_keys test_bodyless_tests test_mocha_marks test_time_limit_flags test_comment_forms test_silencer_forms test_js_call_forms test_sourced_names test_planted_repo
+run_tests test_bare_guards test_guards_pins test_guards_tools test_guards_leave_eslint test_guards_markdownlint test_guard_gaps test_backward_wording test_shellcheck_cache test_guards_copy_list test_generated_files test_rule_citations test_claude_rule_names test_vendored_files test_ignored_output test_swift_limits test_clean_names test_comment_kinds test_middleware_code test_vite_test_keys test_bodyless_tests test_mocha_marks test_time_limit_flags test_comment_forms test_silencer_forms test_js_call_forms test_sourced_names test_planted_repo

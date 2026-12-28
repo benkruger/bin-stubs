@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load node_helpers
 
 test_playwright_held() {
@@ -14,9 +14,8 @@ test_playwright_held() {
   run_log held_probe "$app"
   assert_rc 0 "an app with no Playwright config"
   printf 'export default {};\n' >"$app/playwright.config.ts"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "loading" >&2' 'printf "\\033[31mError: BASE_URL is required\\033[39m\\n    at config.ts:4:9\\n" >&2' 'exit 1' \
-    >"$app/node_modules/.bin/playwright"
-  chmod +x "$app/node_modules/.bin/playwright"
+  saying "$app/node_modules/.bin/playwright" 'echo "loading" >&2' \
+    'printf "\\033[31mError: BASE_URL is required\\033[39m\\n    at config.ts:4:9\\n" >&2' 'exit 1'
   run_log held_probe "$app"
   assert_rc 1 "a Playwright that cannot start"
   assert_eq "$(cat "${LAST_LOG}")" "bin/test: playwright.config.ts: Playwright cannot list its tests: Error: BASE_URL is required" \

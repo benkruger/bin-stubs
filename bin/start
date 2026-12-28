@@ -3,21 +3,15 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-refuse() {
-  echo "bin/start: $*" >&2
-  exit 1
-}
+# shellcheck source=lib/branch.sh
+. "$ROOT/bin/lib/branch.sh"
 
 if [ "$#" -ne 1 ]; then
   echo "usage: bin/start <branch>" >&2
   exit 2
 fi
 branch="$1"
-case "$branch" in
-  */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
-  "" | main) refuse "unsafe branch name: '$branch'" ;;
-esac
-git check-ref-format --branch "$branch" >/dev/null 2>&1 || refuse "unsafe branch name: '$branch'"
+check_branch "$branch"
 
 [ "$(git branch --show-current)" = main ] || refuse "the repo root is not on main"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
@@ -27,21 +21,15 @@ if git rev-parse -q --verify "refs/heads/$branch" >/dev/null; then
 fi
 worktree=".worktrees/$branch"
 
-if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
-  git pull -q --ff-only
-fi
+pull_upstream || true
 base="$(git rev-parse HEAD)"
 git worktree add -q -b "$branch" "$worktree" "$base"
 # shellcheck source=lib/tmp.sh
 . "$ROOT/bin/lib/tmp.sh"
 tmp_wipe "$worktree"
-if [ -f .githooks/pre-commit ] && [ -z "$(git config --get core.hooksPath || true)" ]; then
-  git config core.hooksPath .githooks
-fi
+hooks_on
 
 exclude="$(git -C "$worktree" rev-parse --path-format=absolute --git-path info/exclude)"
-mkdir -p "$(dirname "$exclude")"
-touch "$exclude"
 linked=0
 while IFS= read -r -d '' venv; do
   rel="${venv#./}"
@@ -55,40 +43,30 @@ done < <(find . \( -path ./.worktrees -o -name node_modules \) -prune -o -type d
 own_venvs "$worktree" "$ROOT/bin"
 
 clone_into() {
-  local from="$1" to="$2"
-  if [ -d "$from" ]; then
-    mkdir -p "$to"
-    cp -cR "$from/." "$to/" 2>/dev/null && return 0
-    rm -rf "$to"
-    mkdir -p "$to"
-    cp -R "$from/." "$to/" && return 0
-  else
-    cp -c "$from" "$to" 2>/dev/null || cp "$from" "$to" && return 0
-  fi
-  refuse "could not copy $from into $worktree; branch $branch and its worktree exist without it"
+  copy_whole "$1" "$worktree/${1#./}" ||
+    refuse "could not copy $1 into $worktree; branch $branch and its worktree exist without it"
 }
 
 cloned=0
 while IFS= read -r -d '' modules; do
-  rel="${modules#./}"
-  clone_into "$modules" "$worktree/$rel"
+  clone_into "$modules"
   cloned=$((cloned + 1))
 done < <(find . \( -path ./.worktrees -o -name .venv \) -prune -o -type d -name node_modules -print0 -prune)
 
 fetched=0
 while IFS= read -r -d '' build; do
-  rel="${build#./}"
   found=0
   for part in checkouts repositories workspace-state.json xcode-packages; do
     [ -e "$build/$part" ] || continue
     found=1
-    mkdir -p "$worktree/$rel"
-    clone_into "$build/$part" "$worktree/$rel/$part"
+    clone_into "$build/$part"
   done
   fetched=$((fetched + found))
 done < <(find . \( -path ./.worktrees -o -name node_modules -o -name .venv \) -prune -o -type d -name .build -print0 -prune)
 
-made="$(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' tests/guards 2>/dev/null || true)"
+# shellcheck source=lib/guards.sh
+. "$ROOT/bin/lib/guards.sh"
+made="$(guard_value OUTPUT_DIRS)"
 lacks=""
 folder=""
 while IFS= read -r -d '' path; do

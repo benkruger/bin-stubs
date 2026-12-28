@@ -1,30 +1,25 @@
 #!/usr/bin/env bash
 
-# shellcheck source=../../lib/apps.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
-
 # shellcheck source=../../lib/deletions.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
-
-lang_changed_files() {
-  changed_files node_modules dist
-}
 
 node_script() {
   [[ "$1" == *.js || "$1" == *.mjs || "$1" == *.cjs ]]
 }
 
-is_stray_test() { return 1; }
+biome_reads() {
+  [[ "$1" =~ \.([mc]?js|jsx|jsonc?|s?css|ya?ml|graphql|gql|webmanifest)$ ]]
+}
 
 is_test() {
   ! is_setup_file "$1" || return 1
   case "$1" in
     e2e/*) return 1 ;;
-    *.test.js | *.test.mjs | *.test.cjs | *.test.jsx) return 0 ;;
-    *.spec.js | *.spec.mjs | *.spec.cjs | *.spec.jsx) return 0 ;;
-    test-*.js | test-*.mjs | test-*.cjs | test-*.jsx) return 0 ;;
-    */test-*.js | */test-*.mjs | */test-*.cjs | */test-*.jsx) return 0 ;;
-    tests/*[_-]test.js | tests/*[_-]test.mjs | tests/*[_-]test.cjs | tests/*[_-]test.jsx) return 0 ;;
+    *.js | *.mjs | *.cjs | *.jsx) ;;
+    *) return 1 ;;
+  esac
+  case "${1%.*}" in
+    *.test | *.spec | test-* | */test-* | tests/*[_-]test) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -104,5 +99,4 @@ source_for_test() {
       done < <(twin_names "$s")
     fi
   done < <(source_candidates "$1")
-  echo ""
 }

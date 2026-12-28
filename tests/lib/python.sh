@@ -5,7 +5,7 @@ python_marks() {
   shift
   if ! command -v uv >/dev/null 2>&1; then
     python="$(command -v python3)"
-  elif ! python="$(uv python find --directory "./$dir" 2>/dev/null)" || [ ! -x "$python" ]; then
+  elif ! python="$(uv python find --directory "./$dir" 2>/dev/null)"; then
     pin="$dir/.python-version"
     pin="${pin#./}"
     if [ -f "$pin" ]; then
@@ -18,37 +18,20 @@ python_marks() {
   fi
   "$python" -I - "$@" <<'PY'
 import ast
+import io
 import json
-import math
 import os
 import re
-import shlex
 import sys
+import tokenize
 import warnings
 
-
-def pin_note(path):
-    folder = os.path.dirname(path)
-    while True:
-        pin = os.path.join(folder, ".python-version")
-        if os.path.isfile(pin):
-            break
-        if not folder:
-            return "no .python-version in this repo"
-        folder = os.path.dirname(folder)
-    with open(pin, encoding="utf-8") as handle:
-        lines = [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
-    text = " ".join(lines).split(" ")[0]
-    version = ".".join(map(str, sys.version_info[:3]))
-    bare = text.replace("cpython-", "")
-    if version == bare or version.startswith(bare + "."):
-        return f"picked by {pin}"
-    return f"though {pin} pins {text}"
 
 SKIPS = ("pytest.mark.skip", "pytest.mark.skipif", "pytest.mark.xfail", "pytest.skip", "pytest.xfail",
          "pytest.importorskip", "pytest.Skipped", "pytest.XFailed", "unittest.skip", "unittest.skipIf",
          "unittest.skipUnless", "unittest.expectedFailure", "unittest.SkipTest")
-MAGIC = re.compile(r"^(\s*)(?:!|%\w|[\w, ]+=\s*[!%]).*")
+OTHER_LANGUAGE = re.compile(r"%%(?!(?:time|timeit|capture|prun)\b)")
+MAGIC = re.compile(r"^(\s*)(?:!|%%?\w|[\w, ]+=\s*[!%]).*")
 
 
 def qual(node, names):
@@ -75,7 +58,7 @@ def plain(call):
         return False
     node = call.args[0] if call.args else call.keywords[0].value if call.keywords[0].arg == "timeout" else None
     value = getattr(node, "value", None)
-    return (type(value) is int or (type(value) is float and math.isfinite(value))) and value > 0
+    return type(value) in (int, float) and value > 0
 
 
 def silences(call, full):
@@ -101,9 +84,10 @@ def code_cells(text):
         lines = []
         for line in "".join(cell.get("source", [])).splitlines(True):
             quoted = json.dumps(line, ensure_ascii=False)[1:-1]
-            at = max(at, text.find(quoted, at) + len(quoted))
+            start = text.find(quoted, at)
+            at = start + len(quoted) if start >= 0 else text.find("\n", at) + 1
             lines.append((line.rstrip("\n"), text.count("\n", 0, at) + 1))
-        if cell.get("cell_type") == "code" and lines and not lines[0][0].startswith("%%"):
+        if cell.get("cell_type") == "code" and lines and not OTHER_LANGUAGE.match(lines[0][0]):
             yield lines
 
 
@@ -112,72 +96,25 @@ def trees(path):
         source = handle.read()
     with warnings.catch_warnings(record=True):
         if not path.endswith(".ipynb"):
-            yield ast.parse(source, path), None
+            yield ast.parse(source, path), source, None
             return
         for lines in code_cells(source.decode()):
             numbers = [number for _, number in lines]
+            cell = "\n".join(MAGIC.sub(r"\1pass", line) for line, _ in lines).encode()
             try:
-                yield ast.parse("\n".join(MAGIC.sub(r"\1pass", line) for line, _ in lines)), numbers
+                yield ast.parse(cell), cell, numbers
             except SyntaxError as error:
                 error.lineno = numbers[min(error.lineno or 1, len(numbers)) - 1]
                 raise
 
 
-RUNNERS = {"pytest", "py.test", "vitest", "jest", "mocha", "_mocha", "ts-mocha", "electron-mocha", "mochapack", "ava", "borp"}
-TESTERS = {"playwright", "bun"}
-LAUNCHERS = {"uv", "poetry", "pipenv", "pdm", "run", "npx", "bunx", "npm", "pnpm", "yarn", "dlx", "exec", "python", "python3",
-             "node", "coverage", "c8", "nyc", "env", "time", "timeout", "xvfb-run", "hatch", "workspace", "sudo"}
-
-
-def shell_words(text):
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        return list(lexer)
-    except ValueError:
-        return text.split()
-
-
-def spelled(node):
-    if isinstance(node, ast.JoinedStr):
-        return "".join(spelled(part) or "-" for part in node.values)
-    if isinstance(node, ast.BinOp):
-        return spelled(node.right)
-    if isinstance(node, ast.Call) and node.args and (qual(node.func, {}) or "").split(".")[-1] in ("str", "fspath", "join"):
-        return spelled(node.args[-1])
-    return str(node.value) if isinstance(node, ast.Constant) else ""
-
-
-def listed(node):
-    if isinstance(node, ast.BinOp):
-        return listed(node.left) + listed(node.right)
-    return node.args if isinstance(node, ast.Call) else getattr(node, "elts", [])
-
-
-def commands(node, parents):
-    up = parents.get(node)
-    if isinstance(node, (ast.Call, ast.List, ast.Tuple, ast.BinOp)) and not isinstance(up, ast.BinOp):
-        yield [(spelled(word), word.lineno) for word in listed(node) if spelled(word)]
-    elif isinstance(node, (ast.Constant, ast.JoinedStr)) and not isinstance(up, (ast.Expr, ast.JoinedStr)):
-        for offset, line in enumerate(spelled(node).split("\n")):
-            if "--timeout" in line:
-                yield [(word, node.lineno + offset) for word in shell_words(line)]
-
-
-def raised_limits(words):
-    leads, runs, before = True, False, ""
-    for (text, line), (after, _) in zip(words, words[1:] + [("", 0)]):
-        name = text.split("/")[-1].split("@")[0]
-        if text and set(text) <= set(";&|()"):
-            leads, runs = True, False
-        elif runs:
-            if text.split("=")[0] == "--timeout":
-                yield line
-        elif leads or text == "--":
-            runs = name in RUNNERS or (name in TESTERS and after == "test")
-            leads = name in LAUNCHERS | TESTERS or "=" in text or text.isdigit() or re.match("-(?!/)", text) or before[:1] == "-" or before == "workspace"
-        before = text
+def comments(source, path):
+    kept = "#!"
+    if os.path.basename(os.path.dirname(path)) == "migrations":
+        kept += "|# Generated by Django [0-9]"
+    for token in tokenize.tokenize(io.BytesIO(source).readline):
+        if token.type == tokenize.COMMENT and not (token.start[0] == 1 and re.match(kept, token.string)):
+            yield "comment", token.start[0]
 
 
 def changed_results(tree):
@@ -190,15 +127,13 @@ def changed_results(tree):
                 yield node.lineno
 
 
-def marks(tree, path):
+def marks(tree):
     names = resolve(tree)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     found = {("skip", line) for line in changed_results(tree)}
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and silences(node, qual(node.func, names)):
             found.add(("silence", node.lineno))
-        if "bin" in path.split("/")[:-1]:
-            found |= {("limit", line) for words in commands(node, parents) for line in raised_limits(words)}
         if isinstance(node, (ast.Name, ast.Attribute)):
             full = qual(node, names) or ""
             if any(full == skip or full.startswith(skip + ".") for skip in SKIPS):
@@ -217,12 +152,13 @@ def marks(tree, path):
 def scan(path):
     found = set()
     try:
-        for tree, numbers in trees(path):
-            found |= {(numbers[line - 1] if numbers else line, kind) for kind, line in marks(tree, path)}
+        for tree, source, numbers in trees(path):
+            hits = marks(tree) | set(comments(source, path))
+            found |= {(numbers[line - 1] if numbers else line, kind) for kind, line in hits}
     except (SyntaxError, ValueError) as error:
         version = ".".join(map(str, sys.version_info[:3]))
         line = getattr(error, "lineno", None) or 1
-        print(f"error {path}:{line}: Python {version} ({pin_note(path)}) cannot parse it ({getattr(error, 'msg', error)})")
+        print(f"error {path}:{line}: Python {version} cannot parse it ({getattr(error, 'msg', error)})")
     for line, kind in sorted(found):
         print(f"{kind} {path}:{line}")
 

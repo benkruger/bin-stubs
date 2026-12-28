@@ -1,4 +1,6 @@
 needs node npm
 manifest package.json
+manager yarn.lock pnpm-lock.yaml bun.lock bun.lockb
+tester jest.config.js jest.config.mjs jest.config.cjs jest.config.ts jest.config.mts jest.config.cts jest.config.json
 config biome.json
 unserved SvelteKit @sveltejs/kit

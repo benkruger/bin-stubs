@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 test_ios_dependencies_restore() {
   say "iOS bin/dependencies puts the resolved pins back when the resolve fails or is stopped"

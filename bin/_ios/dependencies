@@ -6,10 +6,9 @@ set -euo pipefail
 . "$here/../lib/newest.sh"
 # shellcheck source=lib/xcode.sh
 . "$here/lib/xcode.sh"
-manifests="$(git ls-files --cached --others --exclude-standard -- '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift' 2>/dev/null || true)"
+manifests="$(git ls-files --cached --others --exclude-standard -- '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift')"
 if xcode_container; then
-  resolved="${XCODE_ARGS[1]}/xcshareddata/swiftpm/Package.resolved"
-  [ "${XCODE_ARGS[0]}" = -workspace ] || resolved="${XCODE_ARGS[1]}/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  resolved="$(xcode_resolved "${XCODE_ARGS[1]}")"
   XCODE_ASIDE="$(tmp_dir bin-ios-dependencies)"
   trap 'xcode_put_back; exit 130' INT TERM HUP
   newest range_edits "$resolved" "$manifests" xcode_pins_aside \

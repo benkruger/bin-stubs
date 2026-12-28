@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-KNOB=""
-KNOB_VAR=""
 POOL=0
 KNOBS_HOME="${BASH_SOURCE[0]%/*}"
 
@@ -17,7 +15,7 @@ knob_named() {
 }
 
 knobs_saved() {
-  local file="$KNOBS_HOME/../../.ci-knobs" id i words=()
+  local file="$KNOBS_HOME/../../.ci-knobs" id i words=() KNOB_VAR
   export BIN_KNOBS_READ=1
   [ -f "$file" ] || return 0
   id="$("$KNOBS_HOME/../_ci-timeout" --machine)"
@@ -35,7 +33,6 @@ knob() {
   knob_named "$1"
   if [ -z "${!KNOB_VAR:-}" ] && [ -z "${BIN_KNOBS_READ:-}" ]; then
     knobs_saved
-    knob_named "$1"
   fi
   KNOB="${!KNOB_VAR:-}"
   [ -z "$KNOB" ] || return 0
@@ -76,6 +73,14 @@ recorded() {
   "$@" &
   wait "$!" || rc=$?
   printf '%s\n' "$rc" >"$result"
+}
+
+start_job() {
+  local log="$1"
+  shift
+  set -- recorded "$log.rc" "$@"
+  [ "$POOL" -eq 0 ] || set -- pooled "$@"
+  "$@" >"$log" 2>&1 &
 }
 
 job_passed() {

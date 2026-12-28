@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load commit
 
 test_merge() {
@@ -58,9 +58,7 @@ test_merge() {
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "a landed merge left the root dirty"
 
   git -C "$wt" merge -q --no-edit main
-  mkdir -p "$wt/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$wt/checks/red"
-  chmod +x "$wt/checks/red"
+  saying "$wt/checks/red" 'exit 1'
   git -C "$wt" add -A
   git -C "$wt" -c core.hooksPath=/dev/null commit -q -m "red"
   base="$(git -C "$repo" rev-parse HEAD)"
@@ -83,11 +81,9 @@ test_merge() {
   [ -z "$(git -C "$repo" status --porcelain)" ] || die "a refused push left the root dirty"
   rm "$origin/hooks/pre-receive"
 
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/merge-hung\"" 'sleep 30' >"$repo/checks/hang"
-  chmod +x "$repo/checks/hang"
+  saying "$repo/checks/hang" "touch \"$WORK/merge-hung\"" 'sleep 30'
   printf 'checks/hang\n' >>"$repo/.git/info/exclude"
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/merge" feature <<<"$(message "Land a feature cut short.")" \
+  "${OWN_GROUP[@]}" "$repo/bin/merge" feature <<<"$(message "Land a feature cut short.")" \
     >"$WORK/merge-cut.log" 2>&1 &
   local cut="$!" tries=0
   until [ -e "$WORK/merge-hung" ]; do
@@ -134,15 +130,12 @@ test_merge() {
 
 unprimed_repo() {
   local d
-  d="$(mktemp -d "$WORK/repo.XXXXXX")"
-  git -C "$d" init -q -b main
-  printf '[user]\n\temail = bin-stubs@example.com\n\tname = bin-stubs\n' >>"$d/.git/config"
+  d="$(empty_repo)"
   mkdir -p "$d/.claude/rules" "$d/bin"
   printf '*.log\n' >"$d/.gitignore"
   printf '# Notes\n' >"$d/notes.md"
   printf '# Own\n\nA rule this repo wrote before bin-stubs arrived.\n' >"$d/.claude/rules/own.md"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo deployed' >"$d/bin/deploy"
-  chmod +x "$d/bin/deploy"
+  saying "$d/bin/deploy" 'set -euo pipefail' 'echo deployed'
   git -C "$d" add -A
   git -C "$d" commit -q -m "before bin-stubs"
   printf '%s\n' "$d"
@@ -151,9 +144,7 @@ unprimed_repo() {
 test_first_landing() {
   say "a repo's first commit of bin-stubs's files lands on main through bin/commit, bin/merge and bin/cleanup"
   local repo origin="$WORK/landing-origin.git" base
-  FAKE_CLAUDE="$WORK/fake-claude"
-  CLAUDE_LOG="$WORK/claude.log"
-  fake_claude "$FAKE_CLAUDE"
+  fake_claude
   repo="$(unprimed_repo)"
   keep "$repo"
   git init -q --bare "$origin"
@@ -171,8 +162,8 @@ test_first_landing() {
 set -euo pipefail
 [ "$("$(dirname "${BASH_SOURCE[0]}")/../../bin/deploy")" = deployed ]
 EOF
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/test/run"
-  chmod +x "$repo/test/bin/deploy_test.sh" "$repo/test/run"
+  saying "$repo/test/run" 'set -euo pipefail'
+  chmod +x "$repo/test/bin/deploy_test.sh"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)") $(row_of root "$(summary)")" "PASS PASS" "the gate's first run in the repo"
   commit -- --no-push prime

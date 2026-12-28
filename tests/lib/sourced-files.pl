@@ -5,8 +5,6 @@ use JSON::PP;
 
 my $rcs = shift;
 my @rcs = splice @ARGV, 0, $rcs;
-my $candidate = qr/(?<![^\s;&|(){}!`])(?:source|\.)\s+\S/;
-my $opener = qr/\A(?:if|then|elif|else|while|until|do)\z|[^\w.\/-]/;
 my $calls_json = <<'JQ';
 def source: .Parts | length == 1 and (.[0].Value | IN(".", "source"));
 [.. | objects | select(.Type? == "CallExpr") | .Args // [] | select(length > 1 and (.[0] | source))]
@@ -32,7 +30,7 @@ sub named_path {
   my ($text, $led) = ('', 0);
   my @parts = @{ $word->{Parts} // [] };
   while (my $part = shift @parts) {
-    my $type = $part->{Type} // '';
+    my $type = $part->{Type};
     if ($type eq 'DblQuoted') {
       unshift @parts, @{ $part->{Parts} // [] };
     } elsif ($type eq 'Lit') {
@@ -42,16 +40,6 @@ sub named_path {
     }
   }
   return $led ? $text =~ s/\A\/+//r : $text;
-}
-
-sub candidates {
-  my ($line) = @_;
-  my $count = 0;
-  while ($line =~ /$candidate/g) {
-    my ($word) = substr($line, 0, $-[0]) =~ /(\S+)\s+\z/;
-    $count++ if !defined $word || $word =~ $opener;
-  }
-  return $count;
 }
 
 sub source_calls {
@@ -80,26 +68,11 @@ while (my $next = shift @queue) {
     }
     return scalar @real;
   };
-  my ($named, $doubt, %known) = (0, 0);
-  for my $k (0 .. $#lines) {
-    my $line = $lines[$k];
-    if ($line =~ /\A\s*#/) {
-      $named = $follow->($1) if $line =~ /\A\s*#\s*shellcheck\s.*\bsource=(\S+)/;
-      next;
-    }
-    my $count = candidates($line) or next;
-    my $found = grep { $follow->($_) } $line =~ /(?:^|[;&|])\s*(?:source|\.)\s+["\x27]?(?:\$\w+\/|\$\{\w+\}\/)?([^\s"\x27\$;&|]+)/g;
-    if ($named || $found == $count) {
-      $known{ $k + 1 } = 1;
-    } else {
-      $doubt = 1;
-    }
-    $named = 0;
-  }
-  next unless $doubt;
+  my %named = map { $lines[$_] =~ /\A\s*#\s*shellcheck\s.*\bsource=(\S+)/ && $follow->($1) ? ($_ + 2 => 1) : () } 0 .. $#lines;
+  next unless grep { /(?:source|\.)\s/ } @lines;
   my $calls = $calls_of{$script} //= source_calls($script);
   $unknown = 1 if $calls eq 'unread';
-  for my $call (grep { !$known{ $_->[0] } } @{ ref $calls ? $calls : [] }) {
+  for my $call (grep { !$named{ $_->[0] } } @{ ref $calls ? $calls : [] }) {
     $unknown = 1 unless $follow->($call->[1]);
   }
 }

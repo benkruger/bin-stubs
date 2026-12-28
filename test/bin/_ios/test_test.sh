@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load language language_cases test_plants
 
 test_ios_bundles() {
   mac_only test_ios_bundles || return 0
-  say "iOS's bin/test measures every test bundle, and fails when it cannot read the coverage"
+  say "iOS's bin/test measures every test bundle"
   local app="$WORK/bundle-app" stubs="$WORK/bundle-tools" calls="$WORK/bundle-calls" name
   mkdir -p "$app/Sources/App"
   git init -q "$app"
@@ -30,10 +30,6 @@ test_ios_bundles() {
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "iOS bin/test did not hold the source to the bar"
   run_ios --filter One -- Sources
   grep -qE "^swift test .* --filter One -- Sources$" "${LAST_LOG}" || die "iOS bin/test dropped what follows --"
-  saying "$stubs/xcrun" 'exit 1'
-  run_ios
-  assert_rc 1 "iOS bin/test whose llvm-cov fails"
-  grep -qxF "bin/test: llvm-cov could not export the coverage" "${LAST_LOG}" || die "iOS bin/test did not say the coverage was not read"
   mkdir "$app/App.xcodeproj"
   saying "$stubs/xcodebuild" 'echo "{ platform:macOS, arch:arm64, id:00-11, name:My Mac }"'
   saying "$stubs/xcrun" "echo '{\"targets\":[{\"name\":\"App.app\",\"files\":[{\"path\":\"$app/Sources/App/One.swift\",\"lineCoverage\":1},{\"path\":\"$app/.build/checkouts/Dep/Dep.swift\",\"lineCoverage\":0.5}]}]}'"

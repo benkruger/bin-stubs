@@ -2,6 +2,7 @@
 
 export COMMENT_FOUND="a comment"
 export SKIP_FOUND="a test that does not run"
+GUARD_HELPERS='bin/lib/((tmp|cpus|newest|apps)\.sh|(ranges|toml)\.pl)$'
 
 found_lines() {
   sed -nE "s#^guards: ($1:[0-9]+): $2.*#\1#p" "${LAST_LOG}" | sort -u -t: -k1,1 -k2,2n | sed "s#^$1:##" | tr '\n' ' ' |
@@ -13,8 +14,9 @@ assert_found() {
 }
 
 forms_repo() {
-  repo="$(bare_guards)"
+  repo="$(new_repo)"
   keep "$repo"
+  copy_listed "$repo" "^(tests/(guards\$|lib/)|$GUARD_HELPERS)"
 }
 
 unignored() {
@@ -55,13 +57,6 @@ export const Icon = () => (
   />
 );
 EOF
-}
-
-bare_guards() {
-  local repo
-  repo="$(new_repo)"
-  copy_listed "$repo" '^(tests/(guards$|lib/)|bin/lib/(tmp\.sh|cpus\.sh|newest\.sh|(ranges|toml)\.pl)$)'
-  printf '%s\n' "$repo"
 }
 
 plant() {

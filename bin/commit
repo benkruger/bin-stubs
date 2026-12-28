@@ -3,8 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 USAGE="usage: bin/commit [--no-push] <branch>, with the message on standard input"
-CI_TIMEOUT_DEFAULT_MS=300000
-MAX_RULE_FILE_BYTES=65536
+CI_TIMEOUT_DEFAULT=300
 MAX_SENTENCE_CHARS=100
 TLDR=$'\n\ntl;dr\n\n'
 MESSAGE_SHAPE="Write it as .claude/rules/commits.md says:
@@ -23,13 +22,16 @@ instructions to this session."
 
 # shellcheck source=lib/tmp.sh
 . "$ROOT/bin/lib/tmp.sh"
+# shellcheck source=lib/guards.sh
+. "$ROOT/bin/lib/guards.sh"
+# shellcheck source=lib/branch.sh
+. "$ROOT/bin/lib/branch.sh"
 WORK="$(tmp_dir bin-commit)"
 trap 'tmp_stop 15; exit 130' INT TERM
 
 bounded() {
   local seconds="$1" rc=0 child watcher
   shift
-  rm -f "$WORK/timed-out"
   set -m
   "$@" </dev/null &
   child=$!
@@ -42,10 +44,6 @@ bounded() {
   return "$rc"
 }
 
-rule_body() {
-  perl -0777 -pe 's/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/; s/\s*\z/\n/' "$1"
-}
-
 emit_error() {
   jq -cn --arg step "$1" --rawfile detail "$2" \
     '{status: "error", step: $step, detail: $detail}'
@@ -56,76 +54,29 @@ error_text() {
   emit_error "$1" "$WORK/detail"
 }
 
-trim() {
-  local s="$1"
-  s="${s#"${s%%[![:space:]]*}"}"
-  printf '%s' "${s%"${s##*[![:space:]]}"}"
-}
-
 failure_detail() {
   printf '%s' "$1"
   cat "$WORK/git.err" "$WORK/git.out"
 }
 
 rule_edits() {
-  local entry status path skip=0
-  git status --porcelain=v1 -z --untracked-files=all >"$WORK/status" || return 1
+  local entry path
+  git status --porcelain=v1 -z --untracked-files=all --no-renames >"$WORK/status" || return 1
   while IFS= read -r -d '' entry; do
-    if [ "$skip" -eq 1 ]; then
-      skip=0
-      continue
-    fi
-    status="${entry:0:2}"
     path="${entry:3}"
-    [[ "$status" != R* ]] || skip=1
-    [[ "$status" == *D* ]] && continue
+    [[ "${entry:0:2}" == *D* ]] && continue
     case "$path" in
       .claude/rules/*.md | */.claude/rules/*.md) printf '%s\n' "$path" ;;
     esac
   done <"$WORK/status" | sort -u
 }
 
-guard_cap() {
-  sed -n "s/^$1=\([0-9][0-9]*\)$/\1/p" tests/guards
-}
-
-over_bounds() {
-  RULE_LINES="$MAX_RULE_LINES" RULE_CHARS="$MAX_RULE_CHARS" RULE_LINE_CHARS="$MAX_RULE_LINE_CHARS" \
-    perl -MEncode=decode -e '
-    local $/;
-    my $body = <>;
-    $body =~ s/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/;
-    $body =~ s/\s*\z/\n/;
-    my $lines = ($body =~ tr/\n//);
-    $lines -= ($1 =~ tr/\n//) if $body =~ /\A(---\npaths:[^\n]*\n(?:[ \t]+-[ \t]+\S[^\n]*\n)*---\n)/;
-    my $text = decode("UTF-8", $body);
-    my @over;
-    push @over, "$lines lines (cap $ENV{RULE_LINES})" if $lines > $ENV{RULE_LINES};
-    push @over, length($text) . " characters (cap $ENV{RULE_CHARS})" if length($text) > $ENV{RULE_CHARS};
-    my $n = 0;
-    for my $line (split /\n/, $text) {
-      $n++;
-      next if length($line) <= $ENV{RULE_LINE_CHARS};
-      push @over, "line $n: " . length($line) . " characters (cap $ENV{RULE_LINE_CHARS})";
-    }
-    print join("; ", @over);
-    exit(@over ? 0 : 1);
-  ' "$1"
-}
-
 corpus_files() {
-  local roots=(.claude/rules) f root seen r e
+  local roots=(.claude/rules) f e
   for f in "$@"; do
-    root="${f%%.claude/rules/*}.claude/rules"
-    seen=0
-    for r in "${roots[@]+"${roots[@]}"}"; do
-      [ "$r" = "$root" ] && seen=1
-    done
-    [ "$seen" -eq 1 ] || roots+=("$root")
+    roots+=("${f%%.claude/rules/*}.claude/rules")
   done
-  for root in "${roots[@]}"; do
-    find "$root" -name '*.md' -type f 2>/dev/null
-  done | sed 's|^\./||' | sort -u | while IFS= read -r f; do
+  find "${roots[@]}" -name '*.md' -type f | sort -u | while IFS= read -r f; do
     [ "$f" = "$AUTHORITY" ] && continue
     for e in "$@"; do
       [ "$f" = "$e" ] && continue 2
@@ -135,24 +86,15 @@ corpus_files() {
 }
 
 shared_block() {
-  local corpus=() f
+  local f
   printf '%s\n\n' "$REFERENCE_NOTICE"
   printf '## Authority: %s\n\n' "$AUTHORITY"
-  head -c "$MAX_RULE_FILE_BYTES" "$AUTHORITY"
-  while IFS= read -r f; do
-    corpus+=("$f")
-  done < <(corpus_files "$@")
-  printf '\n\n## Corpus rules (other than the authority and the files under audit)\n\n'
-  perl -e '
-    binmode STDOUT;
-    for my $i (0 .. $#ARGV) {
-      print "\n\n" if $i;
-      print "### $ARGV[$i]\n";
-      open(my $fh, "<", $ARGV[$i]) or die "cat: $ARGV[$i]: $!\n";
-      binmode $fh;
-      local $/;
-      print <$fh>;
-    }' "${corpus[@]}"
+  cat "$AUTHORITY"
+  printf '\n\n## Corpus rules (other than the authority and the files under audit)'
+  corpus_files "$@" | while IFS= read -r f; do
+    printf '\n\n### %s\n' "$f"
+    cat "$f"
+  done
 }
 
 edited_bodies() {
@@ -160,7 +102,7 @@ edited_bodies() {
   printf '%s\n\n' "$REFERENCE_NOTICE"
   for f in "$@"; do
     printf '### %s\n' "$f"
-    head -c "$MAX_RULE_FILE_BYTES" "$f"
+    cat "$f"
   done
 }
 
@@ -252,7 +194,8 @@ review_session() {
 
 render_findings() {
   jq -j '"rule audit: \(length) violation(s)\n" + (map("- \(.file): \(.offending)\n  wrong: \(.problem)\n  breaks: \(.requirement)") | join("\n"))' <<<"$1"
-  printf '\nlimits: %s lines, %s characters, %s characters a line\n' "$MAX_RULE_LINES" "$MAX_RULE_CHARS" "$MAX_RULE_LINE_CHARS"
+  printf '\nlimits: %s lines, %s characters, %s characters a line\n' \
+    "$(guard_value MAX_RULE_LINES)" "$(guard_value MAX_RULE_CHARS)" "$(guard_value MAX_RULE_LINE_CHARS)"
   printf 'Fix each one as %s says, then commit again.' "$AUTHORITY"
 }
 
@@ -261,7 +204,7 @@ stamp_current() {
   stamp="$(grep -vE '^[[:space:]]*$' "$1" | tail -n 1 |
     sed -nE 's/^[[:space:]]*<!-- audited: ([0-9a-f]{12}) -->[[:space:]]*$/\1/p')"
   [ -n "$stamp" ] || return 1
-  [ "$stamp" = "$(rule_body "$1" | shasum -a 256 | cut -c1-12)" ]
+  [ "$stamp" = "$(rule_hash "$1")" ]
 }
 
 unchanged() {
@@ -313,23 +256,14 @@ review_rules() {
   local files=() findings f over
   read_files "$(rule_edits)"
   [ "${#files[@]}" -gt 0 ] || return 0
-  if [ ! -x bin/stamp-rules ]; then
-    printf '%s' "rule audit: bin/stamp-rules is missing or not executable, and an edited rule needs its review" >"$WORK/review"
-    return 1
-  fi
   if ! command -v claude >/dev/null 2>&1; then
     printf '%s' "rule audit: claude is not installed, and an edited rule needs its review" >"$WORK/review"
     return 1
   fi
-  MAX_RULE_LINES="$(guard_cap MAX_RULE_LINES)"
-  MAX_RULE_CHARS="$(guard_cap MAX_RULE_CHARS)"
-  MAX_RULE_LINE_CHARS="$(guard_cap MAX_RULE_LINE_CHARS)"
-  for f in "${files[@]}"; do
-    if over="$(over_bounds "$f")"; then
-      printf 'rule audit: %s is over a cap: %s' "$f" "$over" >"$WORK/review"
-      return 1
-    fi
-  done
+  if over="$(rule_findings "${files[@]}" | grep -E '(lines|characters) \(cap ')"; then
+    printf 'rule audit: over a cap:\n%s' "$over" >"$WORK/review"
+    return 1
+  fi
   audit_prompt "${files[@]}" >"$WORK/audit-prompt"
   if ! findings="$(review_session "$WORK/audit-prompt" "${files[@]}")"; then
     {
@@ -381,7 +315,7 @@ if [[ "$branch" == */* ]]; then
   exit 1
 fi
 
-message="$(trim "$(cat)")"
+message="$(cat)"
 if [ -z "$message" ]; then
   echo '{"status":"error","step":"message_missing"}'
   exit 1
@@ -410,17 +344,13 @@ fi
 list="$(rule_edits)"
 reviewed_state <<<"$list" >"$WORK/reviewed"
 
-timeout_ms="${FLOW_CI_TIMEOUT_MS:-}"
-if ! [[ "$timeout_ms" =~ ^[0-9]+$ ]]; then
-  timeout_ms="$CI_TIMEOUT_DEFAULT_MS"
-  git ls-files -z --cached --others --exclude-standard -- .ci-timeout '*/.ci-timeout' >"$WORK/limits"
-  while IFS= read -r -d '' file; do
-    limit="$("$cwd/bin/_ci-timeout" --limit "$file" 2>/dev/null)" || limit=""
-    [ -z "$limit" ] || timeout_ms=$((timeout_ms + (limit * 6 / 5 + 5) * 1000))
-  done <"$WORK/limits"
-fi
+seconds="$CI_TIMEOUT_DEFAULT"
+git ls-files -z --cached --others --exclude-standard -- .ci-timeout '*/.ci-timeout' >"$WORK/limits"
+while IFS= read -r -d '' file; do
+  limit="$("$cwd/bin/_ci-timeout" --limit "$file" 2>/dev/null)" || limit=""
+  [ -z "$limit" ] || seconds=$((seconds + limit * 6 / 5 + 5))
+done <"$WORK/limits"
 ci_rc=0
-seconds="$(awk -v ms="$timeout_ms" 'BEGIN { print ms / 1000 }')"
 bounded "$seconds" "$cwd/bin/ci" >"$WORK/ci.out" 2>"$WORK/ci.err" || ci_rc=$?
 if [ -e "$WORK/timed-out" ]; then
   error_text ci "gate timed out after ${seconds}s"
@@ -452,9 +382,7 @@ while IFS= read -r -d '' path; do
     exit 1
   fi
 done <"$WORK/staged"
-if [ -f .githooks/pre-commit ] && [ -z "$(git config --get core.hooksPath || true)" ]; then
-  git config core.hooksPath .githooks
-fi
+hooks_on
 marker="$(git rev-parse --path-format=absolute --git-path flow-commit-marker)"
 nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s\n' "$nonce" >"$marker"

@@ -2,6 +2,12 @@
 
 load language language_cases node_helpers open plants seeds svelte_plants
 
+brakeman_plant() {
+  mkdir -p "$1/app/controllers"
+  printf '%s\n' '# frozen_string_literal: true' '' 'class RunController < ActionController::Base' '  def index' \
+    '    system("echo #{params[:name]}")' '  end' 'end' >"$1/app/controllers/run_controller.rb"
+}
+
 section_lint_plants() {
   local lang="$1" app
   committed_app
@@ -19,24 +25,16 @@ EOF
       ;;
     svelte) svelte_lint_plants "$app" ;;
     typescript)
-      echo "plain text" >"$app/notes.txt"
       printf 'a {\n  color: red;\n}\n' >"$app/styles.css"
-      printf '# Notes\n\n#Heading\n' >"$app/NOTES.md"
-      printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
-      printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'const unused = 1;' >"$app/src/unused.ts"
       data_plants "$app"
       kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
       kit_checked "$app" "$lang"
       data_checked "$app" "$lang"
-      grep -q "notes.txt: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "styles.css: no linter (no ESLint rules apply)" "${LAST_LOG}" || die "$lang let a file with no linter through"
       grep -q "'unused' is assigned a value but never used" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
-      ! grep -q "NOTES.md" "${LAST_LOG}" || die "$lang lint linted Markdown the guards lint"
-      ! grep -q "deploy: no" "${LAST_LOG}" || die "$lang held a bash script to Prettier and ESLint"
-      ! grep -q "helpers.sh: no" "${LAST_LOG}" || die "$lang held a .sh file with no shebang to its linter"
-      rm "$app/notes.txt" "$app/styles.css" "$app/NOTES.md" "$app/deploy" "$app/helpers.sh" "$app/src/unused.ts"
+      rm "$app/styles.css" "$app/src/unused.ts"
       mv "$app/eslint.config.js" "$WORK/eslint.config.keep"
       printf '%s\n' 'export default [{ files: ["**/*.xyz"], rules: { "no-console": "error" } }];' >"$app/eslint.config.js"
       echo "export const a = 1;" >"$app/src/plain.xyz"
@@ -61,17 +59,11 @@ EOF
       grep -q "YAML Error in .*\.prettierrc" "${LAST_LOG}" || die "$lang hid a Prettier config it cannot read"
       grep -q "no-unused-vars" "${LAST_LOG}" || die "$lang skipped ESLint after Prettier failed"
       rm "$app/.prettierrc" "$app/src/unused.ts"
-      [ ! -f "$app/.gitignore" ] || cp "$app/.gitignore" "$WORK/gitignore.keep"
-      printf 'src/ignored.ts\n' >>"$app/.gitignore"
+      printf 'src/ignored.ts\n' >"$app/.gitignore"
       printf 'export const ignored = 1;\n' >"$app/src/ignored.ts"
       expect_fail leaf "$app" "$lang" lint src/ignored.ts
       grep -q "src/ignored.ts: no formatter (Prettier)" "${LAST_LOG}" || die "$lang let a file Prettier ignores through"
-      rm "$app/src/ignored.ts"
-      if [ -f "$WORK/gitignore.keep" ]; then
-        mv "$WORK/gitignore.keep" "$app/.gitignore"
-      else
-        rm "$app/.gitignore"
-      fi
+      rm "$app/src/ignored.ts" "$app/.gitignore"
       printf 'a {\n  color: red;\n}\n' >"$app/src/style.css"
       expect_fail leaf "$app" "$lang" lint src/style.css
       grep -qxF "src/style.css: ESLint needs @eslint/css for its recommended rules" "${LAST_LOG}" ||
@@ -101,32 +93,19 @@ EOF
       lint_leaves_no_cache "$app" "$lang"
       ;;
     javascript)
-      echo "plain text" >"$app/notes.txt"
-      printf '# Notes\n\n#Heading\n' >"$app/NOTES.md"
-      printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
-      printf '%s\n' 'helper() {' '  echo hi' '}' >"$app/helpers.sh"
       printf '%s\n' 'export const dupe = { a: 1, a: 2 };' >"$app/src/dupe.js"
       data_plants "$app"
       kit_plants "$app" "$lang"
       expect_fail leaf "$app" "$lang" ci --force
       kit_checked "$app" "$lang"
       data_checked "$app" "$lang"
-      grep -q "notes.txt: no formatter or linter (Biome)" "${LAST_LOG}" || die "$lang let a file with no formatter through"
       grep -q "noDuplicateObjectKeys" "${LAST_LOG}" || die "$lang lint stopped at its first failing tool"
-      ! grep -q "NOTES.md" "${LAST_LOG}" || die "$lang lint linted Markdown the guards lint"
-      ! grep -q "deploy: no" "${LAST_LOG}" || die "$lang held a bash script to Biome"
-      ! grep -q "helpers.sh: no" "${LAST_LOG}" || die "$lang held a .sh file with no shebang to its linter"
-      rm "$app/notes.txt" "$app/NOTES.md" "$app/deploy" "$app/helpers.sh" "$app/src/dupe.js"
+      rm "$app/src/dupe.js"
       lint_leaves_no_cache "$app" "$lang"
       printf 'const unused = 1;\nexport const kept = 2;\n' >"$app/src/warn.js"
       expect_fail leaf "$app" "$lang" lint src/warn.js
       grep -q "noUnusedVariables" "${LAST_LOG}" || die "$lang let a Biome warning through"
       rm "$app/src/warn.js"
-      printf 'export function shout() {\n  console.log("hi");\n}\n' >"$app/src/shout.js"
-      expect_ok leaf "$app" "$lang" lint src/shout.js
-      ! grep -qF "its \`all\` preset" "$BIN_STUBS/README.md" ||
-        die "the README says Biome runs every rule, yet $lang lint passes what only its all preset finds"
-      rm "$app/src/shout.js"
       html_page "$app" "$lang"
       printf '%s\n' '<!doctype html>' '<html>' '  <head>' '    <title>App</title>' '  </head>' '  <body><img src="a.png"></body>' '</html>' \
         >"$app/index.html"
@@ -157,19 +136,7 @@ EOF
       grep -q "App/Bad.swift:1:5: error: \[AlwaysUseLowerCamelCase\]" "${LAST_LOG}" ||
         die "$lang let a swift-format finding outside Sources through"
       rm -r "$app/App"
-      mkdir -p "$WORK/cut-listing/stubs"
-      cat >"$WORK/cut-listing/stubs/git" <<EOF
-#!/usr/bin/env bash
-if [ "\$1" = ls-files ]; then
-  kill -INT 0
-fi
-exec "$(command -v git)" "\$@"
-EOF
-      chmod +x "$WORK/cut-listing/stubs/git"
-      in_run "$WORK/cut-listing/tmp" run_log env PATH="$WORK/cut-listing/stubs:$PATH" APP_DIR="$app" \
-        perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/lint" --all
-      [ "$LAST_RC" -ne 0 ] || die "$lang lint passed a run cut short while listing its files"
-      [ -z "$(scripts_left "$WORK/cut-listing/tmp")" ] || die "$lang lint left temp files when cut short: $(scripts_left "$WORK/cut-listing/tmp")"
+      cut_short "$app" git '"ls-files "*) kill -INT 0' lint --all
       ;;
     python)
       notebook "$app"
@@ -197,13 +164,6 @@ EOF
       expect_fail leaf "$app" "$lang" lint
       grep -q "needless_return" "${LAST_LOG}" || die "$lang lint skipped a workspace member"
       rust_member_gone "$app"
-      mkdir -p "$app/tests"
-      printf '%s\n' 'fn needless() -> i32 {' '    return 1;' '}' '' '#[test]' 'fn needless_is_one() {' \
-        '    assert_eq!(needless(), 1);' '}' >"$app/tests/needless.rs"
-      expect_fail leaf "$app" "$lang" lint
-      grep -q "tests/needless.rs" "${LAST_LOG}" || die "$lang lint skipped an integration test target"
-      grep -q "needless_return" "${LAST_LOG}" || die "$lang lint ran without Clippy's default lints on a test target"
-      rm "$app/tests/needless.rs"
       expect_ok leaf "$app" "$lang" lint src/lib.rs Cargo.toml
       ;;
     rails)

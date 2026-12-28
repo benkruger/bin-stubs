@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 
 test_stamp_rules() {
   say "bin/stamp-rules stamps a rule with the hash of its body"

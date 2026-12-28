@@ -7,8 +7,7 @@ require "$FindBin::Bin/../../bin/lib/toml.pl";
 
 my $flag = qr/\A--timeout(?:=|\z)/;
 my $hint = qr/--timeout\b|\s-t[\s=\d]/;
-my $mocha = qr/_?mocha(?:\.js)?|ts-mocha|electron-mocha|mochapack/;
-my $runner = qr/py\.test|pytest|vitest|jest|ava|borp|$mocha/;
+my $runner = qr/pytest|vitest|jest|mocha/;
 my $named = qr/(?<![\w.-])(?:$runner|playwright|bun)(?![\w-])/;
 my $manager = qr/npm|yarn|pnpm|bun|turbo|lerna|hatch/;
 my $valued = qr/\A(?:-w|--workspace|--prefix|-C|--dir|--cwd|--filter|-F|-e|--env|--include|--exclude|--from|-j|--jobs)\z/;
@@ -25,8 +24,8 @@ sub shell_tree {
   my $json = do { local $/; <$out> };
   close $out;
   waitpid($pid, 0);
-  return if $? != 0 || !defined $json;
-  return eval { JSON::PP->new->utf8->max_depth(4096)->decode($json) };
+  return if $? != 0;
+  return JSON::PP->new->utf8->max_depth(4096)->decode($json);
 }
 
 sub nodes {
@@ -42,10 +41,10 @@ sub nodes {
 sub words {
   my ($word, $vars, $depth) = @_;
   my ($text, @extra) = ('');
-  my $line = $word->{Pos}{Line} // 1;
+  my $line = $word->{Pos}{Line};
   my @parts = @{ $word->{Parts} // [] };
   while (my $part = shift @parts) {
-    my $type = $part->{Type} // '';
+    my $type = $part->{Type};
     if ($type eq 'DblQuoted') {
       unshift @parts, @{ $part->{Parts} // [] };
     } elsif ($type eq 'ParamExp') {
@@ -103,17 +102,18 @@ sub runs_tests {
 sub mocha_limit {
   my ($value, @before) = @_;
   return 0 unless $value =~ /\A-t ?\d+(?:ms|s)?\z/;
-  return grep { $_->[0] =~ m{(?:\A|/)$mocha(?:\@.*)?\z} } @before;
+  return grep { $_->[0] =~ m{(?:\A|/)mocha(?:\@.*)?\z} } @before;
+}
+
+sub named_lines {
+  my ($code, $first) = @_;
+  my @lines = split /\n/, $code, -1;
+  $found{ $first + $_ } = 1 for grep { $lines[$_] =~ /--timeout\b/ && $lines[$_] =~ $named } 0 .. $#lines;
 }
 
 sub command_lines {
   my ($code, $first, $level) = @_;
-  my $tree = shell_tree($code);
-  if (!$tree) {
-    my @lines = split /\n/, $code, -1;
-    $found{ $first + $_ } = 1 for grep { $lines[$_] =~ /--timeout\b/ && $lines[$_] =~ $named } 0 .. $#lines;
-    return;
-  }
+  my $tree = shell_tree($code) or return named_lines($code, $first);
   my %vars;
   nodes($tree, sub {
     my ($node) = @_;
@@ -148,10 +148,7 @@ sub package_lines {
     next unless $raw =~ $hint;
     my $code = eval { JSON::PP->new->allow_nonref->decode(qq("$raw")) } // next;
     my $line = (substr($text, 0, $at) =~ tr/\n//) + 1;
-    my %kept = %found;
-    %found = ();
     command_lines($code, $line, 0);
-    %found = (%kept, %found ? ($line => 1) : ());
   }
 }
 
@@ -184,7 +181,7 @@ sub ini_lines {
 
 my ($file) = @ARGV;
 open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!\n";
-my $text = do { local $/; <$fh> } // '';
+my $text = do { local $/; <$fh> };
 close $fh;
 exit unless $text =~ $hint;
 if ($file =~ /(?:\A|\/)package\.json\z/) {
@@ -196,7 +193,6 @@ if ($file =~ /(?:\A|\/)package\.json\z/) {
 } elsif ($text =~ /\A#!.*\b(?:ba)?sh\b/ || $file =~ /\.(?:ba)?sh\z/) {
   command_lines($text, 1, 0);
 } else {
-  my @lines = split /\n/, $text, -1;
-  $found{ $_ + 1 } = 1 for grep { $lines[$_] =~ /--timeout\b/ && $lines[$_] =~ $named } 0 .. $#lines;
+  named_lines($text, 1);
 }
 print "$_\n" for sort { $a <=> $b } keys %found;

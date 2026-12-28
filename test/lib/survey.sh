@@ -6,10 +6,8 @@ SURVEY_NEEDS=(shellcheck shfmt markdownlint-cli2 rg claude node npm uv ruby bund
 survey_stubs() {
   local tool
   SURVEY_STUBS="$WORK/survey-tools"
-  mkdir -p "$SURVEY_STUBS"
   for tool in "${SURVEY_NEEDS[@]}"; do
-    printf '%s\n' '#!/usr/bin/env bash' >"$SURVEY_STUBS/$tool"
-    chmod +x "$SURVEY_STUBS/$tool"
+    saying "$SURVEY_STUBS/$tool"
   done
   for tool in git perl jq; do
     ln -s "$(command -v "$tool")" "$SURVEY_STUBS/$tool"

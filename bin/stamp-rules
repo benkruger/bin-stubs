@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-stamp_one() {
-  f="$1"
-  perl -0777 -pe 's/\n<!-- audited: [0-9a-f]{12} -->\s*\z/\n/; s/\s*\z/\n/' \
-    "$f" >"$tmp"
-  h="$(shasum -a 256 "$tmp" | cut -c1-12)"
-  printf '<!-- audited: %s -->\n' "$h" >>"$tmp"
-  cat "$tmp" >"$f"
-}
-
 # shellcheck source=lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
+# shellcheck source=lib/guards.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/guards.sh"
 tmp="$(tmp_file bin-stamp-rules)"
 for f in "$@"; do
-  stamp_one "$f"
+  rule_body "$f" >"$tmp"
+  printf '<!-- audited: %s -->\n' "$(rule_hash "$f")" >>"$tmp"
+  cat "$tmp" >"$f"
 done

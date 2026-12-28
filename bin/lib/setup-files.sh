@@ -3,7 +3,7 @@
 # shellcheck source=playwright.sh
 . "${BASH_SOURCE[0]%/*}/playwright.sh"
 
-vitest_says() {
+runner_setup_files() {
   compgen -G './vite*.config.*' >/dev/null || return 0
   node --input-type=module -e '
     import { realpathSync, writeSync } from "node:fs";
@@ -13,17 +13,10 @@ vitest_says() {
     process.env.NODE_ENV ??= "test";
     const { createVitest } = await import("vitest/node");
     const vitest = await createVitest("test", { watch: false, run: true });
-    const say = (text) => writeSync(3, text + "\n");
-    '"$1"'
+    const configs = [vitest.config, ...vitest.projects.map(({ config }) => config)];
+    const files = new Set(configs.flatMap((config) => [config.setupFiles ?? [], config.globalSetup ?? []].flat()));
+    for (const file of files) writeSync(3, relative(realpathSync("."), file) + "\n");
     await vitest.close();
     process.exit();
   ' 3>&1 >/dev/null 2>&1 || true
-}
-
-runner_setup_files() {
-  vitest_says '
-    const configs = [vitest.config, ...vitest.projects.map(({ config }) => config)];
-    const files = new Set(configs.flatMap((config) => [config.setupFiles ?? [], config.globalSetup ?? []].flat()));
-    for (const file of files) say(relative(realpathSync("."), file));
-  '
 }

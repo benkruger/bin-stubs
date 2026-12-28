@@ -1,6 +1,5 @@
 node_modules/
 .venv/
-vendor/
 target/
 .build/
 dist/

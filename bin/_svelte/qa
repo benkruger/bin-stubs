@@ -3,7 +3,7 @@ set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=../lib/qa.sh
 . "$here/../lib/qa.sh"
 run_playwright "$root" "$@"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 audits() {
   local lang="$1" app="$2"
@@ -35,10 +35,10 @@ test_advisories() {
     audits "$lang" "$app"
     assert_rc 1 "$lang's audit of an unsafe package"
     grep -qxF "bin/ci: gate RED (main) — $lang audit found an unsafe package (above)." "${LAST_LOG}" ||
-      die "$lang's audit did not report an unsafe package: $(cat "${LAST_LOG}")"
+      die "$lang's audit did not report an unsafe package"
     HTTPS_PROXY=http://127.0.0.1:9 audits "$lang" "$app"
     grep -qxF "bin/ci: gate RED (main) — the network did not answer $lang audit (above)." "${LAST_LOG}" ||
-      die "$lang's audit did not say the network did not answer: $(cat "${LAST_LOG}")"
+      die "$lang's audit did not say the network did not answer"
   done
 }
 

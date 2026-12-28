@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 load language language_cases toolchain
 
 test_ios_nested_packages() {
@@ -17,6 +17,7 @@ test_ios_nested_packages() {
   (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
     . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
+    cd "$repo"
     packages_check "$repo"
   ) || die "a root iOS app's package check read a nested app's project"
   mkdir -p "$repo/App/Sub/Sub.xcodeproj"
@@ -25,6 +26,7 @@ test_ios_nested_packages() {
   if (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
     . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
+    cd "$repo/App"
     packages_check "$repo/App"
   ) 2>/dev/null; then
     die "a nested iOS app's package check skipped a project in its own subfolder"
@@ -40,6 +42,7 @@ test_ios_nested_packages() {
   if (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
     . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
+    cd "$repo"
     packages_check "$repo"
   ) 2>/dev/null; then
     die "a root iOS workspace's package check skipped the project it names"
@@ -52,6 +55,7 @@ test_ios_nested_packages() {
   (
     # shellcheck source=../../bin/_ios/lib/toolchain.sh
     . "$BIN_STUBS/bin/_ios/lib/toolchain.sh"
+    cd "$repo"
     packages_check "$repo"
   ) || die "a root iOS workspace's package check failed projects whose packages are pinned and fetched"
 }
@@ -59,10 +63,9 @@ test_ios_nested_packages() {
 test_ios_version() {
   say "iOS's toolchain check keeps the active Xcode's version, so an update counts as a rebuild"
   local stubs="$WORK/xcode-version" app="$WORK/xcode-app"
-  mkdir -p "$stubs" "$app"
+  mkdir -p "$app"
   printf '26.1\n' >"$app/.xcode-version"
-  printf '%s\n' '#!/usr/bin/env bash' 'printf "Xcode 26.1.1\nBuild version 17B100\n"' >"$stubs/xcodebuild"
-  chmod +x "$stubs/xcodebuild"
+  saying "$stubs/xcodebuild" 'printf "Xcode 26.1.1\nBuild version 17B100\n"'
   assert_eq "$(
     PATH="$stubs:$PATH"
     # shellcheck source=../../bin/_ios/lib/toolchain.sh

@@ -5,7 +5,7 @@ use JSON::PP;
 require "$FindBin::Bin/toml.pl";
 
 my ($mode, @args) = @ARGV;
-my %held = map { $_ => 1 } split /\n/, $ENV{HELD} // '';
+my %held = map { $_ => 1 } split /\n/, $ENV{HELD};
 
 sub slurp {
   my ($file) = @_;

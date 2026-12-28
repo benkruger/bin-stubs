@@ -3,7 +3,6 @@
 GATE_LIB="${BASH_SOURCE[0]%/*}"
 GATE_FROM="${GATE_FROM:-${BASH_SOURCE[1]}}"
 GATE_DRIVER="${GATE_FROM%/*}"
-[ "$GATE_DRIVER" != "$GATE_FROM" ] || GATE_DRIVER=.
 # shellcheck source=apps.sh
 . "${GATE_LIB:-/}/apps.sh"
 # shellcheck source=tmp.sh
@@ -56,49 +55,25 @@ pins_above() {
   done
 }
 
-untracked_kept() {
-  local path name skip
-  while IFS= read -r -d '' path; do
-    skip=0
-    for name in "$@"; do
-      case "$path" in
-        "$name" | "$name"/*)
-          skip=1
-          break
-          ;;
-      esac
-    done
-    [ "$skip" -eq 1 ] || printf '%s\0' "$path"
-  done
-}
-
 content_tree() {
-  local dir real prefix tree rc=0
+  local dir real prefix
   dir="$(tmp_dir bin-lib-tree-sentinel)"
-  real="$(git rev-parse --path-format=absolute --git-path index)" || rc=$?
-  [ "$rc" -ne 0 ] || cp "$real" "$dir/index" || rc=$?
-  prefix="$(git rev-parse --show-prefix)" || rc=$?
-  if [ "$rc" -eq 0 ]; then
-    GIT_INDEX_FILE="$dir/index" git add -u &&
-      git ls-files -z --others --exclude-standard -- . | untracked_kept "$@" |
-      GIT_INDEX_FILE="$dir/index" git update-index --add -z --stdin &&
-      GIT_INDEX_FILE="$dir/index" git rm -r -q --cached --ignore-unmatch -- ':(glob)**/.ci-timeout' "$@" &&
-      tree="$(GIT_INDEX_FILE="$dir/index" git write-tree ${prefix:+"--prefix=$prefix"})" || rc=$?
-  fi
-  [ "$rc" -eq 0 ] || return "$rc"
-  printf '%s\n' "$tree"
+  real="$(git rev-parse --path-format=absolute --git-path index)" || return
+  cp "$real" "$dir/index" || return
+  prefix="$(git rev-parse --show-prefix)" || return
+  GIT_INDEX_FILE="$dir/index" git add -u &&
+    git ls-files -z --others --exclude-standard -- . "${@/#/:(exclude,literal)}" |
+    GIT_INDEX_FILE="$dir/index" git update-index --add -z --stdin &&
+    GIT_INDEX_FILE="$dir/index" git rm -r -q --cached --ignore-unmatch -- ':(glob)**/.ci-timeout' "$@" &&
+    GIT_INDEX_FILE="$dir/index" git write-tree ${prefix:+"--prefix=$prefix"}
 }
 
-LEFT_OUT=()
 leave_out() {
-  local d path
+  local path
   LEFT_OUT=(CLAUDE.md README.md)
-  for d in ./*/; do
-    if is_app_dir "$d"; then
-      d="${d%/}"
-      LEFT_OUT+=("${d#./}")
-    fi
-  done
+  while IFS= read -r path; do
+    LEFT_OUT+=("$path")
+  done < <(sibling_apps)
   while IFS= read -r -d '' path; do
     LEFT_OUT+=("$path")
   done < <(git ls-files -z --cached --others --exclude-standard -- ':(glob).claude/**/*.md' ':(glob)checks/**/*.md')
@@ -122,6 +97,6 @@ tree_fingerprint() {
 
 tree_hash() {
   local sum
-  sum="$(tree_fingerprint | { sha256sum 2>/dev/null || shasum -a 256; })" || return
+  sum="$(tree_fingerprint | shasum -a 256)" || return
   printf '%s\n' "${sum%% *}"
 }

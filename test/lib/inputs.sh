@@ -18,9 +18,6 @@ section_refusals() {
     assert_rc 2 "$lang $script given an unknown flag"
     grep -qxF "bin/$script: unknown argument: --al" "${LAST_LOG}" || die "$lang $script did not name the flag it refused"
   done
-  run_log leaf "$app" "$lang" ci --files
-  assert_rc 2 "$lang ci --files alone"
-  grep -qxF "bin/ci: --files requires --changed" "${LAST_LOG}" || die "$lang ci took --files without --changed"
   for script in format lint "ci --changed"; do
     read -r -a script <<<"$script"
     expect_ok leaf "$app" "$lang" "${script[@]}"

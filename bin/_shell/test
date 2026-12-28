@@ -4,77 +4,26 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/cpus.sh
 . "$here/../lib/cpus.sh"
+# shellcheck source=../lib/twins.sh
+. "$here/../lib/twins.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 
-twins=()
-sources=()
-passed=()
-runner=0
-named=0
-
-add_source() {
-  local twin
-  twin="$(test_for_source "$1")"
-  if [ ! -f "$twin" ]; then
-    echo "bin/test: no mirrored test for $1 → $twin" >&2
-    exit 1
-  fi
-  twins+=("$twin")
-  sources+=("$1")
+kept() {
+  [ "$1" = test/run ] || is_source "$2" || is_test "$2"
 }
 
-tool_only=0
-for arg in "$@"; do
-  if [ "$tool_only" -eq 1 ] || [ "$arg" = -- ]; then
-    passed+=("$arg")
-    tool_only=1
-    continue
-  fi
-  [ "$arg" != --all ] || continue
-  path="$(selected_path "$arg")"
-  if [ "$path" = test/run ]; then
-    runner=1
-  elif [ -d "$path" ] && [ "$path" != . ]; then
-    found=0
-    while IFS= read -r file; do
-      if is_test "$file"; then
-        twins+=("$file")
-        sources+=("$(source_for_test "$file")")
-        found=1
-      elif [ -n "$(printf '%s\n' "$file" | shell_sources)" ]; then
-        add_source "$file"
-        found=1
-      fi
-    done < <(named_files "$path")
-    if [ "$found" -eq 0 ]; then
-      echo "bin/test: $path holds no shell source or test" >&2
-      exit 1
-    fi
-    named=1
-  elif [ -f "$path" ] && is_test "$path"; then
-    src="$(source_for_test "$path")"
-    if [ ! -f "$src" ] || ! is_source "$src"; then
-      echo "bin/test: no source for test $path" >&2
-      exit 1
-    fi
-    twins+=("$path")
-    sources+=("$src")
-    named=1
-  elif [ -f "$path" ] && is_source "$path"; then
-    add_source "$path"
-    named=1
-  elif [ -e "$path" ] && [ "$path" != . ]; then
-    echo "bin/test: $path is neither a source nor a test" >&2
-    exit 1
-  else
-    passed+=("$arg")
-  fi
-done
+read_words shell "$@"
+ALL_FILES=0
+[ "${#PATHS[@]}" -gt 0 ] || ALL_FILES=1
+name_targets
+collect_twins
+report_twins || exit 1
+runner="$ALL_FILES"
+! among test/run ${TARGETS[@]+"${TARGETS[@]}"} || runner=1
 
 knob files
 jobs="$KNOB"
-record=0
 app="$(git rev-parse --show-prefix)"
 app="${app%/}"
 app="${app:-.}"
@@ -82,8 +31,8 @@ times="$(git rev-parse --path-format=absolute --git-common-dir)/test-times"
 
 longest_first() {
   local i
-  for i in "${!twins[@]}"; do
-    printf '%s\t%s\n' "$i" "${twins[$i]}"
+  for i in "${!TWINS[@]}"; do
+    printf '%s\t%s\n' "$i" "${TWINS[$i]}"
   done | TIMES="$times" APP="$app" awk -F '\t' '
     BEGIN {
       while ((getline line < ENVIRON["TIMES"]) > 0) {
@@ -98,12 +47,11 @@ longest_first() {
 save_times() {
   local dir="$1" i rc secs next
   next="$(tmp_file bin-shell-test)"
-  for i in "${!twins[@]}"; do
+  for i in "${!TWINS[@]}"; do
     rc=1
-    secs=""
-    [ ! -f "$dir/$i.rc" ] || read -r rc secs <"$dir/$i.rc"
+    read -r rc secs <"$dir/$i.rc"
     [ "$rc" = 0 ] || secs=""
-    printf '%s\t%s\n' "${twins[$i]}" "$secs"
+    printf '%s\t%s\n' "${TWINS[$i]}" "$secs"
   done | TIMES="$times" APP="$app" awk -F '\t' '
     BEGIN {
       while ((getline line < ENVIRON["TIMES"]) > 0) {
@@ -121,37 +69,34 @@ save_times() {
 }
 
 run_twins() {
-  local dir i rc fail=0 order=()
+  local dir i rc fail=0 order=() sources=("${REQUIRED[@]}")
   dir="$(tmp_dir bin-shell-test)"
   mkdir "$dir/shared"
+  ! all_files || sources=(--all)
   [ "$runner" -eq 0 ] || [ "$#" -gt 0 ] || printf '%s\n' "${sources[@]}" >"$dir/shared/sources"
-  mkfifo "$dir/slots"
-  exec 3<>"$dir/slots"
-  for ((i = 0; i < jobs; i++)); do
-    printf . >&3
-  done
+  pool_open "$jobs" "$dir/slots"
   while IFS= read -r i; do
     order+=("$i")
   done < <(longest_first)
   for i in "${order[@]}"; do
-    read -r -n 1 -u 3 _
+    read -r -n 1 -u 9 _
     (
       rc=0
       began="$SECONDS"
-      BIN_TEST_SHARED="$dir/shared" "./${twins[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null 3>&- || rc=$?
+      BIN_TEST_SHARED="$dir/shared" "./${TWINS[$i]}" "$@" >"$dir/$i.log" 2>&1 </dev/null 9>&- || rc=$?
       printf '%s %s\n' "$rc" "$((SECONDS - began))" >"$dir/$i.rc"
-      printf . >&3
+      printf . >&9
     ) &
   done
   wait
-  exec 3>&-
-  [ "$record" -eq 0 ] || save_times "$dir"
-  for i in "${!twins[@]}"; do
+  exec 9>&-
+  ! all_files || save_times "$dir"
+  for i in "${!TWINS[@]}"; do
     rc=1
-    [ ! -f "$dir/$i.rc" ] || read -r rc _ <"$dir/$i.rc"
+    read -r rc _ <"$dir/$i.rc"
     if [ "$rc" -ne 0 ]; then
       cat "$dir/$i.log"
-      echo "bin/test: ${twins[$i]} failed"
+      echo "bin/test: ${TWINS[$i]} failed"
       fail=1
     fi
   done
@@ -159,30 +104,12 @@ run_twins() {
   return "$fail"
 }
 
-if [ "$named" -eq 0 ] && [ "$runner" -eq 0 ]; then
-  findings="$(twin_findings)"
-  if [ -n "$findings" ]; then
-    printf '%s\n' "$findings" | sed 's/^/bin\/test: /' >&2
-    exit 1
-  fi
-  while IFS= read -r twin; do
-    twins+=("$twin")
-  done < <(shell_tests)
-  sources=(--all)
-  record=1
-  runner=1
-fi
-if [ "$runner" -eq 1 ] && [ ! -x test/run ]; then
-  echo "bin/test: no executable test/run" >&2
-  exit 1
-fi
-
 rc=0
-if [ "${#twins[@]}" -gt 0 ]; then
-  run_twins ${passed[@]+"${passed[@]}"} || rc=1
+if [ "${#TWINS[@]}" -gt 0 ]; then
+  run_twins ${OPTIONS[@]+"${OPTIONS[@]}"} || rc=1
 fi
 if [ "$runner" -eq 1 ]; then
-  test/run ${passed[@]+"${passed[@]}"} || rc=1
+  test/run ${OPTIONS[@]+"${OPTIONS[@]}"} || rc=1
 fi
-[ "$rc" -ne 0 ] || echo "bin/test: ${#twins[@]} passed"
+[ "$rc" -ne 0 ] || echo "bin/test: ${#TWINS[@]} passed"
 exit "$rc"

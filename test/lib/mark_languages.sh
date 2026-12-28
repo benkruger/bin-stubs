@@ -70,19 +70,14 @@ end
 
 def visit(node)
   case node
-  when Prism::DefNode
-    node.equal_loc ? wrap(node.body, "function") : body(node.body, "function")
-  when Prism::BlockNode, Prism::LambdaNode
-    body(node.body, "function")
+  when Prism::DefNode, Prism::BlockNode then body(node.body, "function")
   when Prism::IfNode, Prism::UnlessNode
     ternary = node.is_a?(Prism::IfNode) && node.if_keyword_loc.nil?
     last = node.is_a?(Prism::IfNode) ? node.subsequent : node.else_clause
     arm(node, node.statements, "branch", ternary)
     arm(node, last.statements, "branch", ternary) if last.is_a?(Prism::ElseNode)
-  when Prism::RescueNode then body(node.statements, "branch")
-  when Prism::CaseNode, Prism::CaseMatchNode then body(node.else_clause&.statements, "case")
-  when Prism::WhenNode, Prism::InNode then body(node.statements, "case")
-  when Prism::WhileNode, Prism::UntilNode, Prism::ForNode then arm(node, node.statements, "loop", false)
+  when Prism::WhenNode then body(node.statements, "case")
+  when Prism::WhileNode then arm(node, node.statements, "loop", false)
   end
   node.compact_child_nodes.each { |child| visit(child) }
 end

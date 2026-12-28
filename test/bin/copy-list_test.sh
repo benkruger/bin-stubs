@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load copy_list
 
 copy_list_tree() {
@@ -22,7 +22,7 @@ copy_list_tree() {
   printf '# Skill\n' >"$repo/.claude/skills/tune-ci/SKILL.md"
   printf '# More\n' >"$repo/.claude/skills/tune-ci/notes/more.md"
   printf '%s\n' '{"permissions":{"allow":["Bash(bin/*)"],"deny":["Bash(git commit *)"]},"hooks":{}}' >"$repo/.claude/settings.json"
-  printf 'helper\n' >"$repo/bin/lib/tmp.sh"
+  cp "$BIN_STUBS/bin/lib/guards.sh" "$repo/bin/lib/guards.sh"
   printf '# Rule\n' >"$repo/.claude/rules/work-loop.md"
   printf '# Own\n' >"$repo/.claude/rules/bin-stubs-own.md"
   printf '# Python\n' >"$repo/python/.claude/rules/python-standards.md"
@@ -56,12 +56,12 @@ test_copy_list() {
     "x${tab}python${tab}bin/_python/lint${tab}bin/_python/lint" \
     "x${tab}rust${tab}bin/_rust/lint${tab}bin/_rust/lint" \
     "x${tab}every${tab}bin/ci${tab}bin/ci" \
-    "-${tab}every${tab}bin/lib/tmp.sh${tab}bin/lib/tmp.sh" \
+    "-${tab}every${tab}bin/lib/guards.sh${tab}bin/lib/guards.sh" \
     "x${tab}every${tab}tests/guards${tab}tests/guards" \
     "x${tab}every${tab}tests/run${tab}tests/run")"
   assert_eq "$(copy_list_rows)" "$want" "the list of a small tree"
-  sum="$(shasum -a 256 "$repo/bin/lib/tmp.sh")"
-  grep -q "^${sum%% *}${tab}-${tab}every${tab}bin/lib/tmp.sh${tab}" "${LAST_LOG}" || die "the list holds the wrong hash for bin/lib/tmp.sh"
+  sum="$(shasum -a 256 "$repo/bin/lib/guards.sh")"
+  grep -q "^${sum%% *}${tab}-${tab}every${tab}bin/lib/guards.sh${tab}" "${LAST_LOG}" || die "the list holds the wrong hash for bin/lib/guards.sh"
 
   expect_ok "$repo/bin/copy-list" python
   assert_eq "$(copy_list_rows)" "$(grep -v "${tab}rust${tab}" <<<"$want")" "the list for a Python repo"
@@ -70,7 +70,7 @@ test_copy_list() {
   assert_eq "$(cat "${LAST_LOG}")" \
     "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are python rust" "what it said"
 
-  guarded="$(printf '%s\n' .claude/hooks/require-bin '.claude/skills/tune-ci/**' 'bin/_*/**' bin/ci bin/lib/tmp.sh \
+  guarded="$(printf '%s\n' .claude/hooks/require-bin '.claude/skills/tune-ci/**' 'bin/_*/**' bin/ci bin/lib/guards.sh \
     tests/guards tests/run)"
   expect_ok "$repo/bin/copy-list" --attributes
   assert_eq "$(cat "${LAST_LOG}")" "${guarded//$'\n'/ linguist-vendored$'\n'} linguist-vendored" \

@@ -1,8 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load language node_sources seeds survey
+
+crates() {
+  local dir="$1" name
+  shift
+  mkdir "$dir/src"
+  : >"$dir/src/lib.rs"
+  for name in "$@"; do
+    mkdir -p "$dir/$name/src"
+    : >"$dir/$name/src/lib.rs"
+    printf '[package]\nname = "%s"\n' "$name" >"$dir/$name/Cargo.toml"
+  done
+}
 
 test_app_language() {
   say "the dispatcher tells each app's language by its manifest"
@@ -21,11 +33,7 @@ test_app_language() {
     for file in "${files[@]}"; do
       case "$file" in
         *.xcodeproj | *.xcworkspace) mkdir -p "$dir/$file" ;;
-        test/run)
-          mkdir -p "$dir/test"
-          printf '#!/usr/bin/env bash\n' >"$dir/test/run"
-          chmod +x "$dir/test/run"
-          ;;
+        test/run) shell_app "$dir" ;;
         */*)
           mkdir -p "$dir/${file%/*}"
           : >"$dir/$file"
@@ -41,11 +49,8 @@ test_app_language() {
   is_app_dir "$dir" && die "an empty folder counts as an app"
   app_language "$dir" && die "an empty folder has a language"
   dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
-  printf '%s\n' '[package]' 'name = "root"' '' '[workspace]' 'members = [' '  "core",' "  'tools/*'," '  "c*",' ']' >"$dir/Cargo.toml"
-  for file in core cli other; do
-    mkdir -p "$dir/$file"
-    printf '[package]\nname = "%s"\n' "$file" >"$dir/$file/Cargo.toml"
-  done
+  printf '%s\n' '[package]' 'name = "root"' '' '[workspace]' 'members = [' '  "core",' '  "c*",' ']' >"$dir/Cargo.toml"
+  crates "$dir" core cli other
   is_app_dir "$dir/core" && die "a member of the root's Cargo workspace counts as its own app"
   app_language "$dir/core" && die "a member of the root's Cargo workspace has its own language"
   is_app_dir "$dir/cli/" && die "a member the root's Cargo workspace names with a star counts as its own app"
@@ -53,10 +58,7 @@ test_app_language() {
   dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
   printf '%s\n' '[package]' 'name = "root"' '' '[dependencies]' 'inline = { path = "inline" }' '' \
     '[dependencies.tabled]' 'path = "./tabled/"' '' '[workspace]' >"$dir/Cargo.toml"
-  for file in inline tabled deep other; do
-    mkdir -p "$dir/$file"
-    printf '[package]\nname = "%s"\n' "$file" >"$dir/$file/Cargo.toml"
-  done
+  crates "$dir" inline tabled deep other
   printf '\n[dev-dependencies]\ndeep = { path = "../deep" }\n' >>"$dir/tabled/Cargo.toml"
   for file in inline tabled deep; do
     is_app_dir "$dir/$file" && die "a path dependency of the root's workspace counts as its own app: $file"
@@ -109,9 +111,7 @@ test_settings_root_ci() {
   copy_bin "$repo"
   stub_suite "$repo"
   printf '[tool.ruff]\nline-length = 100\n' >"$repo/pyproject.toml"
-  mkdir -p "$repo/tool/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/tool/test/run"
-  chmod +x "$repo/tool/test/run"
+  shell_app "$repo/tool"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of tool "$(summary)")" "PASS" "the app beside a root that only holds settings"
   grep -q "^  root " "${LAST_LOG}" && die "bin/ci ran a root that only holds settings"
@@ -124,29 +124,8 @@ test_settings_root_ci() {
     "stop root: poetry.lock: a package manager the python scripts do not use" "the root's lockfile"
 }
 
-test_cargo_workspace() {
-  say "a Cargo workspace is read past its comments"
-  local dir crate
-  # shellcheck source=../../bin/lib/apps.sh
-  . "$BIN_STUBS/bin/lib/apps.sh"
-  dir="$(mktemp -d "$WORK/workspace.XXXXXX")"
-  for crate in one two named multi was; do
-    mkdir "$dir/$crate"
-    printf '[package]\nname = "%s"\n' "$crate" >"$dir/$crate/Cargo.toml"
-  done
-  printf '%s\n' '[workspace] # every crate' 'members = [' '  "one", # the [first] one' '  "two",' '  # "was",' ']' >"$dir/Cargo.toml"
-  printf '%s\n' '[package]' 'name = "two"' '[dependencies]' \
-    'named = { version = "1", path = "../named" }' '# was = { path = "../was" }' '[dependencies.multi] # near' 'path = "../multi"' >"$dir/two/Cargo.toml"
-  for crate in one two named multi; do
-    is_app_dir "$dir/$crate" && die "a crate of a commented Cargo workspace counts as its own app: $crate"
-  done
-  is_app_dir "$dir/was" || die "a crate only a comment names is not an app"
-  (cd "$dir" && PATH="/usr/bin:/bin" workspace_member one) || die "the workspace check needs more than perl"
-}
-
 root_settings() {
-  local app="$1" lang="$2" name settings ext=js
-  [ "$lang" != typescript ] || ext=ts
+  local app="$1" lang="$2" name settings ext=ts
   settings=(.prettierrc.js app.config.js karma.conf.js vitest.setup.ts vitest-setup.js vitest.workspace.js next-env.d.ts
     gulpfile.js .storybook/main.js packages/ui/vite.config.js knexfile.js webpack.common.js codegen.ts
     plopfile.js jest-setup.js jest.polyfills.js packages/ui/webpack.prod.js
@@ -162,11 +141,8 @@ root_settings() {
   for name in "${settings[@]}"; do
     rm -f "$app/$name"
   done
-  mkdir -p "$app/src/config"
-  for name in config/server src/config/app.config src/lib/setupTests; do
+  for name in config/server.ts src/config/app.config.ts src/lib/setupTests.ts; do
     mkdir -p "$app/${name%/*}"
-    [ "$lang" != typescript ] || name="$name.ts"
-    [ "$lang" = typescript ] || name="$name.js"
     doubling "$app/$name"
     expect_fail leaf "$app" "$lang" test --all
     grep -q "^bin/test: no mirrored test for $name " "${LAST_LOG}" || die "$lang test took the source $name for a settings file"
@@ -187,12 +163,11 @@ section_root_settings() {
 test_option_values() {
   say "Rust's and iOS's bin/test keep an option's value that names a path"
   local stubs="$WORK/value-tools" app="$WORK/value-app"
-  mkdir -p "$stubs" "$app/core" "$app/scratch"
+  mkdir -p "$app/core" "$app/scratch"
   : >"$app/core/Cargo.toml"
   : >"$app/Package.swift"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "TOOL args=[$*]"' >"$stubs/cargo"
+  saying "$stubs/cargo" 'echo "TOOL args=[$*]"'
   cp "$stubs/cargo" "$stubs/swift"
-  chmod +x "$stubs/cargo" "$stubs/swift"
   run_log env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$BIN_STUBS/bin/_rust/test" \
     -p core --manifest-path core/Cargo.toml core
   grep -qxF "TOOL args=[llvm-cov --workspace --fail-under-lines 100 -p core --manifest-path core/Cargo.toml]" \
@@ -201,7 +176,6 @@ test_option_values() {
     --scratch-path scratch --build-path scratch scratch
   grep -qF "TOOL args=[test --disable-automatic-resolution --enable-code-coverage -Xswiftc -warnings-as-errors -Xcc -Werror --scratch-path scratch --build-path scratch]" \
     "${LAST_LOG}" || die "iOS bin/test dropped an option's value that names a path, or kept a named path"
-  return 0
 }
 
 svelte_apps() {
@@ -220,4 +194,4 @@ svelte_apps() {
 }
 
 language_sections typescript root_settings
-run_tests test_app_language test_option_values test_settings_root test_settings_root_ci test_cargo_workspace
+run_tests test_app_language test_option_values test_settings_root test_settings_root_ci

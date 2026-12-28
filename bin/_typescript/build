@@ -3,7 +3,7 @@ set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 
 tsc="$(node_bin tsc)"
 # shellcheck source=../lib/cpus.sh
@@ -42,7 +42,7 @@ if [ "$shown_rc" -ne 0 ]; then
   exit 1
 fi
 if [ "${#siblings[@]}" -gt 0 ]; then
-  own="$(type_lookup_dir "$scratch")" || exit 1
+  own="$(type_lookup_dir "$scratch")"
   jq --arg base "$(pwd -P)/tsconfig.json" --arg root "$(pwd -P)" '{extends: $base, include: [],
     files: [.files[]? | sub("^\\./"; "") | select(. as $f | all($ARGS.positional[]; . as $s | $f | startswith($s + "/") | not))
       | $root + "/" + .]}
@@ -50,28 +50,15 @@ if [ "${#siblings[@]}" -gt 0 ]; then
   "$tsc" "${writes_nothing[@]}" -p "$own/tsconfig.json" || status=1
 fi
 
-loose="$(tsconfig_loose "$config" "$tsc")"
-if [ -n "$loose" ]; then
-  printf '%s\n' "$loose" >&2
-  status=1
-fi
+tsconfig_loose "$config" "$tsc" || status=1
 
-git ls-files -z --cached --others --exclude-standard -- '*.ts' '*.tsx' '*.mts' '*.cts' >"$scratch/sources"
-sources=()
-while IFS= read -r -d '' path; do
-  [ -f "$path" ] || continue
-  ! in_sibling_app "$path" || continue
-  sources+=("$path")
-done <"$scratch/sources"
-
-jq -r '.files[]? | sub("^\\./"; "")' "$config" >"$listed"
-outside="$(printf '%s\n' "${sources[@]}" | awk -v listed="$listed" '
-  BEGIN { while ((getline line < listed) > 0) seen[line] = 1 }
-  !($0 in seen)')"
+list_files true --all
+jq -r '.files[]? | sub("^\\./"; "")' "$config" | LC_ALL=C sort >"$listed"
+outside="$(printf '%s\n' "${FILES[@]}" | grep -E '\.(tsx?|[mc]ts)$' | LC_ALL=C sort | LC_ALL=C comm -23 - "$listed")"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   echo "bin/build: $path is outside tsconfig's files, so tsc never checks it" >&2
   status=1
 done <<<"$outside"
-skipped_declarations "$config" "${sources[@]}" || status=1
+skipped_declarations "$config" "${FILES[@]}" || status=1
 exit "$status"

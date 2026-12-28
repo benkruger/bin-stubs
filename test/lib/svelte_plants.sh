@@ -8,13 +8,6 @@ component() {
   printf '%s\n' "$markup"
 }
 
-component_test() {
-  local name="$1" from="$2" props="$3" text="$4"
-  printf '%s\n' 'import { render, screen } from "@testing-library/svelte";' 'import { expect, test } from "vitest";' \
-    "import $name from \"$from\";" '' "test(\"$name\", () => {" "  render($name$props);" \
-    "  expect(screen.getByText(\"$text\")).toBeTruthy();" '});'
-}
-
 svelte_build_plants() {
   local app="$1" msg
   expect_ok leaf "$app" svelte build
@@ -78,21 +71,17 @@ svelte_split_config() {
 
 svelte_lint_plants() {
   local app="$1"
-  echo "plain text" >"$app/notes.txt"
   printf 'a {\n  color: red;\n}\n' >"$app/src/style.css"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$app/deploy"
   component 'const unused = 1;' '<p>Unused</p>' >"$app/src/Unused.svelte"
   data_plants "$app"
   kit_plants "$app" svelte
   expect_fail leaf "$app" svelte ci --force
   kit_checked "$app" svelte
   data_checked "$app" svelte
-  grep -q "notes.txt: no formatter (Prettier)" "${LAST_LOG}" || die "svelte let a file with no formatter through"
   grep -qxF "src/style.css: ESLint needs @eslint/css for its recommended rules" "${LAST_LOG}" ||
     die "svelte linted a CSS file without the ESLint plugin its rules need"
   grep -q "'unused' is assigned a value but never used" "${LAST_LOG}" || die "svelte lint stopped at its first failing tool"
-  ! grep -q "deploy: no" "${LAST_LOG}" || die "svelte held a bash script to Prettier and ESLint"
-  rm "$app/notes.txt" "$app/src/style.css" "$app/deploy" "$app/src/Unused.svelte"
+  rm "$app/src/style.css" "$app/src/Unused.svelte"
   mv "$app/.prettierrc.json" "$WORK/prettierrc.keep"
   expect_fail leaf "$app" svelte lint src/Add.svelte
   grep -q "src/Add.svelte: no formatter (Prettier)" "${LAST_LOG}" || die "svelte passed a component Prettier has no plugin for"

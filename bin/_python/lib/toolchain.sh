@@ -9,7 +9,6 @@ unset PYTEST_ADDOPTS
 
 toolchain_check() {
   local root="$1" pin pinned
-  [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   pin="$root/.python-version"
   [ -f "$pin" ] || pin="$(packages_home uv "$root")/.python-version"
   if [ ! -f "$pin" ]; then
@@ -23,7 +22,6 @@ toolchain_check() {
   fi
 }
 
-SYNC_SCOPE=()
 sync_scope() {
   local path top
   top="$(pwd -P)"

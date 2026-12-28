@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load seeds
 
 test_ci_time() {
@@ -10,68 +10,65 @@ test_ci_time() {
   local repo host limits file sum row limit took want name id
   host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
-  limits="$WORK/limits"
+  limits="$(work_repo)/limits"
   run_log env PATH="$(dirname "$(command -v bash)"):/usr/bin:/bin" "$BIN_STUBS/bin/_ci-timeout" --machine
   assert_eq "$(cat "${LAST_LOG}")" "$host" "this machine's id with /usr/sbin off PATH"
   for row in "100 125 1" "100 120 0" "10 15 1" "1 5 0"; do
     read -r limit took want <<<"$row"
-    printf '000000000000 1 1\n%s 1 %s\n' "$host" "$limit" >"$limits"
-    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" 1
+    printf '000000000000 alone 1\n%s alone %s\n' "$host" "$limit" >"$limits"
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" alone
     assert_rc "$want" "a ${took}s run against a ${limit}s line"
-    [ "$want" = 0 ] || grep -qx "$host 1 $limit" "$limits" || die "a ${took}s run that failed rewrote its ${limit}s line"
+    [ "$want" = 0 ] || grep -qx "$host alone $limit" "$limits" || die "a ${took}s run that failed rewrote its ${limit}s line"
   done
-  grep -qx "$host 1 5" "$limits" || die "a passing run did not record its time"
-  grep -qx "000000000000 1 1" "$limits" || die "a passing run changed another machine's line"
-  printf 'Old-Hostname 1 40\n%s 1 10\n' "$host" >"$limits"
-  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 12 1
-  assert_eq "$(cat "$limits")" "$host 1 12" "a line keyed on a hostname after a pass"
-  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 3 1
-  assert_eq "$(cat "$limits")" "$host 1 12" "a time line after a faster pass"
-  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 14 1
-  assert_eq "$(cat "$limits")" "$host 1 14" "a time line after a faster pass and then an ordinary one"
-  printf '%s 1 10\n' "$host" >"$limits"
-  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 3
-  grep -qx "$host 3 30" "$limits" || die "a run beside two other apps did not record its own time"
-  grep -qx "$host 1 10" "$limits" || die "a run beside two other apps changed the time recorded alone"
-  run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 1
+  grep -qx "$host alone 5" "$limits" || die "a passing run did not record its time"
+  grep -qx "000000000000 alone 1" "$limits" || die "a passing run changed another machine's line"
+  printf '%s alone 10\n' "$host" >"$limits"
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 12 alone
+  assert_eq "$(cat "$limits")" "$host alone 12" "a time line after a slower pass"
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 3 alone
+  assert_eq "$(cat "$limits")" "$host alone 12" "a time line after a faster pass"
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 14 alone
+  assert_eq "$(cat "$limits")" "$host alone 14" "a time line after a faster pass and then an ordinary one"
+  printf '%s alone 10\n' "$host" >"$limits"
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 a+b
+  grep -qxF "$host a+b 30" "$limits" || die "a run beside two other apps did not record its own time"
+  grep -qx "$host alone 10" "$limits" || die "a run beside two other apps changed the time recorded alone"
+  run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 alone
   assert_rc 1 "a slower run alone, beside a time recorded under more load"
   run_log "$BIN_STUBS/bin/_ci-timeout" --limit "$limits"
   assert_eq "$(cat "${LAST_LOG}")" "30" "the bound bin/commit takes from a machine's lines"
-  printf '%s 3 100\n%s 1 30\n' "$host" "$host" >"$WORK/limits-first"
+  printf '%s a+b 100\n%s alone 30\n' "$host" "$host" >"$WORK/limits-first"
   run_log "$BIN_STUBS/bin/_ci-timeout" --limit "$WORK/limits-first"
   assert_eq "$(cat "${LAST_LOG}")" "100" "the bound bin/commit takes when the largest line comes first"
   for row in "box AAAA" "box-2 AAAA" "box-2 BBBB" "box NONE"; do
     read -r name id <<<"$row"
-    mkdir -p "$WORK/machine-$name-$id"
-    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$WORK/machine-$name-$id/hostname"
+    saying "$WORK/machine-$name-$id/hostname" "echo $name"
     if [ "$id" = NONE ]; then
-      printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$WORK/machine-$name-$id/ioreg"
+      saying "$WORK/machine-$name-$id/ioreg" 'exit 1'
     else
-      printf '%s\n' '#!/usr/bin/env bash' \
-        "printf '%s\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<plist version=\"1.0\"><array><dict><key>IOPlatformUUID</key><string>$id</string></dict></array></plist>'" \
-        >"$WORK/machine-$name-$id/ioreg"
+      saying "$WORK/machine-$name-$id/ioreg" \
+        "printf '%s\n' '<?xml version=\"1.0\" encoding=\"UTF-8\"?>' '<plist version=\"1.0\"><array><dict><key>IOPlatformUUID</key><string>$id</string></dict></array></plist>'"
     fi
-    chmod +x "$WORK/machine-$name-$id/hostname" "$WORK/machine-$name-$id/ioreg"
   done
   : >"$limits"
-  expect_ok env PATH="$WORK/machine-box-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 5 1
-  expect_ok env PATH="$WORK/machine-box-2-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 7 1
+  expect_ok env PATH="$WORK/machine-box-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 5 alone
+  expect_ok env PATH="$WORK/machine-box-2-AAAA:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 7 alone
   assert_eq "$(wc -l <"$limits" | tr -d ' ')" "1" "one machine whose hostname gained a -2 suffix"
-  expect_ok env PATH="$WORK/machine-box-2-BBBB:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 1
+  expect_ok env PATH="$WORK/machine-box-2-BBBB:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 30 alone
   assert_eq "$(wc -l <"$limits" | tr -d ' ')" "2" "two machines whose hostnames differ only by -2"
-  grep -q " 1 30$" "$limits" || die "a second machine's run was not recorded on its own line"
+  grep -q " alone 30$" "$limits" || die "a second machine's run was not recorded on its own line"
   grep -qF "$host" "$limits" && die "a stubbed machine id matched this machine's"
   cp "$limits" "$WORK/limits-before"
-  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 500 1
+  run_log env PATH="$WORK/machine-box-NONE:$PATH" "$BIN_STUBS/bin/_ci-timeout" app "$limits" 500 alone
   assert_rc 0 "a machine with no id"
   grep -q "neither judged nor recorded" "${LAST_LOG}" || die "a machine with no id did not say its time was left alone"
   cmp -s "$limits" "$WORK/limits-before" || die "a machine with no id changed the time file"
   run_log env PATH="$WORK/machine-box-NONE:$PATH" "$BIN_STUBS/bin/_ci-timeout" --limit "$limits"
   assert_eq "$(cat "${LAST_LOG}")" "" "the bound bin/commit takes on a machine with no id"
   repo="$(new_repo)"
-  printf '%s 1 10\n' "$host" >"$repo/.ci-timeout"
-  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$repo/.ci-timeout" 3 1
-  grep -qx "$host 1 10" "$repo/.ci-timeout" || die "a pass on main rewrote its time line"
+  printf '%s alone 10\n' "$host" >"$repo/.ci-timeout"
+  expect_ok "$BIN_STUBS/bin/_ci-timeout" app "$repo/.ci-timeout" 3 alone
+  grep -qx "$host alone 10" "$repo/.ci-timeout" || die "a pass on main rewrote its time line"
 
   repo="$(new_repo)"
   keep "$repo"
@@ -90,9 +87,7 @@ test_ci_time() {
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "SKIP" "a new time file left python unchanged"
-  mkdir -p "$repo/shell/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/shell/test/run"
-  chmod +x "$repo/shell/test/run"
+  shell_app "$repo/shell"
   expect_ok "$repo/bin/ci"
   printf '# Notes\n' >"$repo/python/notes.md"
   expect_ok "$repo/bin/ci" python shell --jobs 2
@@ -100,7 +95,7 @@ test_ci_time() {
     die "a run whose sibling skipped was not timed as one that ran alone"
   assert_eq "$(row_of shell "$(summary)")" "SKIP" "a sibling app nothing changed"
   grep -q " shell" "$file" && die "a run whose sibling skipped was recorded as beside it"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/_ci-timeout"
+  saying "$repo/bin/_ci-timeout" 'exit 1'
   printf '\nMore.\n' >>"$repo/python/notes.md"
   expect_fail "$repo/bin/ci"
   sum="$(summary)"
@@ -110,14 +105,7 @@ test_ci_time() {
 
   repo="$(new_repo)"
   keep "$repo"
-  copy_bin "$repo"
-  stub_suite "$repo"
-  git -C "$repo" symbolic-ref HEAD refs/heads/work
-  for name in slow fast; do
-    mkdir -p "$repo/$name/test"
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/$name/test/run"
-    chmod +x "$repo/$name/test/run"
-  done
+  timed_repo "$repo" slow fast
   expect_ok "$repo/bin/ci" slow fast --jobs 2
   grep -qE "^$host fast [0-9]+$" "$repo/slow/.ci-timeout" || die "slow ran beside fast but was not recorded as beside it"
   grep -qE "^$host slow [0-9]+$" "$repo/fast/.ci-timeout" || die "fast ran beside slow but was not recorded as beside it"
@@ -138,9 +126,7 @@ timed_repo() {
   stub_suite "$repo"
   git -C "$repo" symbolic-ref HEAD refs/heads/work
   for name in "$@"; do
-    mkdir -p "$repo/$name/test"
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/$name/test/run"
-    chmod +x "$repo/$name/test/run"
+    shell_app "$repo/$name"
   done
 }
 
@@ -171,25 +157,24 @@ test_ci_time_beside_suite() {
 
 test_ci_time_company() {
   mac_only test_ci_time_company || return 0
-  say "an app's time is held to runs with the same company, and an old line still holds it"
-  local repo host limits="$WORK/limits" row lines load company took want after ran
+  say "an app's time is held to runs with the same company, or with more"
+  local repo host limits row lines company took want after ran
+  limits="$(work_repo)/limits"
   host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
-  for row in "suite=12|1|suite|26|1|suite=12" "suite=12|2|suite|26|1|suite=12" "suite=30|1|alone|26|0|suite=30,alone=26" \
-    "mini=12|1|suite|26|0|mini=12,suite=26" "1=12|1|suite|26|1|1=12" "1=12|1|suite|14|0|1=12,suite=14" \
-    "1=12|2|suite|26|0|1=12,suite=26" "1=12,suite=30|1|suite|33|0|1=12,suite=33" "1=40,suite=12|1|suite|26|1|1=40,suite=12" \
-    "a+suite=40|1|suite|26|0|a+suite=40,suite=26" "a+suite=40|1|suite|60|1|a+suite=40" "a+suite=40|1|alone|60|1|a+suite=40" \
-    "a+b+suite=60,a+suite=40|1|suite|60|1|a+b+suite=60,a+suite=40" "ab+suite=12|1|a+suite|26|0|ab+suite=12,a+suite=26" \
-    "a+suite@2=12|1|suite|26|0|a+suite@2=12,suite=26" "a+suite=12|1|suite@1|26|0|a+suite=12,suite@1=26"; do
-    IFS='|' read -r lines load company took want after <<<"$row"
+  for row in "suite=12|suite|26|1|suite=12" "suite=30|alone|26|0|suite=30,alone=26" "mini=12|suite|26|0|mini=12,suite=26" \
+    "a+suite=40|suite|26|0|a+suite=40,suite=26" "a+suite=40|suite|60|1|a+suite=40" "a+suite=40|alone|60|1|a+suite=40" \
+    "a+b+suite=60,a+suite=40|suite|60|1|a+b+suite=60,a+suite=40" "ab+suite=12|a+suite|26|0|ab+suite=12,a+suite=26" \
+    "a+suite@2=12|suite|26|0|a+suite@2=12,suite=26" "a+suite=12|suite@1|26|0|a+suite=12,suite@1=26"; do
+    IFS='|' read -r lines company took want after <<<"$row"
     printf '%s\n' "$lines" | tr ',=' '\n ' | sed "s/^/$host /" >"$limits"
-    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" "$load" "$company"
+    run_log "$BIN_STUBS/bin/_ci-timeout" app "$limits" "$took" "$company"
     assert_rc "$want" "a ${took}s run beside $company against $lines"
     assert_eq "$(sed "s/^$host //" "$limits" | tr ' \n' '=,')" "$after," "the lines after a ${took}s run beside $company against $lines"
   done
   repo="$(new_repo)"
   keep "$repo"
   timed_repo "$repo" long mini
-  printf '%s\n' '#!/usr/bin/env bash' "printf '%s:%s\n' \"\$1\" \"\$5\" >>'$WORK/judged'" >"$repo/bin/_ci-timeout"
+  saying "$repo/bin/_ci-timeout" "printf '%s:%s\n' \"\$1\" \"\$4\" >>'$WORK/judged'"
   for row in "2|long:mini+suite,mini:long+suite," "long|long:suite," "only|long:alone," \
     "apps|long:mini,mini:long," "1|long:mini+suite@1,mini:long+suite@1,"; do
     IFS='|' read -r ran want <<<"$row"

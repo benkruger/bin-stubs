@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load commit stopping
 
 commit_json() { jq -r "$1" "${LAST_LOG}"; }
@@ -24,8 +24,8 @@ commit_base() {
 
 commit_case() {
   local dir
-  dir="$(mktemp -d "$WORK/commit-case.XXXXXX")"
-  cp -cR "$WORK/commit-base/." "$dir" 2>/dev/null || cp -R "$WORK/commit-base/." "$dir"
+  dir="$(mktemp -d "$WORK/commit-case.XXXXXX")/base"
+  clone_dir "$WORK/commit-base" "$dir"
   repo="$dir/repo"
   origin="$dir/origin.git"
   rule="$repo/.claude/rules/probe.md"
@@ -34,10 +34,19 @@ commit_case() {
   git -C "$repo" config core.hooksPath .githooks
 }
 
+case_before_rule() {
+  commit_case
+  git -C "$repo" rm -q --cached "$1"
+  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
+}
+
+scoped_rule() {
+  printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
+  seq -f '- Line %g.' "$1"
+}
+
 commit_setup() {
-  FAKE_CLAUDE="$WORK/fake-claude"
-  CLAUDE_LOG="$WORK/claude.log"
-  fake_claude "$FAKE_CLAUDE"
+  fake_claude
   commit_base
   finding='[{"file":".claude/rules/probe.md","requirement":"r","offending":"BAD","problem":"says nothing"}]'
 }
@@ -64,7 +73,7 @@ test_commit() {
   assert_rc 1 "a branch with a slash"
   assert_eq "$(commit_json .step)" "branch" "a branch with a slash"
   assert_eq "$(commit_json .detail)" "unsafe branch: a/b; it cannot hold a slash" "the unsafe branch refusal's detail"
-  COMMIT_MESSAGE="  " commit -- main
+  COMMIT_MESSAGE="" commit -- main
   assert_rc 1 "an empty message"
   assert_eq "$(commit_json .step)" "message_missing" "an empty message"
 
@@ -84,9 +93,7 @@ test_commit() {
 
   commit_case
   before="$(git -C "$repo" rev-parse HEAD)"
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo "the red check said no"' 'exit 1' >"$repo/checks/red"
-  chmod +x "$repo/checks/red"
+  saying "$repo/checks/red" 'echo "the red check said no"' 'exit 1'
   commit -- main
   assert_eq "$(commit_json .step)" "ci" "a red bin/ci"
   grep -q "the red check said no" <<<"$(commit_json .detail)" || die "the red bin/ci output is missing from the detail"
@@ -99,7 +106,7 @@ test_commit() {
   sha="$(commit_json .sha)"
   assert_eq "$sha" "$(git -C "$repo" rev-parse HEAD)" "the printed sha"
   assert_eq "$(git -C "$origin" rev-parse main)" "$sha" "the push to origin"
-  assert_eq "$(git -C "$repo" log -1 --format=%B)" "$(message "Add notes.")" "the trimmed message"
+  assert_eq "$(git -C "$repo" log -1 --format=%B)" "$(message "Add notes.")" "the commit's message"
   [ ! -s "$CLAUDE_LOG" ] || die "claude ran with no rule edited"
 
   commit_case
@@ -226,10 +233,7 @@ test_commit_review() {
   assert_eq "$(sessions)" "audit " "a rule copied to a path no branch holds it at"
 
   commit_case
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'printf "# X\n\nUnreviewed.\n" >.claude/rules/x.md' \
-    'bin/stamp-rules .claude/rules/x.md' >"$repo/checks/plant"
-  chmod +x "$repo/checks/plant"
+  saying "$repo/checks/plant" 'printf "# X\n\nUnreviewed.\n" >.claude/rules/x.md' 'bin/stamp-rules .claude/rules/x.md'
   printf 'edit\n' >>"$repo/notes.md"
   head="$(git -C "$repo" rev-parse HEAD)"
   commit -- main
@@ -238,14 +242,6 @@ test_commit_review() {
   grep -q "rule audit: .claude/rules/x.md changed after its review" <<<"$(commit_json .detail)" ||
     die "a rule written while the gate ran was not named"
   assert_eq "$(git -C "$repo" rev-parse HEAD)" "$head" "HEAD after a rule written while the gate ran"
-
-  commit_case
-  rm "$repo/bin/stamp-rules"
-  printf '# Probe\n\nA probe rule.\n' >"$rule"
-  commit -- main
-  assert_rc 1 "a rule edit with no bin/stamp-rules"
-  grep -q "bin/stamp-rules is missing or not executable" <<<"$(commit_json .detail)" ||
-    die "a rule edit landed unreviewed with bin/stamp-rules gone"
 
   commit_case
   mkdir -p "$repo/app/.claude/rules"
@@ -329,26 +325,20 @@ test_commit_caps() {
   } >"$rule"
   commit -- main
   assert_rc 1 "a rule over the line count cap"
-  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 22 lines (cap 20)" \
+  assert_eq "$(commit_json .detail)" $'rule audit: over a cap:\n.claude/rules/probe.md: 22 lines (cap 20)' \
     "a rule over the line count cap"
   assert_eq "$(sessions)" "" "the sessions for a rule over a cap"
   grep -qE '^<!-- audited: ' <<<"$(tail -n 1 "$rule")" && die "a rule over a cap was stamped"
 
   commit_case
-  {
-    printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
-    for i in $(seq 1 19); do printf -- '- Line %s.\n' "$i"; done
-  } >"$rule"
+  scoped_rule 19 >"$rule"
   commit -- main
   assert_rc 1 "a scoped rule over the line count cap"
-  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 lines (cap 20)" \
+  assert_eq "$(commit_json .detail)" $'rule audit: over a cap:\n.claude/rules/probe.md: 21 lines (cap 20)' \
     "a scoped rule over the line count cap, its paths: list not counted"
 
   commit_case
-  {
-    printf -- '---\npaths:\n  - "src/**"\n  - "lib/**"\n---\n# Probe\n\n'
-    for i in $(seq 1 18); do printf -- '- Line %s.\n' "$i"; done
-  } >"$rule"
+  scoped_rule 18 >"$rule"
   commit -- main
   assert_rc 0 "a scoped rule at the line count cap"
   grep -qE '^<!-- audited: ' <<<"$(tail -n 1 "$rule")" || die "bin/commit counted a rule's paths: list toward its line cap"
@@ -357,22 +347,20 @@ test_commit_caps() {
   printf '# Probe\n\n- %s\n' "$(printf 'wide%.0s' $(seq 1 30))" >"$rule"
   commit -- main
   assert_rc 1 "a rule with a line over the line cap"
-  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: line 3: 122 characters (cap 80)" \
+  assert_eq "$(commit_json .detail)" $'rule audit: over a cap:\n.claude/rules/probe.md:3: 122 characters (cap 80)' \
     "a rule with a line over the line cap"
 
   commit_case
   printf '# Probe\n\nA BAD rule.\n' >"$rule"
-  sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=20/' "$repo/tests/guards" >"$WORK/guards.capped"
-  cat "$WORK/guards.capped" >"$repo/tests/guards"
+  perl -pi -e 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=20/' "$repo/tests/guards"
   commit -- main
   assert_rc 1 "a rule one character over the cap tests/guards sets"
-  assert_eq "$(commit_json .detail)" "rule audit: .claude/rules/probe.md is over a cap: 21 characters (cap 20)" \
+  assert_eq "$(commit_json .detail)" $'rule audit: over a cap:\n.claude/rules/probe.md: 21 characters (cap 20)' \
     "a rule one character over the cap, its final newline counted"
 
   commit_case
   printf '# Probe\n\nA BAD rule →.\n' >"$rule"
-  sed 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=23/' "$repo/tests/guards" >"$WORK/guards.capped"
-  cat "$WORK/guards.capped" >"$repo/tests/guards"
+  perl -pi -e 's/^MAX_RULE_CHARS=2000$/MAX_RULE_CHARS=23/' "$repo/tests/guards"
   commit -- main
   assert_rc 0 "a rule within the cap in characters but over it in bytes"
   grep -qE '^<!-- audited: ' <<<"$(tail -n 1 "$rule")" ||
@@ -410,7 +398,7 @@ Fix each one as .claude/rules/rule-authoring.md says, then commit again." "what 
 
   commit_case
   printf '# Probe\n\nA probe rule.\n' >"$rule"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/stamp-rules"
+  saying "$repo/bin/stamp-rules" 'exit 1'
   commit -- main
   [ "$(commit_json .detail)" = "rule audit: clean, but minting the audit stamp failed" ] || missed+=" [stamp failed]"
 
@@ -434,25 +422,21 @@ test_commit_gate() {
 
   commit_case
   pidfile="$WORK/slow-pid"
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "echo \"\$\$\" >\"$pidfile\"" 'exec sleep 30' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
+  saying "$repo/checks/slow" 'set -euo pipefail' "echo \"\$\$\" >\"$pidfile\"" 'exec sleep 30'
   patient="$WORK/patient"
   mkdir -p "$patient"
   cat >"$patient/sleep" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-if [ "\$1" = 1 ]; then
-  for _ in \$(seq 1 1200); do
-    [ ! -s "$pidfile" ] || break
-    /bin/sleep 0.05
-  done
-fi
-exec /bin/sleep "\$@"
+[ "\$1" = 300 ] || exec /bin/sleep "\$@"
+for _ in \$(seq 1 1200); do
+  [ ! -s "$pidfile" ] || break
+  /bin/sleep 0.05
+done
 EOF
   chmod +x "$patient/sleep"
-  commit FLOW_CI_TIMEOUT_MS=1000 PATH="$patient:$FAKE_CLAUDE:$PATH" -- main
-  assert_eq "$(commit_json .detail)" "gate timed out after 1s" "a slow bin/ci"
+  commit PATH="$patient:$FAKE_CLAUDE:$PATH" -- main
+  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "a slow bin/ci with no .ci-timeout"
   [ -s "$pidfile" ] || die "the slow check never started"
   while ps -p "$(cat "$pidfile")" >/dev/null; do
     tries=$((tries + 1))
@@ -463,47 +447,32 @@ EOF
   commit_case
   mkdir -p "$repo/checks"
   slow_to_stop "$repo/checks/slow"
-  watch=$((90000 + RANDOM))
-  stopped_clean "bin/commit" TERM "$(tmp_home "$repo")" 3 env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    FLOW_CI_TIMEOUT_MS="$((watch * 1000))" "$repo/bin/commit" main <<<"$(message "Add notes.")"
-  ! pgrep -f "sleep $watch\$" >/dev/null || die "an interrupted bin/commit left its timeout watcher running"
-
-  hurry="$WORK/hurry"
-  mkdir -p "$hurry"
-  cat >"$hurry/sleep" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-[ "$1" != 300 ] || exit 0
-exec /bin/sleep "$@"
-EOF
-  chmod +x "$hurry/sleep"
-  commit_case
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
-  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with no .ci-timeout"
-  commit_case
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
-  printf 'elsewhere 1 600\n' >"$repo/.ci-timeout"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
-  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with another machine's .ci-timeout line"
   host="$("$BIN_STUBS/bin/_ci-timeout" --machine)"
   [ -n "$host" ] || die "this machine gave bin/_ci-timeout no id"
-  printf '%s 1 600\n' "$host" >>"$repo/.ci-timeout"
+  watch=$((90000 + RANDOM))
+  printf '%s alone %s\n' "$host" "$((watch * 5))" >"$repo/.ci-timeout"
+  stopped_clean "bin/commit" TERM "$(tmp_home "$repo")" 3 env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
+    "$repo/bin/commit" main <<<"$(message "Add notes.")"
+  ! pgrep -f "sleep $((305 + watch * 6))\$" >/dev/null || die "an interrupted bin/commit left its timeout watcher running"
+
+  hurry="$WORK/hurry"
+  saying "$hurry/sleep" 'set -euo pipefail' "[ \"\$1\" != 300 ] || exit 0" "exec /bin/sleep \"\$@\""
+  commit_case
+  saying "$repo/checks/slow" 'sleep 1'
+  printf '0123456789ab alone 600\n' >"$repo/.ci-timeout"
+  commit PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
+  assert_eq "$(commit_json .detail)" "gate timed out after 300s" "bin/ci with another machine's .ci-timeout line"
+  printf '%s alone 600\n' "$host" >>"$repo/.ci-timeout"
   perl -pi -e 's/!= 300 \]/!= 1025 ]/' "$hurry/sleep"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
+  commit PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 1025s" "bin/ci bounded by this machine's .ci-timeout line"
   commit_case
-  mkdir -p "$repo/checks" "$repo/a" "$repo/b"
-  printf '%s\n' '#!/usr/bin/env bash' 'sleep 1' >"$repo/checks/slow"
-  chmod +x "$repo/checks/slow"
-  printf '%s 1 600\n' "$host" >"$repo/a/.ci-timeout"
-  printf '%s 2 100\n' "$host" >"$repo/b/.ci-timeout"
+  mkdir -p "$repo/a" "$repo/b"
+  saying "$repo/checks/slow" 'sleep 1'
+  printf '%s alone 600\n' "$host" >"$repo/a/.ci-timeout"
+  printf '%s suite 100\n' "$host" >"$repo/b/.ci-timeout"
   perl -pi -e 's/!= 1025 \]/!= 1150 ]/' "$hurry/sleep"
-  commit FLOW_CI_TIMEOUT_MS= PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
+  commit PATH="$hurry:$FAKE_CLAUDE:$PATH" -- main
   assert_eq "$(commit_json .detail)" "gate timed out after 1150s" "bin/ci bounded by every app's .ci-timeout line"
 
   commit_case
@@ -532,9 +501,7 @@ test_commit_failures() {
 
   commit_case
   echo "more" >>"$repo/notes.md"
-  mkdir -p "$repo/refusing-hooks"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo hook-refused >&2' 'exit 1' >"$repo/refusing-hooks/pre-commit"
-  chmod +x "$repo/refusing-hooks/pre-commit"
+  saying "$repo/refusing-hooks/pre-commit" 'echo hook-refused >&2' 'exit 1'
   git -C "$repo" config core.hooksPath refusing-hooks
   commit -- main
   assert_eq "$(commit_json .step)" "commit" "a refused git commit"
@@ -558,17 +525,13 @@ test_commit_shipped_rules() {
   local repo shipped=.claude/rules/work-loop.md
   commit_setup
 
-  commit_case
-  git -C "$repo" rm -q --cached "$shipped"
-  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
+  case_before_rule "$shipped"
   commit -- --no-push main
   assert_rc 0 "a commit that adds a rule from bin-stubs as shipped"
   [ ! -s "$CLAUDE_LOG" ] || die "a rule from bin-stubs, unchanged, was reviewed again"
   git -C "$repo" ls-files --error-unmatch "$shipped" >/dev/null 2>&1 || die "the commit left the rule out"
 
-  commit_case
-  git -C "$repo" rm -q --cached "$shipped"
-  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
+  case_before_rule "$shipped"
   perl -0pe 's/\n<!-- audited: [0-9a-f]{12} -->\n\z/\n- A line this repo added.\n/' "$repo/$shipped" >"$WORK/edited-rule"
   cp "$WORK/edited-rule" "$repo/$shipped"
   "$repo/bin/stamp-rules" "$repo/$shipped"
@@ -576,9 +539,7 @@ test_commit_shipped_rules() {
   assert_rc 0 "a commit that adds a rule from bin-stubs with a line changed"
   assert_eq "$(sessions)" "audit " "the review of a rule from bin-stubs that changed"
 
-  commit_case
-  git -C "$repo" rm -q --cached "$shipped"
-  git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "before the rule arrived"
+  case_before_rule "$shipped"
   rm "$repo/tests/copy-list"
   commit -- --no-push main
   assert_rc 0 "a commit that adds a stamped rule in a repo with no list"

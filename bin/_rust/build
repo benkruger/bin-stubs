@@ -3,10 +3,10 @@ set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 export CARGO_NET_OFFLINE=true
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=lib/modules.sh
 . "$here/lib/modules.sh"
-orphans="$(orphan_sources)" || exit 1
+orphans="$(orphan_sources)"
 if [ -n "$orphans" ]; then
   while IFS=$'\t' read -r kind path; do
     if [ "$kind" = crate ]; then

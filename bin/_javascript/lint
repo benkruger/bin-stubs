@@ -2,49 +2,30 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-# shellcheck source=../lib/cpus.sh
-. "$here/../lib/cpus.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 
 list_files true "$@"
 only_authored
 [ "${#FILES[@]}" -gt 0 ] || exit 0
 biome_files=()
-ungated=0
+status=0
 for path in "${FILES[@]}"; do
   case "$path" in
-    *.js | *.mjs | *.cjs | *.jsx | *.json | *.jsonc | *.css | *.html | *.htm | *.yml | *.yaml | *.scss | \
-      *.graphql | *.gql | *.webmanifest) biome_files+=("$path") ;;
+    *.html | *.htm) biome_files+=("$path") ;;
     *.less | *.json5 | .babelrc | .c8rc | .nycrc) ;;
     *)
-      if is_ungated "$path" || is_bash_script "$path"; then
-        continue
+      if biome_reads "$path"; then
+        biome_files+=("$path")
+      elif ! is_ungated "$path" && ! is_bash_script "$path"; then
+        echo "$path: no formatter or linter (Biome)" >&2
+        status=1
       fi
-      echo "$path: no formatter or linter (Biome)" >&2
-      ungated=1
       ;;
   esac
 done
-logs="$(tmp_dir bin-javascript-lint)"
-pids=()
-
-in_background() {
-  local log="$logs/${#pids[@]}"
-  recorded "$log.rc" "$@" >"$log.out" 2>"$log.err" &
-  pids+=("$!")
-}
-
-if [ "${#biome_files[@]}" -gt 0 ]; then
-  in_background "$(node_bin biome)" check --formatter-enabled=false --error-on-warnings "${biome_files[@]}"
-fi
-
-status="$ungated"
-for i in ${pids[@]+"${!pids[@]}"}; do
-  job_passed "$logs/$i.rc" "${pids[$i]}" || status=1
-  cat "$logs/$i.out"
-  cat "$logs/$i.err" >&2
-done
+[ "${#biome_files[@]}" -eq 0 ] ||
+  "$(node_bin biome)" check --formatter-enabled=false --error-on-warnings "${biome_files[@]}" || status=1
 exit "$status"

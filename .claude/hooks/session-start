@@ -4,9 +4,6 @@ set -euo pipefail
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
-if [ "$(jq -r '.source // empty')" != startup ]; then
-  exit 0
-fi
 
-cd "${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel)}"
+cd "$CLAUDE_PROJECT_DIR"
 bin/ci

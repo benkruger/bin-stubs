@@ -2,9 +2,9 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=lib/files.sh
 . "$here/lib/files.sh"
-swift_files "$@"
-[ "${#SWIFT_FILES[@]}" -gt 0 ] || exit 0
-xcrun swift-format lint --strict "${SWIFT_FILES[@]}"
+list_files swift_file "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
+xcrun swift-format lint --strict "${FILES[@]}"

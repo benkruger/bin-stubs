@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 
 coverage_probe() {
   bash -c '. "$1"; coverage_home; ruby "$2"' _ "$BIN_STUBS/bin/_rails/lib/coverage.sh" "$1"

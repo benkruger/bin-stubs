@@ -20,39 +20,32 @@ dated() {
   local revisit
   revisit="$(awk -F= '/^revisit=[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ { print $2; exit }' "$1")"
   if [ -z "$revisit" ]; then
-    echo "root-suite: checks/${1##*/} names no revisit=YYYY-MM-DD date" >&2
+    echo "root-suite: $1 names no revisit=YYYY-MM-DD date" >&2
     return 1
   fi
   if [[ "$revisit" > "$LIMIT" ]]; then
-    echo "root-suite: checks/${1##*/} revisits on $revisit, more than 30 days out" >&2
+    echo "root-suite: $1 revisits on $revisit, more than 30 days out" >&2
     return 1
   fi
 }
 
-if [ "${#named[@]}" -gt 0 ]; then
-  failed=0
-  for check in "${named[@]}"; do
-    dated "$ROOT/$check" || failed=1
-    if ! "$ROOT/$check"; then
-      echo "root-suite: $check failed" >&2
-      failed=1
-    fi
+only="${#named[@]}"
+if [ "$only" -eq 0 ]; then
+  for check in checks/*; do
+    [ ! -f "$check" ] || named+=("$check")
   done
-  exit "$failed"
 fi
 
 failed=0
-for check in "$ROOT"/checks/*; do
-  [ -f "$check" ] || continue
+for check in ${named[@]+"${named[@]}"}; do
   dated "$check" || failed=1
-  if ! "$check"; then
-    echo "root-suite: checks/$(basename "$check") failed" >&2
+  if ! "$ROOT/$check"; then
+    echo "root-suite: $check failed" >&2
     failed=1
   fi
 done
-if [ "$failed" -ne 0 ]; then
-  exit 1
-fi
+[ "$failed" -eq 0 ] || exit 1
+[ "$only" -eq 0 ] || exit 0
 
 if [ "$changed" -eq 0 ]; then
   # shellcheck source=lib/passes.sh
@@ -65,21 +58,7 @@ if [ "$changed" -eq 0 ]; then
   fi
 fi
 
-if [ ! -x "$ROOT/tests/run" ]; then
-  echo "root-suite: no executable tests/run" >&2
-  exit 1
-fi
-if [ "$force" -eq 1 ]; then
-  "$ROOT/tests/run" --force
-else
-  "$ROOT/tests/run"
-fi
+"$ROOT/tests/run"
 
-if [ "$changed" -eq 0 ]; then
-  if [ "$(tree_hash)" = "$pre_hash" ]; then
-    pass_save suite "$pre_hash"
-  else
-    pass_unsaved suite
-    echo "root-suite: no sentinel: the hash of what the suite reads changed during the run"
-  fi
-fi
+[ "$changed" -eq 1 ] || passes_save "$pre_hash" suite ||
+  echo "root-suite: no sentinel: the hash of what the suite reads changed during the run"

@@ -1,38 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-# shellcheck source=../../lib/knobs.sh
-. "$HERE/lib/knobs.sh"
-load twins
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+load knobs twins
 
-saved_probe() {
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$1/bin/lib/cpus.sh\"" >"$1/probe"
-  cat >>"$1/probe" <<'EOF'
-for name in apps files steps batches tests tools; do
-  knob "$name"
-  printf '%s=%s ' "$name" "$KNOB"
-done
-printf 'child=%s\n' "$(printenv BIN_KNOB_FILES || true)"
-EOF
-  chmod +x "$1/probe"
+knob_probe() {
+  saying "$1" 'set -euo pipefail' ". \"$2\"" 'for name in apps files steps batches tests tools; do' "  knob \"\$name\"" \
+    "  printf '%s=%s ' \"\$name\" \"\$KNOB\"" 'done' "printf 'child=%s\n' \"\$(printenv BIN_KNOB_FILES || true)\""
 }
 
 test_knob_saved() {
   say "a setting saved for this computer wins over the formula, and the environment wins over both"
-  local repo id name stub="$WORK/eight-cpus" none="$WORK/no-id" bare=(env)
+  local repo id stub="$WORK/eight-cpus" none="$WORK/no-id" bare
   local formulas="apps=4 files=8 steps=4 batches=8 tests=0 tools=0 child="
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  saved_probe "$repo"
+  knob_probe "$repo/probe" "$repo/bin/lib/cpus.sh"
   fake_cpus "$stub" 8
   id="$("$repo/bin/_ci-timeout" --machine)"
   [ -n "$id" ] || die "this machine gave bin/_ci-timeout no id"
-  for name in "${KNOBS[@]}" BIN_KNOBS_READ; do
-    bare+=(-u "$name")
-  done
-  bare+=(PATH="$stub:$PATH")
+  bare=(untuned env -u BIN_KNOBS_READ PATH="$stub:$PATH")
   expect_ok "${bare[@]}" "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "$formulas" "the settings with no saved file"
   printf '%s\n' "elsewhere files=99 steps=1" "$id files=7 tests=3" >"$repo/.ci-knobs"
@@ -42,47 +30,37 @@ test_knob_saved() {
   assert_eq "$(cat "${LAST_LOG}")" "apps=4 files=5 steps=4 batches=8 tests=3 tools=0 child=5" "a saved line with files set in the environment"
   expect_ok "${bare[@]}" BIN_KNOBS_READ=1 "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "$formulas" "a saved line a parent script has already read"
-  mkdir -p "$none"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$none/ioreg"
-  chmod +x "$none/ioreg"
+  saying "$none/ioreg" 'exit 1'
   expect_ok "${bare[@]}" PATH="$none:$stub:$PATH" "$repo/probe"
   assert_eq "$(cat "${LAST_LOG}")" "$formulas" "a saved line on a computer with no id"
-}
-
-knob_probe() {
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$BIN_STUBS/bin/lib/cpus.sh\"" \
-    "for name in \"\$@\"; do" "  knob \"\$name\"" "  printf '%s=%s\n' \"\$name\" \"\$KNOB\"" 'done' >"$1"
-  chmod +x "$1"
 }
 
 test_knob_formulas() {
   say "bin/lib/cpus.sh sets every knob from the core count"
   local stub probe="$WORK/probe" cores want
-  knob_probe "$probe"
+  knob_probe "$probe" "$BIN_STUBS/bin/lib/cpus.sh"
   while read -r cores want; do
     stub="$WORK/cpus-$cores"
     fake_cpus "$stub" "$cores"
-    assert_eq "$(on_cpus "$stub" "$probe" apps files batches steps tests tools | tr '\n' ' ')" "$want " \
-      "the settings on $cores core(s)"
+    assert_eq "$(on_cpus "$stub" "$probe")" "$want child=" "the settings on $cores core(s)"
   done <<'EOF'
-1 apps=1 files=1 batches=1 steps=4 tests=0 tools=0
-2 apps=1 files=2 batches=2 steps=4 tests=0 tools=0
-3 apps=1 files=3 batches=3 steps=4 tests=0 tools=0
-8 apps=4 files=8 batches=8 steps=4 tests=0 tools=0
-18 apps=4 files=18 batches=18 steps=4 tests=0 tools=0
+1 apps=1 files=1 steps=4 batches=1 tests=0 tools=0
+2 apps=1 files=2 steps=4 batches=2 tests=0 tools=0
+3 apps=1 files=3 steps=4 batches=3 tests=0 tools=0
+8 apps=4 files=8 steps=4 batches=8 tests=0 tools=0
+18 apps=4 files=18 steps=4 batches=18 tests=0 tools=0
 EOF
 }
 
 test_knob_set() {
   say "a knob set in the environment wins over the core count"
   local stub="$WORK/cpus" probe="$WORK/probe"
-  knob_probe "$probe"
+  knob_probe "$probe" "$BIN_STUBS/bin/lib/cpus.sh"
   fake_cpus "$stub" 8
   assert_eq "$(on_cpus "$stub" BIN_KNOB_APPS=7 BIN_KNOB_FILES=3 BIN_KNOB_BATCHES=8 BIN_KNOB_STEPS=1 BIN_KNOB_TESTS=2 \
-    BIN_KNOB_TOOLS=1 "$probe" apps files batches steps tests tools | tr '\n' ' ')" \
-    "apps=7 files=3 batches=8 steps=1 tests=2 tools=1 " "the settings taken from the environment"
-  assert_eq "$(on_cpus "$stub" BIN_KNOB_TESTS=0 BIN_KNOB_TOOLS=0 "$probe" tests tools | tr '\n' ' ')" "tests=0 tools=0 " \
-    "the two knobs that take 0 for no limit"
+    BIN_KNOB_TOOLS=1 "$probe")" "apps=7 files=3 steps=1 batches=8 tests=2 tools=1 child=3" "the settings taken from the environment"
+  assert_eq "$(on_cpus "$stub" BIN_KNOB_TESTS=0 BIN_KNOB_TOOLS=0 "$probe")" \
+    "apps=4 files=8 steps=4 batches=8 tests=0 tools=0 child=" "the two knobs that take 0 for no limit"
 }
 
 test_knob_tests() {
@@ -169,7 +147,7 @@ finish_steps
 rc=0
 job_passed "$WORK/audit.rc" "$audit" || rc=$?
 [ "$rc" -eq 3 ]
-steps_init 1 "" "$WORK/steps" main "" --no-record
+steps_init 1 "" "$WORK/red-steps" main "" --no-record
 start_step format sleep 0.5
 start_step lint false
 if finish_steps; then exit 8; fi

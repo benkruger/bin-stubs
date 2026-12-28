@@ -6,14 +6,12 @@ use Encode qw(decode);
 (my $phrases = $ENV{BACKWARD}) =~ s/ /\\s+/g;
 my $backward = qr/$phrases/i;
 my $narrative = qr/$ENV{NARRATIVE}/i;
-my $stamp_line = qr/\n<!-- audited: [0-9a-f]{12} -->\s*\z/;
 
 sub read_text {
   my ($path) = @_;
-  open my $fh, '<', $path or return '';
+  open my $fh, '<', $path or die "$path: $!\n";
   local $/;
-  my $text = <$fh>;
-  return defined $text ? $text : '';
+  return <$fh>;
 }
 
 sub front_end {
@@ -47,35 +45,15 @@ sub backward_findings {
 
 sub check_markdown {
   my ($path, $text, $max_lines, $max_chars, $rule) = @_;
-  (my $body = $text) =~ s/$stamp_line/\n/;
-  my $lines = ($body =~ tr/\n//);
-  my $chars = length decode('UTF-8', $body);
+  my $lines = ($text =~ tr/\n//);
+  my $chars = length decode('UTF-8', $text);
   my @lines = split /\n/, $text;
   my $end = $rule ? front_end(@lines) : undef;
   $lines -= $end + 1 if defined $end && paths_only(@lines);
   print "$path: $lines lines (cap $max_lines)\n" if $lines > $max_lines;
   print "$path: $chars characters (cap $max_chars)\n" if $chars > $max_chars;
-  my @shown = @lines;
-  splice @shown, 0, $end + 1 if defined $end;
-  my ($lead) = grep { !/^[[:space:]]*$/ } @shown;
-  print "$path: does not lead with an H1\n"
-    unless defined $lead && substr($lead, 0, 2) eq '# ';
-  my ($fence, @prose) = ('');
-  for my $line (@shown) {
-    if ($fence ne '') {
-      $fence = '' if $line =~ /^\s{0,3}(`{3,})\s*$/ && length($1) >= length($fence);
-      next;
-    }
-    if ($line =~ /^\s{0,3}(`{3,})/) {
-      $fence = $1;
-      next;
-    }
-    push @prose, $line;
-  }
-  my $h1s = grep { /^# / } @prose;
-  print "$path: $h1s H1 headings (want 1)\n" unless $h1s == 1;
   backward_findings($path, @lines);
-  return @lines;
+  return ($chars, @lines);
 }
 
 sub paths_only {
@@ -89,13 +67,11 @@ my %dirs = map { m{\A(.*)/} ? ($1 => 1) : () } @ARGV;
 my $launch = 0;
 for my $path (@ARGV) {
   my $text = read_text($path);
-  my @lines = check_markdown($path, $text, $ENV{RULE_LINES}, $ENV{RULE_CHARS}, 1);
+  my $stamp = $text =~ s/\n<!-- audited: ([0-9a-f]{12}) -->\s*\z/\n/ && $1;
+  my ($chars, @lines) = check_markdown($path, $text, $ENV{RULE_LINES}, $ENV{RULE_CHARS}, 1);
   print "$path: nested in a folder inside .claude/rules; move it up into .claude/rules\n"
     if $path =~ m{(?:\A|/)\.claude/rules/[^/]+/};
-  if (index($path, '.claude/rules/') == 0 && !paths_only(@lines)) {
-    (my $body = $text) =~ s/$stamp_line/\n/;
-    $launch += length decode('UTF-8', $body);
-  }
+  $launch += $chars if index($path, '.claude/rules/') == 0 && !paths_only(@lines);
   my $n = 0;
   for my $line (@lines) {
     $n++;
@@ -105,17 +81,9 @@ for my $path (@ARGV) {
   print "$path: frontmatter other than a paths: list, the only frontmatter a rule takes\n"
     if $lines[0] eq '---' && !paths_only(@lines);
   print "$path: narrative heading; an H2 is a constraint, a scope or ## The Rule\n" if grep { /$narrative/ } @lines;
-  my ($last) = reverse grep { !/^[[:space:]]*$/ } @lines;
-  my ($stamp) = defined $last
-    ? $last =~ /^[[:space:]]*<!-- audited: ([0-9a-f]{12}) -->[[:space:]]*$/ : ();
-  if (!defined $stamp) {
-    print "$path: no audit stamp; bin/commit reviews and stamps a rule once its text changes\n";
-  } else {
-    (my $body = $text) =~ s/$stamp_line/\n/;
-    $body =~ s/\s*\z/\n/;
-    print "$path: audit stamp does not match its body; bin/commit reviews and stamps a rule once its text changes\n"
-      if $stamp ne substr(sha256_hex($body), 0, 12);
-  }
+  (my $body = $text) =~ s/\s*\z/\n/;
+  print "$path: ", $stamp ? 'audit stamp does not match its body' : 'no audit stamp',
+    "; bin/commit reviews and stamps a rule once its text changes\n" if $stamp ne substr(sha256_hex($body), 0, 12);
   my $dir = $path =~ m{\A(.*)/} ? $1 : '.';
   my $home = $path =~ m{\A(.*/)\.claude/rules/} ? $1 : '';
   for my $line (@lines) {

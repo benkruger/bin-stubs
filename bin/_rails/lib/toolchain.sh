@@ -4,7 +4,6 @@ unset RUBYOPT RUBOCOP_OPTS
 
 toolchain_check() {
   local root="$1" pinned active
-  [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   if [ ! -f "$root/.ruby-version" ]; then
     echo "toolchain: .ruby-version is missing; pin Ruby with: ruby -e 'print RUBY_VERSION' > .ruby-version" >&2
     return 1

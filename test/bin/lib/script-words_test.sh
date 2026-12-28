@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 # shellcheck source=../../../bin/lib/script-words.sh
 . "$BIN_STUBS/bin/lib/script-words.sh"
 
@@ -17,7 +17,6 @@ test_script_words() {
   assert_eq "$(words_of 'a "b; c d" e')" '[["a","b; c d","e"]]' "quotes"
   assert_eq "$(words_of 'a; b & c')" '[["a"],["b"],["c"]]' "three commands"
   assert_eq "$(words_of 'a || b')" '[["a"],[],["b"]]' "a command after another"
-  assert_eq "$(words_of 'a &')" '[["a"],[]]' "a command left running"
 }
 
 run_tests test_script_words

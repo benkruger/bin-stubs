@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 
-BUILT_STAMP=""
-BUILT_HASH=""
-
 built_check() {
   local folder="$1" path had=""
   shift

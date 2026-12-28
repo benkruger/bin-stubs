@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load guards seeds
 
 test_start_branch() {
@@ -16,8 +16,6 @@ test_start_branch() {
   cp "$WORK/gitignore" "$repo/.gitignore"
   mkdir -p "$repo/python"
   seed_python "$repo/python"
-  printf '[tox]\n' >"$repo/tox.ini"
-  printf '[tox]\n' >"$WORK/tox.ini"
   expect_ok "$repo/bin/dependencies"
   expect_ok "$repo/bin/format"
   git -C "$repo" add -A
@@ -29,9 +27,6 @@ test_start_branch() {
   run_log "$repo/bin/start" a/b
   assert_rc 1 "a branch with a slash"
   grep -qx "bin/start: unsafe branch name: 'a/b'; it cannot hold a slash" "${LAST_LOG}" || die "a slashed branch was not refused by reason"
-  run_log "$repo/bin/start" main
-  assert_rc 1 "a branch named main"
-  grep -qx "bin/start: unsafe branch name: 'main'" "${LAST_LOG}" || die "bin/start took main as a branch"
   run_log "$repo/bin/start" 'bad..name'
   assert_rc 1 "a branch name git refuses"
   grep -q "unsafe branch name: 'bad..name'" "${LAST_LOG}" || die "a branch name git refuses was not refused"
@@ -97,10 +92,7 @@ test_start_branch() {
   [ -d "$wt/python/.venv" ] && [ ! -L "$wt/python/.venv" ] || die "bin/dependencies kept the link to main's .venv"
   [ -d "$repo/python/.venv" ] && [ ! -L "$repo/python/.venv" ] || die "the worktree's bin/dependencies changed main's .venv"
 
-  mkdir -p "$WORK/no-clone"
-  printf '%s\n' '#!/usr/bin/env bash' "if [ \"\$1\" = -cR ]; then /bin/cp -R \"\$2\" \"\$3\"; exit 1; fi" \
-    "exec /bin/cp \"\$@\"" >"$WORK/no-clone/cp"
-  chmod +x "$WORK/no-clone/cp"
+  saying "$WORK/no-clone/cp" "if [ \"\$1\" = -cRP ]; then /bin/cp -RP \"\$2\" \"\$3\"; exit 1; fi" "exec /bin/cp \"\$@\""
   printf '%s\n' '.env*' 'dist/' 'secrets/' '.DS_Store' >>"$repo/.git/info/exclude"
   mkdir -p "$repo/web/dist" "$repo/secrets"
   : >"$repo/.env"

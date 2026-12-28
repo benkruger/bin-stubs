@@ -4,7 +4,7 @@ load seeds
 
 doubling() {
   case "$1" in
-    *.ts | *.mts) printf '%s\n' 'export function double(n: number): number {' '  return n > 0 ? n * 2 : 0;' '}' >"$1" ;;
+    *.ts) printf '%s\n' 'export function double(n: number): number {' '  return n > 0 ? n * 2 : 0;' '}' >"$1" ;;
     *) printf '%s\n' 'export function double(n) {' '  return n > 0 ? n * 2 : 0;' '}' >"$1" ;;
   esac
 }

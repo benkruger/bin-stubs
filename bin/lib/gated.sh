@@ -3,10 +3,6 @@
 # shellcheck source=tmp.sh
 . "${BASH_SOURCE[0]%/*}/tmp.sh"
 
-is_npm_lockfile() {
-  [ "${1##*/}" = package-lock.json ]
-}
-
 is_ungated() {
   case "$1" in
     *.md | tests/lib/*.pl | bin/*.pl | bin/*.txt) return 0 ;;
@@ -20,7 +16,7 @@ is_ungated() {
 is_bash_script() {
   local first="" shebang='^#!(.*[^[:alnum:]_])?bash([^[:alnum:]_]|$)'
   case "$1" in
-    *.sh) return 0 ;;
+    *.sh | *.bash) return 0 ;;
   esac
   IFS= read -r first <"$1" || true
   [[ "$first" =~ $shebang ]]
@@ -42,7 +38,7 @@ marked_files() {
 authored_files() {
   local path kept=() served=() vendored=""
   for path in "$@"; do
-    if is_npm_lockfile "$path" || is_data "$path"; then
+    if [ "${path##*/}" = package-lock.json ] || is_data "$path"; then
       continue
     fi
     kept+=("$path")

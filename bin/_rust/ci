@@ -11,10 +11,6 @@ AUDIT_TOOL="cargo audit"
 CHANGED_TESTS=whole
 CHECK_WHOLE=1
 
-lang_changed_files() {
-  changed_files --
-}
-
 before_steps() {
   local target
   target="$(cargo metadata --no-deps --offline --format-version 1 2>/dev/null | jq -r .target_directory)"

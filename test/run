@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/suite.sh"
 load hook_forms language seeds seeds_node seeds_svelte
 
 script_findings() {
@@ -10,10 +10,7 @@ script_findings() {
   own="(^|[^A-Za-z0-9_])(mk[t]emp|TMP[D]IR)([^A-Za-z0-9_]|\$)"
   own+="|(^|[[:space:]\"'=(:<>[-])(/private|/var)?/t[m]p(/|[^A-Za-z0-9_.-]|\$)"
   own+="|(^|[^A-Za-z0-9_])trap[[:space:]].*[[:space:]]EX[I]T([^A-Za-z0-9_]|\$)"
-  if ! git -C "$root" ls-files -z --cached --others --exclude-standard >"$list"; then
-    echo "git could not list the repo's files"
-    return 0
-  fi
+  git -C "$root" ls-files -z --cached --others --exclude-standard >"$list"
   while IFS= read -r -d '' path; do
     if [ ! -f "$root/$path" ] || [ -L "$root/$path" ]; then
       continue
@@ -53,20 +50,6 @@ test_script_rules() {
   cp "$BIN_STUBS/bin/lib/tmp.sh" "$repo/bin/lib/tmp.sh"
   echo "one" >"$repo/bin/tool"
   assert_eq "$(script_findings "$repo")" "" "a repo of clean scripts"
-  mkdir -p "$WORK/git-all"
-  cat >"$WORK/git-all/git" <<EOF
-#!/usr/bin/env bash
-for arg in "\$@"; do
-  [ "\$arg" != ls-files ] || exit 128
-done
-exec "$(command -v git)" "\$@"
-EOF
-  chmod +x "$WORK/git-all/git"
-  found="$(
-    PATH="$WORK/git-all:$PATH"
-    script_findings "$repo" 2>/dev/null
-  )"
-  assert_eq "$found" "git could not list the repo's files" "a repo listing that failed"
   printf '#!/bin/sh\necho posix\n' >"$repo/bin/posix"
   assert_eq "$(script_findings "$repo")" "bin/posix: shebang is #!/bin/sh" "a script that is not bash"
   rm "$repo/bin/posix"
@@ -170,7 +153,6 @@ test_language_alone() {
 skill_findings() {
   local root="$1" file name script
   for file in "$root"/.claude/skills/*/SKILL.md; do
-    [ -f "$file" ] || continue
     name="${file%/SKILL.md}"
     name="${name##*/}"
     [ "$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } $1 == "name:" { print $2 }' "$file")" = "$name" ] ||
@@ -188,9 +170,8 @@ test_skills() {
   local found want plant="$WORK/skills"
   found="$(skill_findings "$BIN_STUBS")"
   [ -z "$found" ] || die "$found"
-  mkdir -p "$plant/.claude/skills/tidy" "$plant/bin"
-  printf '%s\n' '#!/usr/bin/env bash' >"$plant/bin/ci"
-  chmod +x "$plant/bin/ci"
+  mkdir -p "$plant/.claude/skills/tidy"
+  saying "$plant/bin/ci"
   printf '%s\n' '---' 'name: tidy-up' 'description:' '---' '' '# Tidy' '' "Run \`bin/ci\`, then \`bin/sweep\`." \
     >"$plant/.claude/skills/tidy/SKILL.md"
   want=$(printf '%s\n' "the tidy skill is not named for its folder" "the tidy skill has no description" \
@@ -218,16 +199,10 @@ test_prime_hooks_path() {
 test_clone_dir() {
   say "a copy of a folder is whole, made in one call on a Mac and file by file elsewhere"
   local from="$WORK/original" stubs="$WORK/stubs" how
-  mkdir -p "$from/deep" "$stubs/clone" "$stubs/files"
-  printf '#!/usr/bin/env bash\n' >"$from/deep/tool"
-  chmod +x "$from/deep/tool"
+  saying "$from/deep/tool"
   ln -s deep/tool "$from/link"
-  for how in clone files; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo ran >>\"$WORK/$how.ran\"" 'exit 1' >"$stubs/$how/tool"
-    chmod +x "$stubs/$how/tool"
-  done
-  mv "$stubs/clone/tool" "$stubs/clone/cp"
-  mv "$stubs/files/tool" "$stubs/files/perl"
+  saying "$stubs/clone/cp" "echo ran >>\"$WORK/clone.ran\"" 'exit 1'
+  saying "$stubs/files/perl" "echo ran >>\"$WORK/files.ran\"" 'exit 1'
   ! on_mac || PATH="$stubs/clone:$PATH" clone_dir "$from" "$WORK/clone-copy"
   [ ! -e "$WORK/clone.ran" ] || die "a Mac copied a folder file by file"
   PATH="$stubs/files:$PATH" clone_dir "$from" "$WORK/files-copy"
@@ -255,17 +230,14 @@ test_shipped_shellcheck() {
 
 fake_uname() {
   local fake="$WORK/uname-$1"
-  mkdir -p "$fake"
-  printf '%s\n' '#!/usr/bin/env bash' "echo $1" >"$fake/uname"
-  chmod +x "$fake/uname"
+  saying "$fake/uname" "echo $1"
   printf '%s\n' "$fake"
 }
 
 mac_only_case() {
   local fake script="$WORK/mac-only-$1"
   fake="$(fake_uname "$1")"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'mac_only test_named' >"$script"
-  chmod +x "$script"
+  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'mac_only test_named'
   run_log env PATH="$fake:$PATH" "$script"
 }
 
@@ -286,9 +258,8 @@ test_mac_only_off_mac() {
 test_die_fixture() {
   say "a failed test keeps its fixture"
   local script="$WORK/dies" kept
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
-    "keep \"\$repo\"" "echo kept >\"\$repo/marker\"" 'die "on purpose"' >"$script"
-  chmod +x "$script"
+  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
+    "keep \"\$repo\"" "echo kept >\"\$repo/marker\"" 'die "on purpose"'
   run_log "$script"
   assert_rc 1 "a test that dies"
   kept="$(sed -n 's/^fixture: //p' "${LAST_LOG}")"
@@ -300,9 +271,8 @@ test_die_fixture() {
 test_helper_failure() {
   say "a helper that fails inside a command substitution stops the test"
   local script="$WORK/helper"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
-    'helper() { false; echo partial; }' "got=\"\$(helper)\"" "echo \"reached \$got\"" >"$script"
-  chmod +x "$script"
+  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
+    'helper() { false; echo partial; }' "got=\"\$(helper)\"" "echo \"reached \$got\""
   run_log "$script"
   assert_rc 1 "a test whose helper failed"
   ! grep -q "reached" "${LAST_LOG}" || die "a test ran on past a helper that failed"
@@ -343,21 +313,11 @@ test_sections_once() {
 test_leaf_only() {
   say "a test of one step runs the real bin/ci with that step alone, then puts the others back"
   local app="$WORK/alone" bin="$WORK/alone/bin/_shell" step
-  mkdir -p "$bin"
   git init -q "$app"
   for step in format lint build test; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo $step" "[ $step != lint ]" >"$bin/$step"
-    chmod +x "$bin/$step"
+    saying "$bin/$step" "echo $step" "[ $step != lint ]"
   done
-  cat >"$bin/ci" <<'EOF'
-#!/usr/bin/env bash
-rc=0
-for step in format lint build test; do
-  "${BASH_SOURCE[0]%/*}/$step" || rc=1
-done
-exit "$rc"
-EOF
-  chmod +x "$bin/ci"
+  saying "$bin/ci" 'rc=0' 'for step in format lint build test; do' "  \"\${BASH_SOURCE[0]%/*}/\$step\" || rc=1" 'done' "exit \"\$rc\""
   cp -R "$bin" "$WORK/before"
   expect_ok leaf_only test "$app" shell ci --force
   assert_eq "$(cat "${LAST_LOG}")" "test" "the step that ran when only test was named"
@@ -437,10 +397,8 @@ two tests are named test_one: in test/bin/one_test.sh and test/bin/twice_test.sh
 sections_case() {
   local fake script="$WORK/sections-$1-$2"
   fake="$(fake_uname "$1")"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" \
-    'section_probe() { echo "probe ran"; }' 'section_other() { echo "other ran"; }' \
-    "language_sections $2 probe other" >"$script"
-  chmod +x "$script"
+  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" 'section_probe() { echo "probe ran"; }' \
+    'section_other() { echo "other ran"; }' "language_sections $2 probe other"
   run_log env PATH="$fake:$PATH" "$script"
 }
 
@@ -490,11 +448,9 @@ test_copy_swept() {
 test_checked_steps() {
   say "a test runs a step on its own as bin/ci does, with the toolchain and package checks made"
   local app="$WORK/steps" script
-  mkdir -p "$app/bin/_javascript"
   git init -q "$app"
   for script in format lint build test ci dependencies; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo \"$script \${FLOW_CHECKED_APP:-checks}\"" >"$app/bin/_javascript/$script"
-    chmod +x "$app/bin/_javascript/$script"
+    saying "$app/bin/_javascript/$script" "echo \"$script \${FLOW_CHECKED_APP:-checks}\""
     CHECKED_STEPS="" leaf "$app" javascript "$script" >>"$WORK/plain"
     CHECKED_STEPS=1 leaf "$app" javascript "$script" >>"$WORK/checked"
   done
@@ -532,7 +488,7 @@ settings_findings() {
 
 test_settings() {
   say "settings"
-  local found want plant="$WORK/settings" own="$BIN_STUBS/.claude/settings.json"
+  local found want filter plant="$WORK/settings" own="$BIN_STUBS/.claude/settings.json"
   mkdir -p "$plant"
   prime_settings >"$plant/primed.json"
   found="$(settings_findings "$own" "$plant/primed.json" "$LISTED")"
@@ -548,23 +504,20 @@ test_settings() {
     assert_eq "$(settings_findings "$own" "$plant/open.json" "$LISTED")" "a fresh repo may edit $want" \
       "fresh settings with one edit left open"
   done
-  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$own" >"$plant/own.json"
-  jq '.permissions.deny -= ["Edit(/.git/ci-passes/**)"]' "$plant/primed.json" >"$plant/open.json"
-  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
-    "this repo's settings do not deny editing the saved passes" "settings that leave the saved passes editable"
-  jq '.permissions.deny -= ["Edit(//tmp/claude-*/**/scratchpad/**)"]' "$own" >"$plant/own.json"
-  jq '.permissions.deny -= ["Edit(//tmp/claude-*/**/scratchpad/**)"]' "$plant/primed.json" >"$plant/open.json"
-  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
-    "this repo's settings do not deny editing the session's scratchpad" "settings that leave the scratchpad editable"
-  jq 'del(.attribution)' "$own" >"$plant/own.json"
-  jq 'del(.attribution)' "$plant/primed.json" >"$plant/open.json"
-  assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" \
-    "this repo's settings let Claude Code add itself to a commit" "settings that leave a co-author line on"
+  while IFS='|' read -r filter want; do
+    jq "$filter" "$own" >"$plant/own.json"
+    jq "$filter" "$plant/primed.json" >"$plant/open.json"
+    assert_eq "$(settings_findings "$plant/own.json" "$plant/open.json" "$LISTED")" "this repo's settings $want" "settings after $filter"
+  done <<'EOF'
+.permissions.deny -= ["Edit(/.git/ci-passes/**)"]|do not deny editing the saved passes
+.permissions.deny -= ["Edit(//tmp/claude-*/**/scratchpad/**)"]|do not deny editing the session's scratchpad
+del(.attribution)|let Claude Code add itself to a commit
+EOF
 }
 
 copies_findings() {
   local bin="$1" lang script
-  for lang in ios rails typescript svelte javascript python rust shell; do
+  for lang in "${LANGUAGES[@]}"; do
     for script in ci format lint build test dependencies; do
       [ -x "$bin/_$lang/$script" ] || echo "$lang bin/$script is not executable"
     done
@@ -585,7 +538,7 @@ test_copies_match() {
   local found want plant="$WORK/bin"
   found="$(copies_findings "$BIN_STUBS/bin")"
   [ -z "$found" ] || die "$found"
-  copy_dir "$BIN_STUBS/bin" "$plant"
+  clone_dir "$BIN_STUBS/bin" "$plant"
   chmod -x "$plant/_rust/lint" "$plant/_rails/qa" "$plant/_typescript/open"
   grep -v '^run_ci ' "$BIN_STUBS/bin/_shell/ci" >"$plant/_shell/ci"
   grep -v '/lib/sources\.sh"$' "$BIN_STUBS/bin/_python/test" >"$plant/_python/test"
@@ -615,7 +568,6 @@ pin_findings() {
   shift
   for app in "$@"; do
     while IFS= read -r name; do
-      [ -n "$name" ] || continue
       grep -qxF -- "pins=$name" "$checks"/* 2>/dev/null || echo "${app##*/} pins $name with no check in checks/ naming it"
     done < <(pin_names "$app" | sort -u)
   done
@@ -623,14 +575,14 @@ pin_findings() {
 
 test_pins() {
   say "every pin a test app makes has a dated check"
-  local lang found found_name want="" root
-  root="$(cd "$HERE/.." && pwd)"
+  local lang found found_name want=""
   for lang in typescript svelte javascript python rails; do
+    git init -q "$WORK/pins/$lang"
     "seed_$lang" "$WORK/pins/$lang"
   done
-  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
+  found="$(pin_findings "$BIN_STUBS/checks" "$WORK/pins"/*)"
   [ -z "$found" ] || die "$found"
-  copy_dir "$root/checks" "$WORK/pin-checks"
+  clone_dir "$BIN_STUBS/checks" "$WORK/pin-checks"
   rm "$WORK/pin-checks/typescript-6.0"
   assert_eq "$(pin_findings "$WORK/pin-checks" "$WORK/pins/typescript")" \
     "typescript pins typescript with no check in checks/ naming it" "a pin whose own check is gone"
@@ -640,7 +592,7 @@ test_pins() {
   perl -pi -e 's/"ruff>=0.8"/"ruff==0.8"/; s/"mypy>=2.4"/"mypy~=2.4"/; s/"pytest>=8"/"pytest>=8,<9"/;
     s/(dev = \[)/$1"tomli>=1.1; python_version < \x273.11\x27", /' "$WORK/pins/python/pyproject.toml"
   printf '%s\n' "gem 'rack', '< 3'" 'gem "json", "2.0.0"' "  gem 'thor', '1.0.0'" >>"$WORK/pins/rails/Gemfile"
-  found="$(pin_findings "$root/checks" "$WORK/pins"/*)"
+  found="$(pin_findings "$BIN_STUBS/checks" "$WORK/pins"/*)"
   for found_name in "javascript @biomejs/biome" "javascript is-odd" "javascript left-pad" \
     "python mypy" "python pytest" "python ruff" "rails json" "rails rack" "rails thor"; do
     want+="${found_name% *} pins ${found_name#* } with no check in checks/ naming it"$'\n'

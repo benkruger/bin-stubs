@@ -3,36 +3,28 @@
 # shellcheck source=../../lib/files.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/files.sh"
 
-lang_changed_files() {
-  changed_files vendor tmp log coverage
-}
-
 takes_rubocop() {
   ! [[ "$1" =~ ^db/[^/]*schema\.rb$ ]]
 }
 
-whole_app() {
-  [ "$WHOLE_APP" -eq 1 ]
-}
-
-rubocop_files() {
+rubocop_command() {
   local path listing
-  WHOLE_APP=0
+  RUBOCOP=(bundle exec rubocop --no-parallel --enable-pending-cops --format quiet --display-cop-names)
   if [ "$ALL_FILES" -eq 0 ]; then
     pick_files takes_rubocop
+  elif [ -z "$(sibling_apps)" ] && ! compgen -G "db/*schema.rb" >/dev/null; then
     return 0
+  else
+    listing="$(bundle exec rubocop --list-target-files)" || return 1
+    FILES=()
+    while IFS= read -r path; do
+      if [ -n "$path" ] && takes_rubocop "$path" && ! in_sibling_app "$path"; then
+        FILES+=("$path")
+      fi
+    done <<<"$listing"
   fi
-  if [ -z "$(sibling_apps)" ] && ! compgen -G "db/*schema.rb" >/dev/null; then
-    WHOLE_APP=1
-    return 0
-  fi
-  listing="$(bundle exec rubocop --list-target-files)" || return 1
-  FILES=()
-  while IFS= read -r path; do
-    if [ -n "$path" ] && takes_rubocop "$path" && ! in_sibling_app "$path"; then
-      FILES+=("$path")
-    fi
-  done <<<"$listing"
+  RUBOCOP+=(--force-exclusion ${FILES[@]+"${FILES[@]}"})
+  [ "${#FILES[@]}" -gt 0 ] || RUBOCOP=()
 }
 
 is_source() {
@@ -50,61 +42,8 @@ is_test() {
   esac
 }
 
-MINITEST_BASES="Minitest::Test Minitest::Spec Minitest::Unit::TestCase MiniTest::Test MiniTest::Spec
-MiniTest::Unit::TestCase ActiveSupport::TestCase ActionDispatch::IntegrationTest ActionDispatch::SystemTestCase
-ActionController::TestCase ActionView::TestCase ActionMailer::TestCase ActionMailbox::TestCase ActiveJob::TestCase
-ActionCable::TestCase ActionCable::Channel::TestCase ActionCable::Connection::TestCase Rails::Generators::TestCase
-ApplicationSystemTestCase"
-
 minitest_file() {
-  MINITEST_BASES="$MINITEST_BASES" RUBYOPT='' RUBYLIB='' ruby --disable-gems -rripper -e '
-    BASES = ENV.fetch("MINITEST_BASES").split
-    HELPER = %r{(\A|/)(test_helper|minitest_helper)(\.rb)?\z|\Aminitest(/|\z)}
-
-    def const_path(node)
-      return unless node.is_a?(Array)
-      case node[0]
-      when :var_ref, :const_ref, :top_const_ref
-        node[1][1] if node[1].is_a?(Array) && node[1][0] == :@const
-      when :const_path_ref
-        parent = const_path(node[1])
-        [parent, node[2][1]].join("::") if parent && node[2].is_a?(Array)
-      end
-    end
-
-    def collect(node, out = [], &pick)
-      return out unless node.is_a?(Array)
-      found = pick.call(node)
-      out << found if found
-      node.each { |child| collect(child, out, &pick) }
-      out
-    end
-
-    def ident(node)
-      node[1] if node.is_a?(Array) && node[0] == :@ident
-    end
-
-    def call_parts(node)
-      case node[0]
-      when :command then [ident(node[1]), node[2]]
-      when :method_add_arg then [ident(node[1][1]), node[2]]
-      end
-    end
-
-    def minitest?(node)
-      return false unless node.is_a?(Array)
-      if node[0] == :class
-        return true if BASES.include?(const_path(node[2]))
-      elsif %i[command method_add_arg].include?(node[0])
-        name, args = call_parts(node)
-        strings = collect(args) { |n| n[1] if n[0] == :@tstring_content }
-        return true if %w[require require_relative load].include?(name) && strings.any? { |s| s.match?(HELPER) }
-      end
-      node.any? { |child| minitest?(child) }
-    end
-
-    exit(minitest?(Ripper.sexp(File.read(ARGV[0], encoding: "UTF-8"))) ? 0 : 1)
-  ' "$1"
+  LC_ALL=C grep -qE '^[[:space:]]*(class .*<.*(Mini[Tt]est::|TestCase|IntegrationTest)|(require(_relative)?|load)[ (].*(test_helper|minitest))' "$1"
 }
 
 is_stray_test() {
@@ -116,15 +55,8 @@ is_stray_test() {
 }
 
 test_for_source() {
-  case "$1" in
-    app/*)
-      local rel="${1#app/}"
-      echo "test/${rel%.rb}_test.rb"
-      ;;
-    lib/*)
-      echo "test/${1%.rb}_test.rb"
-      ;;
-  esac
+  local rel="${1#app/}"
+  echo "test/${rel%.rb}_test.rb"
 }
 
 source_for_test() {

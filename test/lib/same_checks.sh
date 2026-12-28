@@ -25,11 +25,7 @@ save_all() {
 }
 
 wrong_sum() {
-  local file
-  file="$app/$(source_of "$lang")"
-  sed -e 's/a + b/a - b/' -e 's/left + right/left - right/' "$file" >"$file.raw"
-  cat "$file.raw" >"$file"
-  rm "$file.raw"
+  perl -pi -e 's/a \+ b/a - b/; s/left \+ right/left - right/' "$app/$(source_of "$lang")"
 }
 
 broken_source() {
@@ -84,8 +80,7 @@ left_out_test() {
   doubling_twin "$app/tests/double.test.$ext" "$from" "$lang"
   save_all "a second source"
   if [ "$lang" = svelte ]; then
-    sed 's/environment: "jsdom"/&, exclude: ["node_modules\/**", "tests\/double.test.js"]/' "$config" >"$config.raw"
-    mv "$config.raw" "$config"
+    perl -pi -e 's/environment: "jsdom"/$&, exclude: ["node_modules\/**", "tests\/double.test.js"]/' "$config"
   else
     printf 'export default { test: { exclude: ["node_modules/**", "tests/double.test.ts"] } };\n' >"$config"
   fi

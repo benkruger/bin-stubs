@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-load dependencies twins
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+load open twins
 
 test_python_dependencies() { lang_dependencies python; }
 
@@ -33,9 +33,8 @@ test_python_dependencies_once() {
   local stubs="$WORK/deps-once" app="$WORK/deps-once-app" calls="$WORK/deps-once-calls" installs="$WORK/deps-once-shared"
   mkdir -p "$stubs" "$installs"
   git init -q "$app"
-  calls_stub "$stubs" uv "$calls"
-  : >"$calls"
-  expect_ok env CI=1 HOME="$app" PATH="$stubs:$PATH" FLOW_INSTALLS="$installs" APP_DIR="$app" "$BIN_STUBS/bin/_python/dependencies"
+  make_stub "$stubs" uv
+  expect_ok env STUB_LOG="$calls" CI=1 HOME="$app" PATH="$stubs:$PATH" FLOW_INSTALLS="$installs" APP_DIR="$app" "$BIN_STUBS/bin/_python/dependencies"
   assert_eq "$(cat "$calls")" $'uv workspace list --paths\nuv sync --upgrade --compile-bytecode' "the tools Python bin/dependencies ran"
 }
 

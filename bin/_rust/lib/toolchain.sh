@@ -4,7 +4,6 @@ export RUSTUP_AUTO_INSTALL=0
 
 toolchain_check() {
   local root="$1" channel active
-  [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   if [ ! -f "$root/rust-toolchain.toml" ]; then
     echo "toolchain: rust-toolchain.toml is missing; pin Rust with a [toolchain] channel" >&2
     return 1
@@ -14,20 +13,12 @@ toolchain_check() {
     echo "toolchain: rust-toolchain.toml has no channel" >&2
     return 1
   fi
-  case "$channel" in
-    [0-9]*) ;;
-    *)
-      if active="$(cd "$root" && rustc --version 2>/dev/null)"; then
-        export TOOLCHAIN_VERSION="$active"
-      fi
-      return 0
-      ;;
-  esac
   if ! active="$(cd "$root" && rustc --version 2>/dev/null)"; then
     echo "toolchain: rustc is not installed; rust-toolchain.toml pins $channel" >&2
     return 1
   fi
   export TOOLCHAIN_VERSION="$active"
+  [[ "$channel" == [0-9]* ]] || return 0
   active="$(echo "$active" | cut -d' ' -f2)"
   case "$active" in
     "$channel" | "$channel".*) ;;

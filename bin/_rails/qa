@@ -2,7 +2,7 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 
 # shellcheck source=lib/coverage.sh
 . "$here/lib/coverage.sh"
@@ -10,8 +10,7 @@ coverage_home
 log="$(tmp_file bin-rails-qa)"
 rc=0
 bundle exec rails test:system "$@" 2>&1 | tee "$log" || rc=$?
-if [ "$rc" -ne 0 ] && { [ "$rc" -ne 2 ] ||
-  ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$log"; }; then
+if [ "$rc" -ne 0 ] && ! only_short_coverage "$rc" "$log"; then
   echo "bin/qa: a system test failed (above)" >&2
   exit "$rc"
 fi

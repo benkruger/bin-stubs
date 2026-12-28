@@ -10,6 +10,8 @@ fi
 . "$ROOT/bin/lib/tmp.sh"
 # shellcheck source=lib/apps.sh
 . "$ROOT/bin/lib/apps.sh"
+# shellcheck source=lib/cpus.sh
+. "$ROOT/bin/lib/cpus.sh"
 trap 'tmp_stop 15; exit 130' INT TERM HUP
 
 ID="$("$ROOT/bin/_ci-timeout" --machine)"
@@ -19,14 +21,13 @@ if [ -z "$ID" ]; then
 fi
 CORES="$(getconf _NPROCESSORS_ONLN)"
 NAMES=(apps files steps batches tests tools)
-VARS=(BIN_KNOB_APPS BIN_KNOB_FILES BIN_KNOB_STEPS BIN_KNOB_BATCHES BIN_KNOB_TESTS BIN_KNOB_TOOLS)
+VARS=()
 APPS=0
 LANGS=" "
 
 note_app() {
   local lang
   lang="$(app_language "$1")" || return 0
-  [ -x "$ROOT/bin/_$lang/ci" ] || return 0
   APPS=$((APPS + 1))
   LANGS+="$lang "
 }
@@ -35,15 +36,6 @@ reads_knob() {
   local lang
   for lang in $LANGS; do
     ! grep -rqE "^[[:space:]]*knob $1\$" "$ROOT/bin/_$lang" || return 0
-  done
-  return 1
-}
-
-among() {
-  local want="$1" item
-  shift
-  for item in "$@"; do
-    [ "$item" != "$want" ] || return 0
   done
   return 1
 }
@@ -61,36 +53,30 @@ half=$((CORES / 2))
 most="$APPS"
 [ "$most" -le "$CORES" ] || most="$CORES"
 TRY=(- - "1 2 4" - - -)
-BASE=(- - 4 - - -)
-if [ "$most" -gt 1 ]; then
-  TRY[0]="$(seq 1 "$most" | tr '\n' ' ')"
-  BASE[0]="$half"
-  [ "${BASE[0]}" -le 4 ] || BASE[0]=4
-  [ "${BASE[0]}" -le "$most" ] || BASE[0]="$most"
-fi
-if reads_knob files; then
-  TRY[1]="$half $CORES $(((CORES * 3 + 1) / 2)) $((CORES * 2))"
-  BASE[1]="$CORES"
-fi
-if reads_knob batches; then
-  TRY[3]="1 $half $CORES"
-  BASE[3]="$CORES"
-fi
+BASE=()
+[ "$most" -le 1 ] || TRY[0]="$(seq 1 "$most" | tr '\n' ' ')"
+! reads_knob files || TRY[1]="$half $CORES $(((CORES * 3 + 1) / 2)) $((CORES * 2))"
+! reads_knob batches || TRY[3]="1 $half $CORES"
 if git -C "$ROOT" grep --untracked -q -E -e '^[[:space:]]*knob tests[[:space:]]*$' -- ':(exclude)bin/' 2>/dev/null; then
   TRY[4]="1 2 4 8 0"
-  BASE[4]=0
 fi
-if reads_knob tools; then
-  TRY[5]="1 0"
-  BASE[5]=0
-fi
+! reads_knob tools || TRY[5]="1 0"
+export BIN_KNOBS_READ=1
+for i in "${!NAMES[@]}"; do
+  knob_named "${NAMES[$i]}"
+  VARS+=("$KNOB_VAR")
+  unset "$KNOB_VAR"
+  KNOB=-
+  [ "${TRY[$i]}" = - ] || knob "${NAMES[$i]}"
+  BASE+=("$KNOB")
+done
+[ "${BASE[0]}" = - ] || [ "${BASE[0]}" -le "$most" ] || BASE[0]="$most"
 BASE_KEY="${BASE[*]}"
 
 WORK="$(tmp_dir bin-tune)"
 COPY="$WORK/repo"
 RUNS="$WORK/runs"
 COUNT=0
-: >"$RUNS"
 
 make_copy() {
   local common entry sha branch
@@ -98,16 +84,16 @@ make_copy() {
   sha="$(git -C "$ROOT" rev-parse HEAD)"
   branch="$(git -C "$ROOT" branch --show-current)"
   git clone -q --shared --no-checkout "$common" "$COPY"
-  for entry in "$ROOT"/* "$ROOT"/.[!.]* "$ROOT"/..?*; do
+  for entry in "$ROOT"/* "$ROOT"/.[!.]*; do
     [ -e "$entry" ] || continue
     case "${entry##*/}" in
       .git | .worktrees) continue ;;
     esac
-    cp -cRP "$entry" "$COPY/" 2>/dev/null || cp -RP "$entry" "$COPY/"
+    copy_whole "$entry" "$COPY/${entry##*/}"
   done
   cp "$common/info/exclude" "$COPY/.git/info/exclude"
-  git -C "$COPY" update-ref "refs/heads/${branch:-tune}" "$sha"
-  git -C "$COPY" symbolic-ref HEAD "refs/heads/${branch:-tune}"
+  git -C "$COPY" update-ref "refs/heads/$branch" "$sha"
+  git -C "$COPY" symbolic-ref HEAD "refs/heads/$branch"
   git -C "$COPY" read-tree "$sha"
   own_venvs "$COPY" "$ROOT/bin"
 }
@@ -135,7 +121,7 @@ describe() {
 }
 
 measure() {
-  local key="$1" values=() vars=(BIN_KNOBS_READ=1) i rc=0 began took kept
+  local key="$1" values=() vars=() i rc=0 began took kept
   read -r -a values <<<"$key"
   for i in 0 1 2 3 4 5; do
     [ "${values[$i]}" = - ] || vars+=("${VARS[$i]}=${values[$i]}")
@@ -158,7 +144,7 @@ measure() {
 }
 
 scores() {
-  awk -F '\t' '
+  sort -s -t $'\t' -k3,3n "$RUNS" | awk -F '\t' '
     {
       if (!($1 in runs)) order[++count] = $1
       runs[$1]++
@@ -172,15 +158,10 @@ scores() {
       for (k = 1; k <= count; k++) {
         key = order[k]
         n = passes[key]
-        for (i = 2; i <= n; i++) {
-          v = times[key, i]
-          for (j = i - 1; j >= 1 && times[key, j] + 0 > v + 0; j--) times[key, j + 1] = times[key, j]
-          times[key, j + 1] = v
-        }
         if (fails[key] > 0 || n == 0) printf "-\t%d\t%s\n", runs[key], key
         else printf "%d\t%d\t%s\n", times[key, int((n + 1) / 2)], runs[key], key
       }
-    }' "$RUNS"
+    }'
 }
 
 ranked() { scores | awk -F '\t' '$1 != "-"' | sort -s -n -k1,1; }
@@ -206,7 +187,6 @@ done
 
 for i in 4 3 5; do
   [ "${TRY[$i]}" != - ] || continue
-  at=()
   read -r -a at <<<"$(best)"
   [ "${#at[@]}" -eq 6 ] || break
   for value in ${TRY[$i]}; do
@@ -217,14 +197,10 @@ for i in 4 3 5; do
   done
 done
 
-passed=()
+again=()
 while IFS= read -r key; do
-  [ -z "$key" ] || passed+=("$key")
-done <<<"$(ranked | cut -f3)"
-again=(${passed[@]+"${passed[@]:0:5}"})
-if among "$BASE_KEY" ${passed[@]+"${passed[@]}"} && ! among "$BASE_KEY" ${again[@]+"${again[@]}"}; then
-  again+=("$BASE_KEY")
-fi
+  again+=("$key")
+done < <(ranked | cut -f3 | awk -v base="$BASE_KEY" 'NR <= 5 || $0 == base')
 for _ in 1 2; do
   for key in ${again[@]+"${again[@]}"}; do
     measure "$key" || true

@@ -6,9 +6,9 @@ set -euo pipefail
 . "$here/../lib/test-options.sh"
 refuse_left_out svelte "$@"
 toolchain_ready
-packages_check "$root" || exit 1
-# shellcheck source=lib/sources.sh
-. "$here/lib/sources.sh"
+packages_check "$root"
 # shellcheck source=../lib/vitest.sh
 . "$here/../lib/vitest.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
 vitest_files svelte "$@"

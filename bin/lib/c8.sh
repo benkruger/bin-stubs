@@ -11,12 +11,10 @@ missing_row() {
 }
 
 file_covs() {
-  jq -r --arg real "$(pwd -P)" --arg logical "$PWD" '. as $summary | $ARGS.positional[] as $want
-    | first($summary | keys_unsorted[] | select(. == $real + "/" + $want or . == $logical + "/" + $want)) // null
+  jq -r --arg real "$(pwd -P)" --arg logical "$PWD" '$ARGS.positional[] as $want
+    | .[$real + "/" + $want] // .[$logical + "/" + $want]
     | if . == null then "missing"
-      else $summary[.] | [.functions, .lines, .branches, .statements]
-        | map(.pct * 100 | round | "\(. / 100 | floor).\(. % 100 | tostring | if length < 2 then "0" + . else . end)")
-        | join(" ")
+      else "\(.functions.pct) \(.lines.pct) \(.branches.pct) \(.statements.pct)"
       end' "$COVERAGE_DIR/coverage-summary.json" --args "$@"
 }
 
@@ -26,7 +24,7 @@ hold_row() {
     missing_row "$src"
     return
   fi
-  [ "$cov" != "100.00 100.00 100.00 100.00" ] || return 0
+  [ "$cov" != "100 100 100 100" ] || return 0
   read -r funcs lines branches stmts <<<"$cov"
   echo "bin/test: $src at $funcs functions, $lines lines, $branches branches, $stmts statements (need 100% each)$(uncovered_lines "$COVERAGE_DIR" "$src")" >&2
   return 1
@@ -47,7 +45,7 @@ one_source_each() {
   for src in ${REQUIRED[@]+"${REQUIRED[@]}"}; do
     twin="$(test_for_source "$src")"
     [ -f "$twin" ] || continue
-    ! listed "$twin" ${shared[@]+"${shared[@]}"} || continue
+    ! among "$twin" ${shared[@]+"${shared[@]}"} || continue
     owners="$(sources_of_twin "$twin")"
     if [ "$(printf '%s\n' "$owners" | wc -l | tr -d ' ')" -gt 1 ]; then
       shared+=("$twin")

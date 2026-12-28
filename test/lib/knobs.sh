@@ -20,19 +20,6 @@ most_at_once() {
   sort -n "$RUNNING.counts" | tail -n 1 | tr -d ' '
 }
 
-within() {
-  local seconds="$1"
-  shift
-  perl -e 'my $limit = shift;
-    my $pid = fork;
-    die "fork: $!\n" unless defined $pid;
-    if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
-    $SIG{ALRM} = sub { kill "KILL", -$pid; exit 142 };
-    alarm $limit;
-    waitpid $pid, 0;
-    exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$seconds" "$@"
-}
-
 counting_tool() {
   cat >"$1" <<'EOF'
 #!/usr/bin/env bash

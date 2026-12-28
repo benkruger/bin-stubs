@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load guards
 
 language_findings_of() {
@@ -13,9 +13,9 @@ test_new_languages() {
   say "guards fail a file or a pasted program in a language .languages does not list"
   local repo plant name planted=() kinds=(app.py:python app.rb:ruby app.js:javascript app.ts:typescript app.pl:perl
     App.svelte:svelte App.vue:vue app.rs:rust App.swift:swift app.go:go App.java:java App.kt:kotlin app.php:php
-    app.lua:lua app.c:c app.cpp:c++ App.cs:c# App.m:objective-c app.dart:dart app.ex:elixir App.scala:scala)
-  repo="$(bare_guards)"
-  keep "$repo"
+    app.lua:lua app.c:c app.cpp:c++ App.cs:c# App.m:objective-c app.dart:dart app.ex:elixir App.scala:scala
+    app.hs:haskell app.jl:julia app.r:r "app.vb:visual basic" app.zig:zig)
+  forms_repo
   expect_fail "$repo/tests/guards"
   grep -qx "guards: .languages is missing; list each language the repo uses, one a line" "${LAST_LOG}" ||
     die "a repo with no .languages was not told to write one"

@@ -15,13 +15,11 @@ orphan_test() {
       ;;
     rails)
       ORPHAN=test/models/ghost_test.rb
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class GhostTest < ActiveSupport::TestCase' \
-        "  test 'ghost' do" '    assert_equal 1, 1' '  end' 'end' >"$app/$ORPHAN"
+      rails_test "$app/$ORPHAN" Ghost ghost '    assert_equal 1, 1'
       ;;
     shell)
       ORPHAN=test/ghost_test.sh
-      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$app/$ORPHAN"
-      chmod +x "$app/$ORPHAN"
+      saying "$app/$ORPHAN" 'set -euo pipefail'
       ;;
     *) return 1 ;;
   esac
@@ -29,10 +27,11 @@ orphan_test() {
 
 empty_twin() {
   local app="$1" lang="$2" twin body
+  twin="$(twin_of "$lang")"
   case "$lang" in
-    javascript) twin=tests/index.test.js body='import "../src/index.js";' ;;
-    python) twin=tests/test_add.py body='import add' ;;
-    rails) twin=test/models/add_test.rb body="require 'test_helper'" ;;
+    javascript) body='import "../src/index.js";' ;;
+    python) body='import add' ;;
+    rails) body="require 'test_helper'" ;;
     *) return 0 ;;
   esac
   cp "$app/$twin" "$WORK/twin.keep"
@@ -48,7 +47,7 @@ section_strays() {
   mkdir "$app/docs"
   printf 'notes\n' >"$app/docs/notes.txt"
   expect_fail leaf "$app" "$lang" test docs
-  grep -qE "^bin/test: docs holds no (shell )?source or test$" "${LAST_LOG}" || die "$lang test passed a folder with nothing to test"
+  grep -qxF "bin/test: docs holds no source or test" "${LAST_LOG}" || die "$lang test passed a folder with nothing to test"
   rm -r "$app/docs"
   if [ "$lang" != shell ]; then
     expect_fail leaf "$app" "$lang" test nosuch
@@ -66,16 +65,15 @@ section_strays() {
     typescript) vitest_strays "$app" ;;
     rails) rails_strays "$app" ;;
     shell)
-      mkdir -p "$app/tools" "$app/test/tools"
-      printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo go' | tee "$app/tools/go" >"$app/test/tools/go_test.sh"
-      chmod +x "$app/tools/go" "$app/test/tools/go_test.sh"
+      saying "$app/tools/go" 'set -euo pipefail' 'echo go'
+      saying "$app/test/tools/go_test.sh" 'set -euo pipefail' 'echo go'
       expect_ok leaf "$app" "$lang" test tools
       grep -qxF "bin/test: 1 passed" "${LAST_LOG}" || die "shell test given a folder of scripts did not run their test"
       ;;
     python)
       mv "$app/tests" "$WORK/tests.keep"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: no tests/ directory" "${LAST_LOG}" || die "python test passed an app with no tests"
+      grep -qxF "ERROR: file or directory not found: tests" "${LAST_LOG}" || die "python test passed an app with no tests"
       ;;
   esac
 }
@@ -134,18 +132,12 @@ says() {
   shift 2
   run_log "$@"
   [ "${LAST_RC}" -ne 0 ] || die "$what passed"
-  grep -qF "$want" "${LAST_LOG}" || die "$what did not say \"$want\": $(cat "${LAST_LOG}")"
+  grep -qF "$want" "${LAST_LOG}" || die "$what did not say \"$want\""
 }
 
 toolchain_probe() {
   CI="" FLOW_CHECKED_APP="" NVM_DIR="$WORK/no-nvm" bash -c 'set -euo pipefail; . "$1"; "$2" "$3"' _ \
     "$BIN_STUBS/bin/_$1/lib/toolchain.sh" "$2" "$3"
-}
-
-saying() {
-  mkdir -p "${1%/*}"
-  printf '%s\n' '#!/usr/bin/env bash' "${@:2}" >"$1"
-  chmod +x "$1"
 }
 
 kinds_of() {

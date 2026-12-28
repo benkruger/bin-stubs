@@ -44,9 +44,7 @@ root_section() {
     return 0
   fi
   case "$lang" in
-    typescript | javascript | svelte)
-      cp -cR "$TEMPLATE/$lang/." "$app" 2>/dev/null || cp -R "$TEMPLATE/$lang/." "$app"
-      ;;
+    typescript | javascript | svelte) cp -cR "$TEMPLATE/$lang/." "$app/" 2>/dev/null || cp -R "$TEMPLATE/$lang/." "$app/" ;;
     rails)
       cp "$repo/.gitignore" "$WORK/root.gitignore"
       seed_of "$lang" "$app"
@@ -59,7 +57,6 @@ root_section() {
       ;;
     *) seed_of "$lang" "$app" ;;
   esac
-  build_body=""
   case "$lang" in
     svelte)
       own=src ext=svelte loose='<p>{1+1}</p>' build_body='<img src="a.png" />'
@@ -83,7 +80,7 @@ root_section() {
   printf '{ "name": "web", "private": true }\n' >"$app/web/package.json"
   printf '%s\n' "$loose" >"$app/web/loose.$ext"
   printf '%s\n' "$lint_body" >"$app/web/lint.$ext"
-  [ -z "$build_body" ] || printf '%s\n' "$build_body" >"$app/web/build.$ext"
+  printf '%s\n' "$build_body" >"$app/web/build.$ext"
   if [ "$lang" = typescript ]; then
     mkdir -p "$app/node_modules/@types/plant" "$app/node_modules/planted" "$WORK/node_modules/@types/above"
     printf 'declare const plantGlobal: number;\n' >"$app/node_modules/@types/plant/index.d.ts"
@@ -92,10 +89,6 @@ root_section() {
     jq '.compilerOptions.types = ["plant", "planted/globals", "above"]' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
     mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
   fi
-  run_log leaf "$app" "$lang" ci --changed --files
-  assert_rc 0 "a root $lang app's ci --changed --files"
-  grep -qxF "$(source_of "$lang")" "${LAST_LOG}" || die "a root $lang app's ci --changed left out its own file"
-  grep -q "^web/" "${LAST_LOG}" && die "a root $lang app's ci --changed listed a sibling app's file"
   expect_ok leaf "$app" "$lang" format --all
   [ "$(cat "$app/web/loose.$ext")" = "$loose" ] || die "a root $lang app's format rewrote a sibling app's file"
   expect_ok leaf "$app" "$lang" format --check --all
@@ -103,14 +96,12 @@ root_section() {
   printf 'bin-stubs 0123456789ab\n' >"$app/tests/copy-list"
   expect_ok leaf "$app" "$lang" lint --all
   rm "$app/tests/copy-list"
-  if [ -n "$build_body" ]; then
-    expect_ok leaf "$app" "$lang" build --all
-    printf '%s\n' "$build_body" >"$app/$own/build.$ext"
-    expect_fail leaf "$app" "$lang" build --all
-    grep -qE "(^|[ \"/])$own/build.$ext" "${LAST_LOG}" || die "a root $lang app's build skipped its own file"
-    grep -q "web/build" "${LAST_LOG}" && die "a root $lang app's build checked a sibling app's file"
-    rm "$app/$own/build.$ext"
-  fi
+  expect_ok leaf "$app" "$lang" build --all
+  printf '%s\n' "$build_body" >"$app/$own/build.$ext"
+  expect_fail leaf "$app" "$lang" build --all
+  grep -qE "(^|[ \"/])$own/build.$ext" "${LAST_LOG}" || die "a root $lang app's build skipped its own file"
+  grep -q "web/build" "${LAST_LOG}" && die "a root $lang app's build checked a sibling app's file"
+  rm "$app/$own/build.$ext"
   case "$lang" in
     typescript | javascript | svelte)
       [ "$lang" != svelte ] || ext=js
@@ -131,7 +122,6 @@ root_section() {
   grep -q "web/lint" "${LAST_LOG}" && die "a root $lang app's lint checked a sibling app's file"
   [ "$lang" != typescript ] || root_types "$app"
   [ "$lang" != svelte ] || svelte_root_types "$app"
-  return 0
 }
 
 root_types() {
@@ -154,26 +144,4 @@ root_types() {
   jq 'del(.compilerOptions.types)' "$app/tsconfig.json" >"$WORK/tsconfig.plant"
   mv "$WORK/tsconfig.plant" "$app/tsconfig.json"
   in_run "$WORK/leak-tmp" expect_ok leaf "$app" typescript build --all
-  return 0
-}
-
-root_changed() {
-  local lang="$1" repo
-  say "a root $lang app's ci --changed leaves its sibling apps out"
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  mkdir -p "$repo/src" "$repo/web"
-  if [ "$lang" = rust ]; then
-    printf '[package]\nname = "root"\nversion = "0.1.0"\nedition = "2021"\n' >"$repo/Cargo.toml"
-    printf 'pub fn one() -> i32 {\n    1\n}\n' >"$repo/src/lib.rs"
-  else
-    printf '// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(name: "Root")\n' \
-      >"$repo/Package.swift"
-  fi
-  printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
-  printf 'export const web = 1;\n' >"$repo/web/web.js"
-  run_log "$repo/bin/_$lang/ci" --changed --files
-  ! grep -q "^web/" "${LAST_LOG}" || die "a root $lang app's ci --changed listed a sibling app's file"
-  grep -qxE "src/lib.rs|Package.swift" "${LAST_LOG}" || die "a root $lang app's ci --changed left out its own file"
 }

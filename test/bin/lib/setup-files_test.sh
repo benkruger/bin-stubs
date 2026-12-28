@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 vitest_names() {
   (cd "$1" && bash -c 'set -euo pipefail; . "$1"; runner_setup_files' _ "$BIN_STUBS/bin/lib/setup-files.sh")

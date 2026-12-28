@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 
 fake_claude() {
-  mkdir -p "$1"
-  cat >"$1/claude" <<'EOF'
+  FAKE_CLAUDE="$WORK/fake-claude"
+  CLAUDE_LOG="$WORK/claude.log"
+  mkdir -p "$FAKE_CLAUDE"
+  cat >"$FAKE_CLAUDE/claude" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cat >"$FAKE_CLAUDE_LOG.prompt"
@@ -13,7 +15,7 @@ else
   printf '{"type":"result","is_error":false,"structured_output":{"findings":%s}}\n' "${FAKE_AUDIT:-[]}"
 fi
 EOF
-  chmod +x "$1/claude"
+  chmod +x "$FAKE_CLAUDE/claude"
 }
 
 stand_in_ci() {
@@ -29,15 +31,15 @@ EOF
 
 commit() {
   local vars=()
-  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  while [ "$1" != "--" ]; do
     vars+=("$1")
     shift
   done
-  [ "$#" -eq 0 ] || shift
+  shift
   : >"$CLAUDE_LOG"
   rm -f "$CLAUDE_LOG.prompt"
   run_log env PATH="$FAKE_CLAUDE:$PATH" FAKE_CLAUDE_LOG="$CLAUDE_LOG" \
-    ${vars[@]+"${vars[@]}"} "${repo:?}/bin/commit" "$@" <<<"${COMMIT_MESSAGE-  $(message "Add notes.")  }"
+    "${vars[@]}" "${repo:?}/bin/commit" "$@" <<<"${COMMIT_MESSAGE-$(message "Add notes.")}"
 }
 
 sessions() { cut -d' ' -f1 "$CLAUDE_LOG" | tr '\n' ' '; }

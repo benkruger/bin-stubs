@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load twins
 
 test_rust_dependencies() { lang_dependencies rust; }
@@ -12,6 +12,7 @@ test_rust_dependencies_no_install() {
   mkdir -p "$stubs" "$app"
   cat >"$stubs/cargo" <<'EOF'
 #!/usr/bin/env bash
+[ "$1" != metadata ] || exec echo '{"packages":[]}'
 printf 'RUSTUP_AUTO_INSTALL=%s\n' "${RUSTUP_AUTO_INSTALL:-}"
 EOF
   chmod +x "$stubs/cargo"

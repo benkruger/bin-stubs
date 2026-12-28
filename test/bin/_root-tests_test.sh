@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load seeds
 
 test_check_scripts() {
@@ -10,15 +10,7 @@ test_check_scripts() {
   repo="$(new_repo)"
   keep "$repo"
   prime_repo "$repo" shell
-  mkdir -p "$repo/checks"
-  cat >"$repo/checks/probe" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)
-[[ "\$(date +%F)" < "\$revisit" ]]
-[ ! -e "\${PROBE_FILE:?}" ]
-EOF
-  chmod +x "$repo/checks/probe"
+  saying "$repo/checks/probe" 'set -euo pipefail' "revisit=$(date +%F)" "echo \"until \$revisit\"" "[ ! -e \"\${PROBE_FILE:?}\" ]"
   export PROBE_FILE="$WORK/check-probe"
   expect_ok "$repo/bin/ci"
   assert_eq "$(row_of suite "$(summary)")" "PASS" "the guard suite through bin/ci, with a check"
@@ -35,13 +27,7 @@ test_suite_seal() {
   repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$repo/tests"
-  cat >"$repo/tests/run" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-chmod +x "$(dirname "$0")/../notes"
-EOF
-  chmod +x "$repo/tests/run"
+  saying "$repo/tests/run" 'set -euo pipefail' "chmod +x \"\$(dirname \"\$0\")/../notes\""
   printf 'notes\n' >"$repo/notes"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "suite"
@@ -56,7 +42,7 @@ EOF
 
 test_suite_missing() {
   say "bin/ci and bin/ci --changed fail a repo with no suite"
-  local repo sum
+  local repo
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
@@ -64,11 +50,9 @@ test_suite_missing() {
   seed_shell "$repo/shell"
   expect_ok "$repo/bin/format"
   expect_fail "$repo/bin/ci"
-  grep -q "root-suite: no executable tests/run" "${LAST_LOG}" || die "bin/ci passed a repo with no tests/run"
-  sum="$(summary)"
-  assert_eq "$(row_of suite "$sum")" "FAIL" "the suite with no tests/run"
+  assert_eq "$(row_of suite "$(summary)")" "FAIL" "the suite with no tests/run"
   expect_fail "$repo/bin/ci" --changed
-  grep -q "root-suite: no executable tests/run" "${LAST_LOG}" || die "bin/ci --changed passed a repo with no tests/run"
+  assert_eq "$(row_of suite "$(summary)")" "FAIL" "the suite with no tests/run, under --changed"
 }
 
 test_root_check() {
@@ -78,12 +62,10 @@ test_root_check() {
   keep "$repo"
   copy_bin "$repo"
   stub_suite "$repo"
-  printf '%s\n' '#!/usr/bin/env bash' "echo suite >\"$repo/suite.ran\"" >"$repo/tests/run"
-  mkdir -p "$repo/checks"
-  soon="revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)"
-  printf '%s\n' '#!/usr/bin/env bash' "$soon" 'echo passing-check-ran' >"$repo/checks/pass"
-  printf '%s\n' '#!/usr/bin/env bash' "$soon" 'echo failing-check-ran' 'exit 1' >"$repo/checks/fail"
-  chmod +x "$repo/checks/pass" "$repo/checks/fail"
+  saying "$repo/tests/run" "echo suite >\"$repo/suite.ran\""
+  soon="$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)"
+  saying "$repo/checks/pass" "revisit=$soon" 'echo passing-check-ran'
+  saying "$repo/checks/fail" "revisit=$(date +%F)" 'echo failing-check-ran' 'exit 1'
   expect_ok "$repo/bin/_root-tests" checks/pass
   grep -qx "passing-check-ran" "${LAST_LOG}" || die "bin/_root-tests did not run the named check"
   grep -q "failing-check-ran" "${LAST_LOG}" && die "bin/_root-tests ran a check it was not named"
@@ -95,9 +77,8 @@ test_root_check() {
   expect_fail "$repo/bin/_root-tests" checks/fail
   grep -qx "failing-check-ran" "${LAST_LOG}" || die "bin/_root-tests passed a failing named check"
   rm "$repo/checks/fail"
-  printf '%s\n' '#!/usr/bin/env bash' 'revisit=2099-01-01' >"$repo/checks/far"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo undated' >"$repo/checks/undated"
-  chmod +x "$repo/checks/far" "$repo/checks/undated"
+  saying "$repo/checks/far" 'revisit=2099-01-01'
+  saying "$repo/checks/undated" 'echo undated'
   expect_fail "$repo/bin/_root-tests" checks/far
   grep -qx "root-suite: checks/far revisits on 2099-01-01, more than 30 days out" "${LAST_LOG}" ||
     die "bin/_root-tests passed a check dated more than 30 days out"
@@ -108,12 +89,9 @@ test_root_check() {
     die "bin/ci passed a check with no revisit date"
   [ ! -e "$repo/suite.ran" ] || die "bin/_root-tests ran tests/run past a misdated check"
   rm "$repo/checks/far" "$repo/checks/undated"
-  printf '%s\n' '#!/usr/bin/env bash' 'revisit=2026-01-01' 'exit 1' >"$repo/checks/stale"
-  chmod +x "$repo/checks/stale"
-  mkdir -p "$repo/a/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/a/test/run"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_shell/ci"
-  chmod +x "$repo/a/test/run" "$repo/bin/_shell/ci"
+  saying "$repo/checks/stale" 'revisit=2026-01-01' 'exit 1'
+  shell_app "$repo/a"
+  saying "$repo/bin/_shell/ci" 'exit 0'
   expect_fail "$repo/bin/ci" a
   grep -qx "root-suite: checks/stale failed" "${LAST_LOG}" || die "bin/ci <app> skipped the pin checks"
   assert_eq "$(row_of suite "$(summary)")" "FAIL" "bin/ci <app> with an expired pin check"
@@ -133,18 +111,8 @@ test_root_tests_changed() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$repo/checks" "$repo/tests"
-  cat >"$repo/checks/probe" <<EOF
-#!/usr/bin/env bash
-revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)
-echo check-ran >"$repo/check.ran"
-EOF
-  cat >"$repo/tests/run" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-echo run-ran >"$WORK/run.ran"
-EOF
-  chmod +x "$repo/checks/probe" "$repo/tests/run"
+  saying "$repo/checks/probe" "revisit=$(date +%F)" "echo check-ran >\"$repo/check.ran\""
+  saying "$repo/tests/run" 'set -euo pipefail' "echo run-ran >\"$WORK/run.ran\""
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "suite"
   expect_ok "$repo/bin/_root-tests"

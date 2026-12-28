@@ -139,9 +139,6 @@ print source
 RB
 }
 
-NEWEST_KEPT=""
-NEWEST_FILES=()
-
 newest_keep() {
   local file at
   NEWEST_KEPT="$(tmp_dir newest)"

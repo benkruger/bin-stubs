@@ -2,14 +2,21 @@
 
 load language node_files plants seeds svelte_plants test_plants
 
+failing_build_script() {
+  cp "$app/package.json" "$WORK/package.keep"
+  (cd "$app" && npm pkg set "scripts.build=echo the-build-script-ran && false")
+  expect_fail leaf "$app" "$lang" build "$@"
+  grep -qx "the-build-script-ran" "${LAST_LOG}" || die "$lang build skipped the package's failing build script"
+  mv "$WORK/package.keep" "$app/package.json"
+}
+
 section_build_plants() {
   local lang="$1" app msg
   committed_app
   case "$lang" in
     shell)
-      expect_ok forgetting leaf "$app" "$lang" build
-      printf '%s\n' '#!/usr/bin/env bash' 'if true; then' '  echo x' >"$app/broken"
-      chmod +x "$app/broken"
+      expect_ok leaf "$app" "$lang" build
+      saying "$app/broken" 'if true; then' '  echo x'
       expect_fail leaf "$app" "$lang" build
       grep -q "broken: line [0-9]*: syntax error" "${LAST_LOG}" || die "shell build let a script bash cannot parse through"
       rm "$app/broken"
@@ -25,11 +32,7 @@ section_build_plants() {
       grep -q "src/add.ts is outside tsconfig's files" "${LAST_LOG}" || die "$lang let a tsconfig that lists no files through"
       mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
       rm "$app/tsconfig.app.json"
-      cp "$app/package.json" "$WORK/package.keep"
-      (cd "$app" && npm pkg set "scripts.build=echo the-build-script-ran && false")
-      expect_fail leaf "$app" "$lang" build
-      grep -qx "the-build-script-ran" "${LAST_LOG}" || die "$lang build skipped the package's build script"
-      (cd "$app" && npm pkg set scripts.build=true)
+      failing_build_script
       cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
       jq '.compilerOptions += { strict: false, noImplicitAny: false } | .exclude = ["tests"]' \
         "$WORK/tsconfig.keep" >"$app/tsconfig.json"
@@ -39,7 +42,6 @@ section_build_plants() {
       done
       grep -q "tests/add.test.ts is outside tsconfig's files" "${LAST_LOG}" || die "$lang let tsconfig leave a file unchecked"
       mv "$WORK/tsconfig.keep" "$app/tsconfig.json"
-      mv "$WORK/package.keep" "$app/package.json"
       cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
       jq '.extends = "./gone.json"' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
       expect_fail leaf "$app" "$lang" build
@@ -63,17 +65,10 @@ section_build_plants() {
       rm "$app/src/broken.js"
       expect_ok forgetting leaf "$app" "$lang" build src/index.js
       jsx_scripts "$app"
-      cp "$app/package.json" "$WORK/package.keep"
-      (cd "$app" && npm pkg set "scripts.build=echo the-build-script-ran && false")
-      expect_fail leaf "$app" "$lang" build src/index.js
-      grep -qx "the-build-script-ran" "${LAST_LOG}" || die "$lang build skipped the package's failing build script"
-      mv "$WORK/package.keep" "$app/package.json"
+      failing_build_script src/index.js
       ;;
     ios)
-      printf 'public func warned() -> Int {\n  var unused = 1\n  return 2\n}\n' >"$app/Sources/App/Warned.swift"
-      expect_fail leaf "$app" "$lang" build
-      grep -qE "Warned\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "$lang let a compiler warning through"
-      rm "$app/Sources/App/Warned.swift"
+      swift_warning "$app" build
       cp "$app/Package.swift" "$WORK/package.keep"
       perl -0pi -e 's/^([ \t]*)(\.target\(name: "App"\),\n)/$1$2$1.target(name: "CLib"),\n/m' "$app/Package.swift"
       mkdir -p "$app/Sources/CLib/include"
@@ -129,7 +124,6 @@ EOF
       mv "$app/lib" "$app/src"
       cp "$app/pyproject.toml" "$WORK/pyproject.keep"
       perl -0pi -e 's/(dev = \[)/$1"six", /' "$app/pyproject.toml"
-      grep -q 'dev = \["six", ' "$app/pyproject.toml" || die "$lang dependency plant did not land"
       expect_fail leaf "$app" "$lang" build
       grep -q "does not match pyproject.toml" "${LAST_LOG}" || die "$lang ran on a lockfile its manifest has moved past"
       mv "$WORK/pyproject.keep" "$app/pyproject.toml"

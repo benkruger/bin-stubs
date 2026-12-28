@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 
 test_complete() {
   say "bin/complete lands a branch and deletes it"
@@ -35,10 +35,8 @@ test_complete() {
   [ -d "$wt" ] || die "bin/complete cleaned up a branch that did not land"
   printf '\nFeature.\n' >>"$wt/notes.md"
   expect_ok "$wt/bin/commit" --no-push feature <<<"$(message "Add the feature.")"
-  printf 'Unsaved.\n' >>"$wt/notes.md"
-  : >"$wt/stray.md"
   for loose in notes.md stray.md; do
-    [ "$loose" = notes.md ] || : >"$wt/stray.md"
+    printf 'Unsaved.\n' >>"$wt/$loose"
     run_log "$wt/bin/complete" feature <<<'Land too early'
     assert_rc 1 "bin/complete with uncommitted work in the worktree ($loose)"
     grep -q "feature's worktree has uncommitted changes" "${LAST_LOG}" ||

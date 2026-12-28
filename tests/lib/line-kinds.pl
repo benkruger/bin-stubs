@@ -5,10 +5,10 @@ require "$FindBin::Bin/slash-lex.pl";
 
 my $tag_rest = qr/(?:"[^"]*"|'[^']*'|[^>"'])*+/;
 my $raw_tags = qr/script|style|textarea|title/i;
-my $marker = qr/(?:[\w-]+:)*inject:[\w:-]+|endinject|bower:\w+|endbower|build:\w+(?:\s+\S+)*|endbuild|jhipster-needle-[\w-]+(?:\s.*)?|(?:ssr-outlet|preload-links|app-html|app-head)/s;
+my $marker = qr/(?:[\w-]+:)*inject:[\w:-]+|endinject|ssr-outlet|preload-links|app-html|app-head/;
 my $upper_name = qr/(?-i:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)/;
 my $placeholder = qr/(?!(?:todo|fixme|xxx|hack|wip):?\z)[\w:.-]+/i;
-my $read_markup = qr/\A(?:\[if\b|<!\[endif\]|$placeholder\z|\s+(?:$marker|$upper_name)\s*\z|\s*\/?ko\b)/i;
+my $read_markup = qr/\A(?:\[if\b|<!\[endif\]|$placeholder\z|\s+(?:$marker|$upper_name)\s*\z)/i;
 
 sub sheet_lines {
   my ($text) = @_;
@@ -45,7 +45,7 @@ sub docker_lines {
   my (@found, @closers);
   my $head = 1;
   for my $k (0 .. $#lines) {
-    my $line = $lines[$k] =~ s/\r\z//r;
+    my $line = $lines[$k];
     if (@closers) {
       shift @closers if $line eq $closers[0];
       next;
@@ -67,9 +67,9 @@ sub docker_lines {
 sub make_comment {
   my ($text) = @_;
   my ($rule, $set) = (0, 0);
-  while ($text =~ /\G(?:\\.|\$\$|\$(\((?:[^()]++|(?1))*+\)|(\{(?:[^{}]++|(?2))*+\}))|(\$[({])|([#;:=])|.)/gs) {
-    my ($open, $mark) = ($3, $4 // '');
-    return if defined $open || ($mark eq ';' && $rule);
+  while ($text =~ /\G(?:\\.|\$\$|\$(\((?:[^()]++|(?1))*+\)|(\{(?:[^{}]++|(?2))*+\}))|([#;:=])|.)/gs) {
+    my $mark = $3 // '';
+    return if $mark eq ';' && $rule;
     return $+[0] - 1 if $mark eq '#';
     $rule = 1 if $mark eq ':' && !$set && $text !~ /\G:*=/gc;
     $set = 1 if $mark eq '=';

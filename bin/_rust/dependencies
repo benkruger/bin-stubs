@@ -4,13 +4,10 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/newest.sh
 . "$here/../lib/newest.sh"
-manifests="$PWD/Cargo.toml"
-if grep -q workspace Cargo.toml; then
-  manifests="$({
-    echo "$PWD/Cargo.toml"
-    cargo metadata --no-deps --format-version 1 | jq -r '.packages[].manifest_path'
-  } | sort -u)"
-fi
+manifests="$({
+  echo "$PWD/Cargo.toml"
+  cargo metadata --no-deps --format-version 1 | jq -r '.packages[].manifest_path'
+} | sort -u)"
 update() {
   cargo update && cargo fetch
 }

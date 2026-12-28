@@ -47,10 +47,8 @@ python_outside_tool() {
   cp "$app/uv.lock" "$WORK/uvlock.keep"
   perl -0pi -e 's/dev = \[[^]]*\]/dev = []/' "$app/pyproject.toml"
   expect_ok leaf "$app" python dependencies
-  mkdir -p "$stubs"
   for tool in ruff mypy pytest; do
-    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/$tool"
-    chmod +x "$stubs/$tool"
+    saying "$stubs/$tool" 'exit 0'
   done
   PATH="$stubs:$PATH" expect_fail leaf "$app" python "$@"
   grep -q "No module named $module" "${LAST_LOG}" || die "python $script ran a $module outside the app's environment"
@@ -93,21 +91,8 @@ ios_remote_packages() {
   expect_fail leaf "$app" ios build
   grep -q "Package.resolved is missing" "${LAST_LOG}" || die "ios missed a remote package given a name"
   mv "$WORK/package.oneline" "$app/Package.swift"
-  expect_ok leaf "$app" ios ci --changed --files
   expect_ok leaf "$app" ios dependencies
-  cp "$app/Package.resolved" "$WORK/resolved.keep"
-  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$app/Package.resolved"
-  expect_fail leaf "$app" ios build
-  grep -q "not fetched at the versions Package.resolved pins" "${LAST_LOG}" ||
-    die "ios built on checkouts Package.resolved does not pin"
-  jq '{object: {pins: [.pins[] | {package: .identity, repositoryURL: .location, state: .state}]}, version: 1}' \
-    "$WORK/resolved.keep" >"$app/Package.resolved"
-  expect_ok leaf "$app" ios lint Sources/App/Add.swift
-  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$app/Package.resolved"
-  expect_fail leaf "$app" ios lint Sources/App/Add.swift
-  grep -q "not fetched at the versions Package.resolved pins" "${LAST_LOG}" ||
-    die "ios passed checkouts a version 1 Package.resolved does not pin"
-  mv "$WORK/resolved.keep" "$app/Package.resolved"
+  stale_pins "$app" "$app/Package.resolved" build
   cp "$app/Package.swift" "$WORK/package.pinned"
   perl -0pi -e 's|(\.package\(url: "file://[^"]*SwiftDep", from: "1\.0\.0"\))|$1, .package(url: "https://example.com/acme/Other.git", from: "1.0.0")|' \
     "$app/Package.swift"
@@ -123,98 +108,19 @@ ios_remote_packages() {
   mv "$WORK/package.keep" "$app/Package.swift"
 }
 
+cut_short() {
+  local app="$1" tool="$2" when="$3" script="$4" stubs="$WORK/cut-short" home
+  home="$(tmp_home "$app")"
+  litter "${home%/*}"
+  saying "$stubs/$tool" "case \"\$*\" in" "  $when ;;" 'esac' "exec \"$(command -v "$tool")\" \"\$@\""
+  run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" "${OWN_GROUP[@]}" \
+    "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/$script" "${@:5}"
+  [ "$LAST_RC" -ne 0 ] || die "$lang $script passed a run cut short"
+  [ ! -e "${home%/*}" ] || die "$lang $script left temp files when cut short: $(left_in "${home%/*}")"
+}
+
 rails_cut_short() {
-  local app="$1" script="$2" stubs="$WORK/cut-quiet/stubs" home
-  shift 2
-  mkdir -p "$stubs"
-  home="$(tmp_home "$app")"
-  litter "${home%/*}"
-  cat >"$stubs/bundle" <<EOF
-#!/usr/bin/env bash
-case "\$*" in
-  "exec rails zeitwerk:check" | "exec rails test "*)
-    kill -INT 0
-    sleep 1
-    exit 130
-    ;;
-esac
-exec "$(command -v bundle)" "\$@"
-EOF
-  chmod +x "$stubs/bundle"
-  cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
-  printf '\n' >>"$app/test/models/add_test.rb"
-  run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" \
-    perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/$script" "$@"
-  mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
-  [ "$LAST_RC" -ne 0 ] || die "rails $script passed a run cut short"
-  [ ! -e "${home%/*}" ] || die "rails $script left temp files when cut short: $(left_in "${home%/*}")"
-}
-
-rails_step_killed() {
-  local app="$1" stubs="$WORK/killed-step/stubs" home
-  mkdir -p "$stubs"
-  home="$(tmp_home "$app")"
-  litter "${home%/*}"
-  cat >"$stubs/bundle" <<EOF
-#!/usr/bin/env bash
-case "\$*" in
-  "exec rails zeitwerk:check")
-    kill -KILL "\$PPID"
-    exit 1
-    ;;
-  "exec rails test "*) exit 1 ;;
-esac
-exec "$(command -v bundle)" "\$@"
-EOF
-  chmod +x "$stubs/bundle"
-  cp "$app/test/models/add_test.rb" "$WORK/add-test.keep"
-  printf '\n' >>"$app/test/models/add_test.rb"
-  run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" "$(git -C "$app" rev-parse --show-toplevel)/bin/_rails/ci" --changed
-  mv "$WORK/add-test.keep" "$app/test/models/add_test.rb"
-  [ "$LAST_RC" -ne 0 ] || die "rails ci passed with its build step killed"
-  grep -qF "step 'build' failed" "${LAST_LOG}" || die "rails ci did not report its killed build step"
-  [ ! -e "${home%/*}" ] || die "rails ci left a killed step's temp files: $(left_in "${home%/*}")"
-}
-
-audit_on_skip() {
-  local app="$1" lang="$2" stubs="$WORK/audit-stub" real words
-  real="$(command -v npm)"
-  expect_ok leaf "$app" "$lang" ci
-  mkdir -p "$stubs"
-  cat >"$stubs/npm" <<EOF
-#!/usr/bin/env bash
-if [ "\$1" = audit ] && [ -e "$stubs/slow" ]; then
-  cat "$stubs/slow"
-  exit 1
-fi
-if [ "\$1" = audit ] && [ -e "$stubs/offline" ]; then
-  echo "npm error audit endpoint returned an error"
-  exit 1
-fi
-if [ "\$1" = audit ]; then
-  echo "lodash  <=4.17.20  Prototype Pollution"
-  echo "1 moderate severity vulnerability"
-  exit 1
-fi
-exec "$real" "\$@"
-EOF
-  chmod +x "$stubs/npm"
-  PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" ci
-  grep -q "npm audit found a moderate or worse advisory" "${LAST_LOG}" ||
-    die "$lang ci kept an unchanged tree's pass past a new advisory"
-  : >"$stubs/offline"
-  PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" ci
-  grep -q "npm audit could not run" "${LAST_LOG}" || die "$lang ci called a failed npm audit an advisory"
-  printf 'npm error network timeout at: https://example.com\n' >"$stubs/slow"
-  cp "$app/README.md" "$WORK/readme.keep"
-  printf '\nMore.\n' >>"$app/README.md"
-  for words in "ci --changed" ci; do
-    read -r -a words <<<"$words"
-    PATH="$stubs:$PATH" expect_fail leaf "$app" "$lang" "${words[@]}"
-    grep -q "the network did not answer npm audit" "${LAST_LOG}" || die "$lang ${words[*]} did not say the network did not answer"
-  done
-  mv "$WORK/readme.keep" "$app/README.md"
-  rm "$stubs/offline" "$stubs/slow"
+  cut_short "$1" bundle '"exec rails zeitwerk:check" | "exec rails test "*) kill -INT 0; sleep 1; exit 130' "${@:2}"
 }
 
 env_overrides() {

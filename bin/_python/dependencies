@@ -7,7 +7,7 @@ home="$(packages_home uv "$root")"
 cd "$home"
 sync_scope
 if [ "${1:-}" = --locked ]; then
-  ! uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --locked --offline --check >/dev/null 2>&1 || exit 0
+  ! (packages_match "$home") || exit 0
   linked="$(readlink .venv || true)"
   [ -z "$linked" ] || rm .venv
   ! uv sync ${SYNC_SCOPE[@]+"${SYNC_SCOPE[@]}"} --locked --offline || exit 0

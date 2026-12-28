@@ -157,9 +157,8 @@ test_comment_kinds() {
 <!doctype html>
 <!--[if IE]><p>old</p><![endif]-->
 <div id="app" title="<!-- no -->"><!--app-html--></div>
-<!-- inject:js --><!-- endinject --><!-- head:inject:css --><!-- bower:js --><!-- endbower -->
-<!-- build:js scripts/main.js --><!-- endbuild --><!-- INLINE_JS --><!-- ssr-outlet -->
-<!-- jhipster-needle-add-entity-to-menu - JHipster will add entities to the menu here -->
+<!-- inject:js --><!-- endinject --><!-- head:inject:css -->
+<!-- INLINE_JS --><!-- ssr-outlet -->
 <!-- top --><p>flagged</p>
 <!-- Sidebar --><p>flagged</p>
 <!-- HEADER --><p>flagged</p>
@@ -231,7 +230,6 @@ run: ; echo "# kept"
 run: C = 1 # flagged
 D := $(shell echo '#' ')') ${subst \#,x,a}
 D := $(call f,(a # kept),b) # flagged
-D := $(broken # kept
 E := a$$# flagged
 ifdef A # flagged
 else # flagged

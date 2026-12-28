@@ -25,6 +25,16 @@ pass_unsaved() {
   [ -z "$PASSES_REPORT_TO" ] || printf 'unsaved %s\n' "$1" >>"$PASSES_REPORT_TO"
 }
 
+passes_save() {
+  local hash="$1" step save=pass_save
+  shift
+  [ "$(tree_hash)" = "$hash" ] || save=pass_unsaved
+  for step in "$@"; do
+    "$save" "$step" "$hash"
+  done
+  [ "$save" = pass_save ]
+}
+
 passes_clean() {
   [ ! -d "$PASSES_DIR" ] || find "$PASSES_DIR" -type f -exec rm -f {} +
 }

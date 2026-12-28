@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 load toolchain
 
 test_typescript_checked_once() { checked_once typescript; }

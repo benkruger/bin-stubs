@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load gate
 
 test_gate() {
@@ -19,10 +19,8 @@ test_gate() {
   gate_script "$repo/bin/_x/ci" <<'EOF'
 . "$here/../lib/gate.sh"
 TEST_FLAGS=(--all)
-lang_changed_files() { changed_files --; }
 is_source() { [ "$1" = untested.x ]; }
 is_test() { return 1; }
-is_stray_test() { return 1; }
 test_for_source() { echo "$1.test"; }
 tally() { echo "3 passed"; }
 run_ci "$@"

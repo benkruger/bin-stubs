@@ -53,7 +53,7 @@ section_format_plants() {
       expect_ok leaf "$app" "$lang" format --all
       printf 'public func broken( {\n' >"$app/Sources/App/Broken.swift"
       expect_fail leaf "$app" "$lang" format --check --all
-      grep -qF "bin/format: Sources/App/Broken.swift is not formatted" "${LAST_LOG}" ||
+      grep -q "Sources/App/Broken.swift:1:.* error: " "${LAST_LOG}" ||
         die "ios format --check passed a file swift-format cannot parse"
       rm "$app/Sources/App/Broken.swift"
       ;;

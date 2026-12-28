@@ -7,8 +7,6 @@
 # shellcheck source=setup-files.sh
 . "${BASH_SOURCE[0]%/*}/setup-files.sh"
 
-UNMEASURED=0
-
 stray() {
   echo "bin/test: $1 is not a twin test (tests/<path>.test.<ext>)" >&2
 }
@@ -25,7 +23,7 @@ missing_row() {
 
 app_tests() {
   local path
-  git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n' | while IFS= read -r path; do
+  named_files . | while IFS= read -r path; do
     if is_test "$path" && [ -f "$path" ] && ! in_sibling_app "$path"; then
       printf '%s\n' "$path"
     fi
@@ -54,7 +52,7 @@ settings_held() {
 }
 
 vitest_files() {
-  local lang="$1" dir src passed run left_out rc=0 ratchet=0
+  local lang="$1" dir src passed run left_out ratchet=0
   shift
   setup_files
   read_words "$lang" "$@"
@@ -83,23 +81,13 @@ vitest_files() {
       run+=("--coverage.include=$src")
     done
   fi
-  "${run[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} ${TARGETS[@]+"${TARGETS[@]}"} || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    exit "$rc"
-  fi
+  "${run[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} ${TARGETS[@]+"${TARGETS[@]}"} || exit
 
   settings_held "${left_out[@]}" || ratchet=1
   one_source_each || ratchet=1
   report_twins || ratchet=1
   hold_rows || ratchet=1
-  if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
-    echo "bin/test: --all found no source to hold at 100%" >&2
-    ratchet=1
-  fi
-  if [ "$ratchet" -ne 0 ]; then
-    exit 1
-  fi
-  echo "bin/test: coverage bar held on $((${#REQUIRED[@]} - UNMEASURED)) source(s)"
+  end_run "$ratchet" 0
   passed="$(jq .numPassedTests "$COVERAGE_DIR/results.json")"
   echo "bin/test: $passed passed"
 }

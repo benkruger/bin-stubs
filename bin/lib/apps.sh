@@ -5,53 +5,9 @@ APPS_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 workspace_member() {
   local d="${1%/}" parent
   [ -f "$d/Cargo.toml" ] && [ -f "$d/../Cargo.toml" ] || return 1
-  parent="$(cd "$d/.." && pwd)"
-  perl -MCwd=abs_path -MFile::Glob=bsd_glob -e '
-    my ($root, $name, $lib) = @ARGV;
-    require "$lib/toml.pl";
-    $root = abs_path($root);
-    sub manifest {
-      my @found = eval { toml_file("$_[0]/Cargo.toml") };
-      for my $entry (@found) {
-        utf8::encode($_) for $entry->{value}, @{ $entry->{path} };
-      }
-      return @found;
-    }
-    my @top = manifest($root);
-    exit 1 unless grep { $_->{path}[0] eq "workspace" } @top;
-    my @members = map { $_->{value} } grep { join(".", @{ $_->{path} }) eq "workspace.members.[]" } @top;
-    my $matches = sub {
-      my ($path, $glob) = @_;
-      $glob =~ s{\A\./|/+\z}{}g;
-      (my $re = quotemeta $glob) =~ s/\\\*/[^\/]*/g;
-      $re =~ s/\\\?/[^\/]/g;
-      return $path =~ /\A$re\z/;
-    };
-    exit 0 if grep { $matches->($name, $_) } @members;
-    my @queue = (grep { $_->{path}[0] eq "package" } @top) ? (".") : ();
-    chdir $root or exit 1;
-    for my $glob (@members) {
-      for my $dir (bsd_glob($glob)) {
-        push @queue, $dir if -f "$dir/Cargo.toml";
-      }
-    }
-    sub dependencies {
-      my ($dir) = @_;
-      return map { "$dir/$_->{value}" } grep { $_->{type} eq "string" && $_->{path}[-1] eq "path" } manifest($dir);
-    }
-    my %seen = map { $_ => 1 } @queue;
-    while (defined(my $dir = shift @queue)) {
-      for my $path (dependencies("$root/$dir")) {
-        my $real = abs_path($path);
-        next unless defined $real && -f "$real/Cargo.toml" && index($real, "$root/") == 0;
-        my $rel = substr($real, length("$root/"));
-        next if $seen{$rel}++;
-        exit 0 if $rel eq $name;
-        push @queue, $rel;
-      }
-    }
-    exit 1;
-  ' "$parent" "${d##*/}" "$APPS_LIB"
+  parent="$(cd "$d/.." && pwd -P)"
+  RUSTUP_AUTO_INSTALL=0 cargo metadata --no-deps --offline --format-version 1 --manifest-path "$parent/Cargo.toml" 2>/dev/null |
+    jq -e --arg manifest "$parent/${d##*/}/Cargo.toml" 'any(.packages[]; .manifest_path == $manifest)' >/dev/null
 }
 
 app_folders() {
@@ -133,23 +89,32 @@ settings_only() {
   done < <(git -C "$d" ls-files -z --cached --others --exclude-standard -- "${sources[@]}" "${siblings[@]}")
 }
 
-is_app_dir() {
-  local d="$1" x
-  if [ -e "$d/.git" ]; then
-    app_language "$d" >/dev/null
-    return
-  fi
-  ! workspace_member "$d" || return 1
-  [ -f "$d/package.json" ] && return 0
-  [ -f "$d/Gemfile" ] && return 0
-  [ -f "$d/pyproject.toml" ] && return 0
-  [ -f "$d/Cargo.toml" ] && return 0
-  [ -f "$d/Package.swift" ] && return 0
-  for x in "$d"/*.xcodeproj "$d"/*.xcworkspace; do
-    [ -e "$x" ] && return 0
+among() {
+  local want="$1" item
+  shift
+  for item in "$@"; do
+    [ "$item" != "$want" ] || return 0
   done
-  [ -x "$d/test/run" ] && return 0
   return 1
+}
+
+copy_whole() {
+  mkdir -p "${2%/*}"
+  cp -cRP "$1" "$2" 2>/dev/null && return 0
+  rm -rf "$2"
+  cp -RP "$1" "$2"
+}
+
+is_app_dir() { app_language "$1" >/dev/null; }
+
+run_app() {
+  local folder="$1" log="$2" rc=0 began
+  shift 2
+  began="$(date +%s)"
+  set -m
+  (cd "$folder" && APP_DIR="$folder" "$@") >"$log" 2>&1 &
+  wait "$!" 2>/dev/null || rc=$?
+  printf '%s %s\n' "$rc" "$(($(date +%s) - began))" >"$log.rc"
 }
 
 at_repo_root() {
@@ -325,7 +290,7 @@ named_files() {
   local path
   for path in "$@"; do
     if [ -d "$path" ]; then
-      git ls-files -z --cached --others --exclude-standard -- "$path" | tr '\0' '\n' || return 1
+      git ls-files -z --cached --others --exclude-standard -- "$path" | tr '\0' '\n'
     else
       printf '%s\n' "$path"
     fi

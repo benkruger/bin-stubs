@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load build_plants knobs language seeds
 
 plain_leaf() {
@@ -38,16 +38,13 @@ section_whole() {
 whole_app() {
   local app="$1" lang="$2" lint_plant lint_body lint_find source_plant source_body
   lint_plant_of "$lang"
-  mkdir -p "$app/$(dirname "$lint_plant")"
   printf '%s\n' "$lint_body" >"$app/$lint_plant"
-  [ "$lang" != shell ] || chmod +x "$app/$lint_plant"
   git -C "$app" add -- "$lint_plant"
   git -C "$app" commit -q -m "lint plant"
   expect_fail leaf_only lint "$app" "$lang" ci --force
   grep -qF "$lint_find" "${LAST_LOG}" || die "$lang ci did not lint a committed file"
   git -C "$app" rm -qf -- "$lint_plant"
   git -C "$app" commit -q -m "lint plant gone"
-  [ -n "${source_plant:-}" ] || return 0
   printf '%s\n' "$source_body" >"$app/$source_plant"
   git -C "$app" add -- "$source_plant"
   git -C "$app" commit -q -m "source plant"

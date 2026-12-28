@@ -1,12 +1,34 @@
 #!/usr/bin/env bash
 
+load seeds
+
+swift_warning() {
+  local app="$1" step="$2" file=Sources/App/Warned.swift body=$'public func warned() -> Int {\n  var unused = 1\n  return 2\n}'
+  [ "$step" = build ] || file=Tests/AppTests/WarnedTests.swift body=$'import Testing\n\n@Test func warned() {\n  var unused = 1\n  #expect(true)\n}'
+  printf '%s\n' "$body" >"$app/$file"
+  expect_fail leaf "$app" ios "$step"
+  grep -qE "${file##*/}:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" ||
+    die "ios $step let a compiler warning through"
+  rm "$app/$file"
+}
+
+stale_pins() {
+  local app="$1" resolved="$2"
+  cp "$resolved" "$WORK/resolved.keep"
+  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$resolved"
+  expect_fail leaf "$app" ios "${@:3}"
+  grep -q "not fetched at the versions Package.resolved pins" "${LAST_LOG}" ||
+    die "ios passed package checkouts ${resolved#"$app"/} does not pin"
+  mv "$WORK/resolved.keep" "$resolved"
+}
+
 swift_dependency() {
   local dir="$1"
   mkdir -p "$dir/Sources/Dep"
   printf '%s\n' '// swift-tools-version: 6.0' 'import PackageDescription' '' 'let package = Package(' \
     '  name: "Dep",' '  products: [.library(name: "Dep", targets: ["Dep"])],' '  targets: [.target(name: "Dep")]' \
     ')' >"$dir/Package.swift"
-  printf 'public func dep() -> Int { 0 }\n' >"$dir/Sources/Dep/Dep.swift"
+  printf 'public func dep() -> Int {\n  var unused = 1\n  return 0\n}\n' >"$dir/Sources/Dep/Dep.swift"
   git -C "$dir" init -q -b main
   git -C "$dir" add -A
   git -C "$dir" -c user.email=dep@example.com -c user.name=dep commit -q -m dep

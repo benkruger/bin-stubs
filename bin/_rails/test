@@ -5,7 +5,7 @@ set -euo pipefail
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out rails "$@"
-packages_check "$root" || exit 1
+packages_check "$root"
 
 # shellcheck source=_run_quiet
 . "$here/_run_quiet"
@@ -45,59 +45,45 @@ coverage_home
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 
-tests_to_check() {
-  local arg
-  if [ "${#PATHS[@]}" -gt 0 ]; then
-    for arg in "$@"; do
-      selected_path "$arg"
-    done
-  elif all_files; then
-    git ls-files -z --cached --others --exclude-standard -- test | tr '\0' '\n'
-  else
-    printf '%s\n' ${changed_tests[@]+"${changed_tests[@]}"}
-  fi
-}
-
 kept() {
-  local folder="${1#./}" path="$2"
-  if is_source "$path" || is_test "$path" || is_stray_test "$path"; then
-    return 0
-  fi
-  case "${folder%/}/" in
-    test/system/*) [[ "$path" == test/*_test.rb ]] ;;
-    *) return 1 ;;
-  esac
+  is_source "$2" || is_test "$2" || is_stray_test "$2" || [[ "${1#./}/" == test/system/* && "$2" == *_test.rb ]]
 }
 
-read_words rails "$@"
+needs_source() {
+  [[ "$1" != test/integration/* && "$1" != test/support/* ]]
+}
 
-targets=()
+holds_test() {
+  ! needs_source "$1" ||
+    has_test_call "$1" 'def test_|^[[:space:]]*include |(^|[^[:alnum:]_.])(test|it|should|specify)[ (]'
+}
+
 stray() {
   echo "bin/test: $1 is a Minitest file outside test/, which bin/test never runs" >&2
 }
 
-for arg in ${PATHS[@]+"${PATHS[@]}"}; do
-  path="$(selected_path "$arg")"
-  if is_stray_test "$path"; then
-    stray "$path"
-    exit 1
-  fi
-  case "$path" in
-    test/*_test.rb) ;;
-    *)
-      if ! is_source "$path"; then
-        echo "bin/test: $path is neither a source nor a test" >&2
-        exit 1
-      fi
-      ;;
-  esac
-  if is_source "$path"; then
-    twin_or_exit "$path"
-    arg="$TWIN"
-  fi
-  targets+=("$arg")
-done
-set -- ${targets[@]+"${targets[@]}"}
+file_covs() {
+  jq -r --arg real "$(pwd -P)" --arg logical "$PWD" '[.[].coverage] as $covs
+    | $ARGS.positional[] as $src
+    | [$covs[] | (.[$real + "/" + $src] // .[$logical + "/" + $src]) | select(. != null)] as $runs
+    | if ($runs | length) == 0 then "missing" else
+        ([$runs[] | .lines] | transpose
+          | map(map(select(type == "number")) | if length == 0 then null else add end)) as $merged
+        | ([$merged[] | select(type == "number")]) as $l
+        | (reduce ($runs[] | .branches | to_entries[] | .key as $c | .value | to_entries[]
+            | {c: $c, b: .key, n: .value}) as $e ({}; .[$e.c][$e.b] = ((.[$e.c][$e.b] // 0) + $e.n))) as $hits
+        | ([$hits[] | .[]]) as $b
+        | "\([$l[] | select(. > 0)] | length)/\($l | length) lines \([$b[] | select(. > 0)] | length)/\($b | length) branches"
+      end' "$resultset" --args "$@" || {
+    echo "bin/test: could not read SimpleCov's results" >&2
+    return 1
+  }
+}
+
+read_words rails "$@"
+name_targets
+collect_twins
+[ "${#STRAYS[@]}" -eq 0 ] || report_twins || exit 1
 
 if [ -f config/database.yml ]; then
   run_quiet "rails (db:test:prepare)" bundle exec rails db:test:prepare
@@ -105,105 +91,15 @@ fi
 resultset="$BIN_COVERAGE_PATH/.resultset.json"
 echo "  → rails test"
 rc=0
-bundle exec rails test ${OPTIONS[@]+"${OPTIONS[@]}"} "$@" | tee "$work/rails-test.log" || rc=$?
-if [ "$rc" -ne 0 ] && { all_files || [ "$rc" -ne 2 ] ||
-  ! awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$work/rails-test.log"; }; then
+bundle exec rails test ${OPTIONS[@]+"${OPTIONS[@]}"} ${TARGETS[@]+"${TARGETS[@]}"} | tee "$work/rails-test.log" || rc=$?
+if [ "$rc" -ne 0 ] && { all_files || ! only_short_coverage "$rc" "$work/rails-test.log"; }; then
   exit "$rc"
 fi
 if [ ! -f "$resultset" ]; then
   echo "bin/test: SimpleCov wrote no results; test/test_helper.rb starts it" >&2
   exit 1
 fi
-sources=()
-changed_tests=()
-strays=()
-if [ "${#PATHS[@]}" -gt 0 ]; then
-  while IFS= read -r t; do
-    src="$(source_for_test "$t")"
-    [ ! -f "$src" ] || listed "$src" ${sources[@]+"${sources[@]}"} || sources+=("$src")
-  done < <(tests_to_check "$@")
-elif all_files; then
-  git ls-files -z --cached --others --exclude-standard -- 'app/*.rb' 'lib/*.rb' >"$work/sources"
-  while IFS= read -r -d '' src; do
-    [ -f "$src" ] && sources+=("$src")
-  done <"$work/sources"
-  git ls-files -z --cached --others --exclude-standard -- '*_test.rb' >"$work/tests"
-  while IFS= read -r -d '' path; do
-    if [ -f "$path" ] && is_stray_test "$path"; then
-      strays+=("$path")
-    fi
-  done <"$work/tests"
-else
-  listing="$(lang_changed_files)"
-  while IFS= read -r path; do
-    [ -f "$path" ] || continue
-    if is_source "$path"; then
-      listed "$path" ${sources[@]+"${sources[@]}"} || sources+=("$path")
-    elif is_test "$path"; then
-      changed_tests+=("$path")
-      src="$(source_for_test "$path")"
-      [ ! -f "$src" ] || listed "$src" ${sources[@]+"${sources[@]}"} || sources+=("$src")
-    elif is_stray_test "$path"; then
-      strays+=("$path")
-    fi
-  done <<<"$listing"
-fi
 short=0
-if [ "${#PATHS[@]}" -eq 0 ]; then
-  for src in ${sources[@]+"${sources[@]}"}; do
-    twin="$(test_for_source "$src")"
-    if [ ! -f "$twin" ]; then
-      echo "bin/test: no mirrored test for $src → $twin" >&2
-      short=1
-    fi
-  done
-fi
-if [ "${#sources[@]}" -gt 0 ]; then
-  if ! rows="$(jq -r --arg real "$(pwd -P)" --arg logical "$PWD" '[.[].coverage] as $covs
-    | $ARGS.positional[] as $src
-    | [$covs[] | (.[$real + "/" + $src] // .[$logical + "/" + $src]) | select(. != null)] as $runs
-    | if ($runs | length) == 0 then "\($src)\tmissing\t" else
-        ([$runs[] | [.lines[]?]] | transpose
-          | map(map(select(type == "number")) | if length == 0 then null else add end)) as $merged
-        | ([$merged[] | select(type == "number")]) as $l
-        | (reduce ($runs[] | (.branches // {}) | to_entries[] | .key as $c | .value | to_entries[]
-            | {c: $c, b: .key, n: .value}) as $e ({}; .[$e.c][$e.b] = ((.[$e.c][$e.b] // 0) + $e.n))) as $hits
-        | ([$hits[] | .[]]) as $b
-        | "\($src)\t\([$l[] | select(. > 0)] | length)/\($l | length)\t\([$b[] | select(. > 0)] | length)/\($b | length)"
-      end' "$resultset" --args "${sources[@]}")"; then
-    echo "bin/test: could not read SimpleCov's results" >&2
-    exit 1
-  fi
-  while IFS=$'\t' read -r src lines branches; do
-    if [ "$lines" = "missing" ]; then
-      echo "bin/test: $src has no coverage row (need 100/100)" >&2
-      short=1
-    elif [ "${lines%/*}" != "${lines#*/}" ] || [ "${branches%/*}" != "${branches#*/}" ]; then
-      echo "bin/test: $src at $lines lines $branches branches (need 100/100)" >&2
-      short=1
-    fi
-  done <<<"$rows"
-fi
-measured="${#sources[@]}"
-
-for t in ${strays[@]+"${strays[@]}"}; do
-  stray "$t"
-  short=1
-done
-while IFS= read -r t; do
-  t="${t#./}"
-  [ -f "$t" ] || continue
-  case "$t" in
-    test/integration/* | test/system/* | test/support/* | test/dummy/* | test/fixtures/*) continue ;;
-    test/*_test.rb) ;;
-    *) continue ;;
-  esac
-  src="$(source_for_test "$t")"
-  if [ ! -f "$src" ]; then
-    echo "bin/test: no source for test $t → $src" >&2
-    short=1
-  fi
-  has_test_call "$t" 'def test_|^[[:space:]]*include |(^|[^[:alnum:]_.])(test|it|should|specify)[ (]' || short=1
-done < <(tests_to_check "$@")
-[ "$short" -eq 0 ] || exit 1
-echo "bin/test: coverage bar held on $measured source(s)"
+report_twins || short=1
+hold_rows || short=1
+end_run "$short" 0

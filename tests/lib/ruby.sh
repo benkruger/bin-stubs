@@ -19,27 +19,9 @@ HELPER = %r{(?:\A|/)(?:test|spec)/(?:.*/)?(?:[^/]*_helper\.rb|support/.*\.rb)\z}
 MAGIC = {
   "frozen_string_literal" => /\A(?:true|false)\z/i,
   "encoding" => /\A[\w.-]+\z/,
-  "coding" => /\A[\w.-]+\z/,
-  "warn_indent" => /\A(?:true|false)\z/i,
-  "shareable_constant_value" => /\A(?:none|literal|experimental_everything|experimental_copy)\z/
+  "coding" => /\A[\w.-]+\z/
 }.freeze
 ROOT = ENV.fetch("GUARDS_ROOT")
-
-def pin_note(path)
-  dir = File.dirname(path)
-  pin = nil
-  loop do
-    pin = dir == "." ? ".ruby-version" : File.join(dir, ".ruby-version")
-    break if File.file?(File.join(ROOT, pin))
-    return "no .ruby-version in this repo" if dir == "."
-
-    dir = File.dirname(dir)
-  end
-  text = File.read(File.join(ROOT, pin)).strip.delete_prefix("ruby-")
-  return "picked by #{pin}" if RUBY_VERSION == text || RUBY_VERSION.start_with?("#{text}.")
-
-  "though #{pin} pins #{text}"
-end
 
 class Reader < Ripper::SexpBuilderPP
   attr_reader :failure, :comments, :magic
@@ -115,7 +97,7 @@ end
 def arguments(args)
   args = args[1] if args.is_a?(Array) && args[0] == :arg_paren
   return [[], false] unless args.is_a?(Array)
-  return [args[1], args[2] ? true : false] if args[0] == :args_add_block
+  return [args[1], args[2]] if args[0] == :args_add_block
 
   [args, false]
 end
@@ -206,7 +188,7 @@ ARGV.each do |full|
   tree = reader.parse
   if reader.failure || reader.error? || tree.nil?
     line, message = reader.failure || [1, "syntax error"]
-    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} (#{pin_note(path)}) cannot parse it (#{message})"
+    puts "error #{path}:#{line}: Ruby #{RUBY_VERSION} cannot parse it (#{message})"
     next
   end
   comment_numbers(source, reader).uniq.each { |number| puts "comment #{path}:#{number}" }
@@ -215,8 +197,8 @@ ARGV.each do |full|
          end
   walk = Walk.new(kind)
   walk.visit(tree)
-  walk.hits.compact.uniq.sort.each { |line| puts "hit #{path}:#{line}" }
-  walk.skips.compact.uniq.sort.each { |line| puts "skip #{path}:#{line}" }
+  walk.hits.uniq.sort.each { |line| puts "hit #{path}:#{line}" }
+  walk.skips.uniq.sort.each { |line| puts "skip #{path}:#{line}" }
 end
 RB
 }

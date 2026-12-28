@@ -1,34 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 load seeds xcode
-
-xcode_dependency() {
-  local dir="$1"
-  mkdir -p "$dir/Sources/Dep"
-  cat >"$dir/Package.swift" <<'EOF'
-// swift-tools-version: 6.0
-import PackageDescription
-
-let package = Package(
-  name: "Dep",
-  products: [.library(name: "Dep", targets: ["Dep"])],
-  targets: [.target(name: "Dep")]
-)
-EOF
-  cat >"$dir/Sources/Dep/Dep.swift" <<'EOF'
-public func dep() -> Int {
-  var unused = 1
-  return 0
-}
-EOF
-  git -C "$dir" init -q -b main
-  git -C "$dir" add -A
-  git -C "$dir" -c user.email=dep@example.com -c user.name=dep commit -q -m dep
-  git -C "$dir" tag 1.0.0
-  printf 'file://%s\n' "$dir"
-}
 
 xcode_answers() {
   bash -c 'set -euo pipefail; cd "$1"; . "$2/bin/_ios/lib/xcode.sh"; xcode_container; printf "%s:" "${XCODE_ARGS[3]}"; xcode_left_out' \
@@ -87,7 +61,8 @@ EOF
   keep "$repo"
   app="$repo/$lang"
   copy_bin "$repo"
-  seed_xcode "$app" "$(xcode_dependency "$WORK/Dep")"
+  swift_dependency "$WORK/Dep"
+  seed_xcode "$app" "file://$WORK/Dep"
 }
 
 section_xcode() {
@@ -105,10 +80,7 @@ section_xcode() {
   [ -z "$leaked" ] || die "ios ci left temp files: $leaked"
   grep -q -- "-showdestinations .*xcode-test" "$calls" ||
     die "ios test looked up its destination in the build step's derived data, which the build step holds"
-  printf 'public func warned() -> Int {\n  var unused = 1\n  return 2\n}\n' >"$app/Sources/App/Warned.swift"
-  expect_fail leaf "$app" "$lang" build
-  grep -qE "Warned\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning through an Xcode project build"
-  rm "$app/Sources/App/Warned.swift"
+  swift_warning "$app" build
   printf 'public func untested() -> Int {\n  1\n}\n' >"$app/Sources/App/Untested.swift"
   expect_fail leaf "$app" "$lang" test
   grep -q "FAIL: line coverage is under 100%" "${LAST_LOG}" || die "ios passed an Xcode project source below its coverage bar"
@@ -116,11 +88,7 @@ section_xcode() {
   expect_fail leaf "$(cd "$app" && pwd -P)" "$lang" test
   grep -q "Untested.swift: 0%" "${LAST_LOG}" || die "ios matched no coverage row for an app reached by its real path"
   rm "$app/Sources/App/Untested.swift"
-  printf '%s\n' 'import Testing' '' '@Test func warned() {' '  var unused = 1' '  #expect(true)' '}' \
-    >"$app/Tests/AppTests/WarnedTests.swift"
-  expect_fail leaf "$app" "$lang" test
-  grep -qE "WarnedTests\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "ios let a compiler warning in an Xcode project's test through"
-  rm "$app/Tests/AppTests/WarnedTests.swift"
+  swift_warning "$app" test
 }
 
 section_xcode_packages() {
@@ -136,7 +104,7 @@ section_xcode_packages() {
     die "ios dependencies left an Xcode project's package on an older version"
   grep -qF 'requirement = {kind = upToNextMajorVersion; minimumVersion = 2.0.0; }' "$app/App.xcodeproj/project.pbxproj" ||
     die "ios dependencies left an Xcode project asking for its package's older version"
-  stale_xcode_pins "$app" "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  stale_pins "$app" "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" lint --all
   cp "$app/App.xcodeproj/project.pbxproj" "$WORK/pbxproj.pinned"
   perl -pi -e 's|(repositoryURL = ")[^"]*(";)|${1}https://example.com/acme/Other.git$2|' "$app/App.xcodeproj/project.pbxproj"
   expect_fail leaf "$app" "$lang" lint --all
@@ -146,7 +114,6 @@ section_xcode_packages() {
   expect_fail leaf "$app" "$lang" dependencies
   [ -f "$app/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ] ||
     die "ios dependencies lost Package.resolved when resolving failed"
-  [ -f "$app/.build/xcode-packages/workspace-state.json" ] || die "ios dependencies lost its packages' state when resolving failed"
   mv "$WORK/pbxproj.pinned" "$app/App.xcodeproj/project.pbxproj"
   expect_ok leaf "$app" "$lang" lint --all
   mkdir -p "$app/App.xcworkspace"
@@ -155,7 +122,7 @@ section_xcode_packages() {
   expect_ok leaf "$app" "$lang" dependencies
   grep -q '"version" : "2.0.0"' "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" ||
     die "ios dependencies did not resolve an Xcode workspace's packages"
-  stale_xcode_pins "$app" "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+  stale_pins "$app" "$app/App.xcworkspace/xcshareddata/swiftpm/Package.resolved" lint --all
 }
 
 section_xcode_schemes() {
@@ -179,16 +146,6 @@ section_xcode_schemes() {
     die "ios let an Xcode target no scheme builds through"
   bare="$(grep -v -e '-derivedDataPath' -e '^-version$' "$calls" || true)"
   [ -z "$bare" ] || die "ios ran xcodebuild with no build folder: $bare"
-}
-
-stale_xcode_pins() {
-  local app="$1" resolved="$2"
-  cp "$resolved" "$WORK/xcode-resolved.keep"
-  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$resolved"
-  expect_fail leaf "$app" "$lang" lint --all
-  grep -q "not fetched at the versions Package.resolved pins" "${LAST_LOG}" ||
-    die "ios passed Xcode package checkouts ${resolved##*/App.} does not pin"
-  mv "$WORK/xcode-resolved.keep" "$resolved"
 }
 
 language_sections ios xcode xcode_packages xcode_schemes

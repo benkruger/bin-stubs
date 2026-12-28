@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
-load knobs twins
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
+load twins
+
+within() {
+  local seconds="$1"
+  shift
+  perl -e 'my $limit = shift;
+    my $pid = fork;
+    die "fork: $!\n" unless defined $pid;
+    if (!$pid) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", -$pid; exit 142 };
+    alarm $limit;
+    waitpid $pid, 0;
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$seconds" "$@"
+}
 
 silent_server() {
   local tries=0
@@ -35,6 +48,7 @@ test_dependencies_silent() {
   silent_server
   cat >"$stubs/cargo" <<EOF
 #!/usr/bin/env bash
+[ "\$1" != metadata ] || exec echo '{"packages":[]}'
 echo "npm waits \$(npm config get fetch-timeout)ms, then retries \$(npm config get fetch-retries) time(s)"
 echo "Bundler retries \$BUNDLE_RETRY time(s)"
 git ls-remote "${SILENT_URL}pack.git"

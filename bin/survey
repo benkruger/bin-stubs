@@ -7,10 +7,6 @@ FACTS="every needs git perl jq shellcheck shfmt markdownlint-cli2 rg claude"
 for dir in "$ROOT"/bin/_*/; do
   lang="${dir%/}"
   lang="${lang##*/_}"
-  if [ ! -f "${dir}survey.txt" ]; then
-    echo "bin/survey: no tools listed for $lang" >&2
-    exit 1
-  fi
   FACTS+=$'\n'"$(sed "s/^/$lang /" "${dir}survey.txt")"
 done
 
@@ -21,17 +17,9 @@ listed() {
   done <<<"$FACTS"
 }
 
-UNUSED=""
 unused() {
   local lang="$1" file="$2" owner kind names
   UNUSED=""
-  case "$lang/$file" in
-    python/poetry.lock) UNUSED=manager ;;
-    *script/yarn.lock | *script/pnpm-lock.yaml | *script/bun.lock | *script/bun.lockb) UNUSED=manager ;;
-    svelte/yarn.lock | svelte/pnpm-lock.yaml | svelte/bun.lock | svelte/bun.lockb) UNUSED=manager ;;
-    typescript/jest.config.* | svelte/jest.config.*) UNUSED=tester ;;
-    javascript/vitest.config.* | javascript/vitest.workspace.*) UNUSED=tester ;;
-  esac
   while read -r owner kind names; do
     [[ " $names " == *" $file "* ]] || continue
     if [ "$owner" = "$lang" ]; then
@@ -57,27 +45,17 @@ fi
 
 # shellcheck source=lib/apps.sh
 . "$ROOT/bin/lib/apps.sh"
-# shellcheck source=lib/tmp.sh
-. "$ROOT/bin/lib/tmp.sh"
+# shellcheck source=lib/gated.sh
+. "$ROOT/bin/lib/gated.sh"
 
-guard_value() {
-  local value
-  value="$(sed -n "s/^$1=\\(.*\\)\$/\\1/p" "$ROOT/tests/guards")"
-  value="${value#\'}"
-  value="${value%\'}"
-  printf '%s\n' "$value"
-}
+# shellcheck source=lib/guards.sh
+. "$ROOT/bin/lib/guards.sh"
+# shellcheck source=../tests/lib/languages.sh
+. "$ROOT/tests/lib/languages.sh"
 
-rule_lines="$(guard_value MAX_RULE_LINES)"
-rule_chars="$(guard_value MAX_RULE_CHARS)"
-rule_line_chars="$(guard_value MAX_RULE_LINE_CHARS)"
 launch_cap="$(guard_value MAX_LAUNCH_RULES_CHARS)"
-claude_lines="$(guard_value MAX_CLAUDE_LINES)"
-claude_chars="$(guard_value MAX_CLAUDE_CHARS)"
 bytes_cap="$(guard_value MAX_AUTHORED_BYTES)"
-backward="$(guard_value BACKWARD_FACING)"
-narrative="$(guard_value NARRATIVE_HEADING)"
-generated_names="$(sed -n '/^GENERATED_NAMES=(/,/^)/p' "$ROOT/tests/guards" | sed -e '1d' -e '$d' | tr -s ' \n' ' ')"
+generated_names="$(guard_value GENERATED_NAMES)"
 
 names=()
 dirs=()
@@ -97,13 +75,11 @@ found=()
 while IFS= read -r lang; do
   [ -z "$lang" ] || found+=("$lang")
 done < <(printf '%s\n' ${langs[@]+"${langs[@]}"} | LC_ALL=C sort -u)
-wanted=" every ${found[*]-shell} "
 
 listing="$(tmp_file survey-listing)"
 git -C "$REPO" ls-files -z --cached --others --exclude-standard >"$listing"
-list="$("$ROOT/bin/copy-list")"
-shipped_rules="$(awk -F '\t' -v wanted="$wanted" \
-  'NF == 5 && index(wanted, " " $3 " ") && index($4, ".claude/rules/") == 1 { print $4 "\t" $5 }' <<<"$list")"
+list="$("$ROOT/bin/copy-list" "${found[@]-shell}")"
+shipped_rules="$(awk -F '\t' 'index($4, ".claude/rules/") == 1 { print $4 "\t" $5 }' <<<"$list")"
 
 tracked() {
   git -C "$REPO" ls-files --cached --others --exclude-standard -- "$@" | LC_ALL=C sort
@@ -121,7 +97,7 @@ repo_facts() {
   local branch upstream first="" changed
   branch="$(git -C "$REPO" symbolic-ref -q --short HEAD || true)"
   upstream="$(git -C "$REPO" for-each-ref --format='%(upstream:short)' refs/heads/main)"
-  [ ! -f "$REPO/tests/copy-list" ] || IFS= read -r first <"$REPO/tests/copy-list" || true
+  [ ! -f "$REPO/tests/copy-list" ] || IFS= read -r first <"$REPO/tests/copy-list"
   changed="$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
   echo "branch: ${branch:-none}"
   echo "upstream: ${upstream:-none}"
@@ -153,40 +129,32 @@ manifest_facts() {
       "build.gradle.kts" => "Java or Kotlin", "composer.json" => "PHP", "mix.exs" => "Elixir",
       "pubspec.yaml" => "Dart", "deno.json" => "Deno", "deno.jsonc" => "Deno", "build.sbt" => "Scala",
     );
-    my %code = (
-      c => "C", cc => "C++", cpp => "C++", cs => "C#", cjs => "JavaScript", dart => "Dart", ex => "Elixir",
-      go => "Go", hs => "Haskell", java => "Java", jl => "Julia", js => "JavaScript", jsx => "JavaScript",
-      kt => "Kotlin", lua => "Lua", mjs => "JavaScript", mm => "Objective-C", php => "PHP", pl => "Perl",
-      pm => "Perl", py => "Python", r => "R", rb => "Ruby", rs => "Rust", scala => "Scala", svelte => "Svelte",
-      swift => "Swift", ts => "TypeScript", tsx => "TypeScript", vb => "Visual Basic", vue => "Vue", zig => "Zig",
-    );
     my %loose;
-    my %known = map { $_ => 1 } qw(package.json Gemfile pyproject.toml Cargo.toml Package.swift);
     my %locks = (
       "package.json" => [qw(package-lock.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb)],
       "pyproject.toml" => [qw(uv.lock poetry.lock)], "Gemfile" => ["Gemfile.lock"],
       "Cargo.toml" => ["Cargo.lock"], "Package.swift" => ["Package.resolved"],
     );
-    chomp(my @paths = <STDIN>);
-    my %tracked = map { $_ => 1 } @paths;
+    chomp(my @listed = <STDIN>);
+    my %language_of = map { reverse split /\t/, $_, 2 } @listed;
     my %seen;
-    for my $path (sort @paths) {
+    for my $path (sort keys %language_of) {
       next if $path =~ m{\A\.|(?:\A|/)(?:node_modules|vendor|target|Pods)/};
       my $manifest = $path =~ m{\A(.*?\.(?:xcodeproj|xcworkspace))/} ? $1 : $path;
       my ($base) = $manifest =~ m{([^/]+)\z};
       my $dir = $manifest =~ m{\A(.*)/} ? $1 : ".";
       my $in = $dir eq "." ? "" : "$dir/";
       my $label;
-      my $language = $path =~ /\.(\w+)\z/ ? $code{lc $1} : undef;
+      my $language = $language_of{$path};
       push @{ $loose{$language} }, $path
-        if defined $language && !exists $app{"."} && !exists $app{ $path =~ s{/.*}{}r }
+        if $language ne "" && $language ne "shell" && !exists $app{"."} && !exists $app{ $path =~ s{/.*}{}r }
         && $path !~ m{\A(?:bin/(?:lib|_[^/]+)|tests/lib|docs)/};
       if ($manifest ne $path) {
       } elsif (exists $foreign{$base}) {
         $label = $foreign{$base};
       } elsif ($base =~ /\.(?:csproj|fsproj|vbproj|slnx?)\z/) {
         $label = ".NET";
-      } elsif (!$known{$base}) {
+      } elsif (!exists $locks{$base}) {
         next;
       }
       next if $seen{$manifest}++;
@@ -205,14 +173,17 @@ manifest_facts() {
         print "stop $manifest: no app above it, so bin/ci never runs it\n";
         next;
       }
-      my ($lock) = grep { $tracked{"$in$_"} } @{ $locks{$base} || [] };
+      my ($lock) = grep { exists $language_of{"$in$_"} } @{ $locks{$base} || [] };
       print "$manifest: inside the $above app", (defined $lock ? ", with its own $lock" : ""), "\n";
     }
     for my $language (sort keys %loose) {
       my @files = @{ $loose{$language} };
       my $held = @files . " $language file" . (@files == 1 ? "" : "s") . ", as $files[0]";
       print %app ? "$held: in no app, so only the guards read that code\n" : "stop $held: bin/ci finds no app here to check that code in\n";
-    }' <"$listing"
+    }' < <(while IFS= read -r -d '' path; do
+    set_language "${path##*/}"
+    printf '%s\t%s\0' "$language" "$path"
+  done <"$listing")
 }
 
 manifest_tools() {
@@ -234,19 +205,23 @@ manifest_tools() {
   esac
 }
 
+unused_fact() {
+  local name="$1" file="$2" lang="$3"
+  unused "$lang" "$file"
+  case "$UNUSED" in
+    manager) echo "stop $name: $file: a package manager the $lang scripts do not use" ;;
+    tester) echo "stop $name: $file: a test tool the $lang scripts do not use" ;;
+    config | manifest) echo "$name: $file: a $UNUSED the $lang scripts do not read" ;;
+  esac
+}
+
 unused_facts() {
   local i file name lang node
   for i in ${names[@]+"${!names[@]}"}; do
     name="${names[$i]}"
     lang="${langs[$i]}"
     while IFS= read -r file; do
-      unused "$lang" "$file"
-      case "$UNUSED" in
-        manager) echo "stop $name: $file: a package manager the $lang scripts do not use" ;;
-        tester) echo "stop $name: $file: a test tool the $lang scripts do not use" ;;
-        config) echo "$name: $file: a config the $lang scripts do not read" ;;
-        manifest) echo "$name: $file: a manifest the $lang scripts do not read" ;;
-      esac
+      unused_fact "$name" "$file" "$lang"
     done < <(git -C "$REPO/${dirs[$i]}" ls-files --cached --others --exclude-standard -- ':(glob)*' .config/nextest.toml |
       LC_ALL=C sort)
     manifest_tools "$REPO/${dirs[$i]}" "$name" "$lang"
@@ -262,17 +237,13 @@ unused_facts() {
   manifest_tools "$REPO" root python
   while IFS= read -r file; do
     for lang in python "$node"; do
-      unused "$lang" "$file"
-      case "$UNUSED" in
-        manager) echo "stop root: $file: a package manager the $lang scripts do not use" ;;
-        tester) echo "stop root: $file: a test tool the $lang scripts do not use" ;;
-      esac
+      unused_fact root "$file" "$lang"
     done
-  done < <(git -C "$REPO" ls-files --cached --others --exclude-standard -- ':(glob)*' | LC_ALL=C sort)
+  done < <(tracked ':(glob)*') | sed -n '/^stop /p'
 }
 
 taken_facts() {
-  WANTED="$wanted" perl -MDigest::SHA -e '
+  GATE_SCRIPTS="$(guard_value GATE_SCRIPTS)" perl -MDigest::SHA -e '
     my ($repo, $listing) = @ARGV;
     my (%old, %new, @taken);
     my ($copy, $update, $same) = (0, 0, 0);
@@ -286,8 +257,8 @@ taken_facts() {
     }
     while (<STDIN>) {
       chomp;
-      my ($sum, $mode, $group, $target) = split /\t/;
-      next unless defined $target && index($ENV{WANTED}, " $group ") >= 0;
+      my ($sum, undef, undef, $target) = split /\t/;
+      next unless defined $target;
       $new{$target} = 1;
       my $path = "$repo/$target";
       if (!-e $path) {
@@ -310,7 +281,7 @@ taken_facts() {
       chomp $path;
       if ($path =~ m{\Abin/_[^/]+/} && !$new{$path} && !exists $old{$path}) {
         push @taken, "$path: bin/_<language>/ holds only bin-stubs\x27s files";
-      } elsif ($path =~ m{/bin/(?:ci|format|lint|build|test|dependencies|open|qa)\z}) {
+      } elsif ($path =~ m{/bin/(?:$ENV{GATE_SCRIPTS})\z}) {
         push @taken, "$path: a gate script inside an app; the root bin/ runs every app";
       }
     }
@@ -322,7 +293,7 @@ taken_facts() {
     print "$_\n" for sort @taken;' "$REPO" "$listing" <<<"$list"
   {
     printf 'tests/copy-list\n.claude/settings.json\n'
-    awk -F '\t' -v wanted="$wanted" 'NF == 5 && index(wanted, " " $3 " ") { print $4 }' <<<"$list"
+    awk -F '\t' 'NF == 5 { print $4 }' <<<"$list"
   } | (git -C "$REPO" check-ignore -v --stdin || true) | awk -F '\t' '
     match($1, /:[0-9]+:/) {
       line = substr($1, 1, RSTART + RLENGTH - 2)
@@ -335,12 +306,6 @@ taken_facts() {
         print "stop " line ": " what[line] " keeps " n[line] " of the files bin-stubs adds out of git, as " first[line] "; narrow that line"
       }
     }' | LC_ALL=C sort
-}
-
-rule_findings() {
-  RULE_LINES="$rule_lines" RULE_CHARS="$rule_chars" RULE_LINE_CHARS="$rule_line_chars" \
-    CLAUDE_LINES="$claude_lines" CLAUDE_CHARS="$claude_chars" LAUNCH_CHARS=-1 \
-    BACKWARD="$backward" NARRATIVE="$narrative" perl "$ROOT/tests/lib/markdown-findings.pl" "$@"
 }
 
 launch_chars() {
@@ -373,7 +338,7 @@ agent_facts() {
   shipped="$(tmp_dir survey-rules)"
   mkdir -p "$shipped/.claude/rules"
   while IFS=$'\t' read -r target source; do
-    [ -z "$target" ] || cp "$ROOT/$source" "$shipped/$target"
+    cp "$ROOT/$source" "$shipped/$target"
   done <<<"$shipped_rules"
   if [ -d "$REPO/.claude/rules" ]; then
     while IFS= read -r -d '' path; do
@@ -402,20 +367,17 @@ git_facts() {
 }
 
 big_facts() {
-  local path attrs marked=$'\n'
-  if grep -qs linguist-generated "$REPO/.gitattributes"; then
-    attrs="$(tmp_dir survey-attrs)"
-    git init -q "$attrs"
-    cp "$REPO/.gitattributes" "$attrs/"
-    marked+="$(git -C "$attrs" check-attr -z --stdin linguist-generated <"$listing" |
-      perl -0ne 'chomp; push @f, $_; next if @f < 3; print "$f[0]\n" if $f[2] =~ /^(set|true)$/; @f = ()')"$'\n'
-  fi
+  local path marked big=()
   while IFS= read -r path; do
-    [[ " $generated_names " != *" ${path##*/} "* ]] || continue
-    [[ "$marked" != *$'\n'"$path"$'\n'* ]] || continue
-    printf '%s: %s bytes\n' "$path" "$(wc -c <"$REPO/$path" | tr -d ' ')"
+    [[ " $generated_names " == *" ${path##*/} "* ]] || big+=("$path")
   done < <(cd "$REPO" && CAP="$bytes_cap" perl -0ne 'chomp; print "$_\0" if -f $_ && -s $_ > $ENV{CAP}' "$listing" |
     LC_ALL=C xargs -0 grep -lI . -- | LC_ALL=C sort)
+  [ "${#big[@]}" -gt 0 ] || return 0
+  marked="$(cd "$REPO" && marked_files linguist-generated "${big[@]}")"
+  for path in "${big[@]}"; do
+    [[ $'\n'"$marked"$'\n' != *$'\n'"$path"$'\n'* ]] || continue
+    printf '%s: %s bytes\n' "$path" "$(wc -c <"$REPO/$path" | tr -d ' ')"
+  done
 }
 
 lacking_facts() {

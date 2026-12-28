@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 
 test_shell_scripts() {
   say "a shell app's scripts are its .sh and .bash files and its bash or sh shebang files"
@@ -14,9 +14,8 @@ test_shell_scripts() {
   printf '%s\n' '#!/usr/bin/env bash' 'echo c' >"$repo/c"
   printf '%s\n' '#!/bin/sh' 'echo d' >"$repo/d"
   printf '%s\n' '#!/usr/bin/env python3' 'print(1)' >"$repo/e"
-  got="$(cd "$repo" && printf '%s\n' a.sh lib/b.bash c d e |
-    bash -c '. "$1"; shell_scripts' _ "$BIN_STUBS/bin/_shell/lib/scripts.sh")"
-  assert_eq "$(printf '%s\n' "$got" | tr '\n' ' ')" "a.sh lib/b.bash c d " "the shell scripts of an app"
+  got="$(cd "$repo" && bash -c '. "$1"; list_files shell_script --all; echo "${FILES[*]}"' _ "$BIN_STUBS/bin/_shell/lib/scripts.sh")"
+  assert_eq "$got" "a.sh c d lib/b.bash" "the shell scripts of an app"
 }
 
 run_tests test_shell_scripts

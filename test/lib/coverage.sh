@@ -74,7 +74,6 @@ mark_repo() {
   cp "$HERE/lib/hit_jq.sh" "${points%/*}/hits.jq"
   chmod +x "${points%/*}/hits.jq"
   while IFS= read -r -d '' path; do
-    [ ! -L "$repo/$path" ] || continue
     IFS= read -r known <"$repo/$path" || continue
     [ "$known" = '#!/usr/bin/env bash' ] || [ "${path%.pl}" != "$path" ] || continue
     sum="$(cksum <"$repo/$path")"
@@ -88,7 +87,7 @@ mark_repo() {
     mark_script "$repo" "$points" "$path" "$id" &
     pids+=("$!")
   done < <(git -C "$repo" ls-files -z -- bin tests checks .githooks .claude/hooks .claude/skills ':!tests/run')
-  for pid in ${pids[@]+"${pids[@]}"}; do
+  for pid in "${pids[@]}"; do
     wait "$pid" || return 1
   done
   [ ! -f "$points/same" ] || while IFS=$'\t' read -r known path; do
@@ -102,7 +101,7 @@ marked_repo() {
   (
     cd "$BIN_STUBS" || exit
     git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' path; do
-      if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
+      [ ! -e "$path" ] || printf '%s\0' "$path"
     done | tar --null -T - -cf -
   ) | tar -xf - -C "$repo"
   git -C "$repo" init -q -b main
@@ -118,7 +117,7 @@ marked_scripts() {
   local dir="${BIN_TEST_SHARED:-}/marked" tries=0
   [ -f "${BIN_TEST_SHARED:-}/sources" ] || return 0
   if mkdir "$dir" 2>/dev/null; then
-    if (set -e && marked_repo "$dir" && shipped_lists "$dir/bin-stubs" "$dir") >"$dir/log" 2>&1; then
+    if (marked_repo "$dir" && shipped_lists "$dir/bin-stubs" "$dir") >"$dir/log" 2>&1; then
       : >"$dir/hits"
       : >"$dir/done"
     else

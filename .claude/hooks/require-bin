@@ -227,13 +227,12 @@ check_git() {
   case "$sub" in
     commit) block commit ;;
     reset) block reset ;;
-    restore) block discard ;;
+    restore | stash) block discard ;;
     config) check_config "$@" ;;
     merge) check_merge "$@" ;;
     pull) check_pull "$@" ;;
     push) ! has '^(\+|--force|--mirror$|-[^-o]*f)' "$@" || block force-push ;;
     remote) ! has '^--mirror(=|$)' "$@" || block force-push ;;
-    stash) [[ "$FIRST" =~ ^(list|show)$ ]] || block discard ;;
     clean) has '^(--dry-run$|-[^-e]*n)' "$@" || block discard ;;
     branch) ! has '^-[a-zA-Z]*[fMC]|^--force$' "$@" || block commit ;;
     worktree)
@@ -524,10 +523,10 @@ run_words() {
       check_edit ruby "$@"
       check_ruby "$@"
       ;;
-    rustup | rbenv | poetry | pipx)
+    rustup | rbenv | pipx)
       case "$name $FIRST" in
         "rustup run") run_words "${@:3}" ;;
-        "rbenv exec" | "poetry run" | "pipx run") run_words "${@:2}" ;;
+        "rbenv exec" | "pipx run") run_words "${@:2}" ;;
         *) check_installer "l$name" "$@" ;;
       esac
       ;;

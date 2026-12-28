@@ -9,25 +9,24 @@ set -euo pipefail
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 
 read_paths "$@"
 status=0
 app_build || status=1
 pick_files node_script
-files=(${FILES[@]+"${FILES[@]}"})
 
-[ "${#files[@]}" -gt 0 ] || exit "$status"
+[ "${#FILES[@]}" -gt 0 ] || exit "$status"
 checked="$(tmp_dir bin-javascript-build)"
 knob batches
 jobs="$KNOB"
 check_every() {
   local i rc
-  for ((i = $1; i < ${#files[@]}; i += jobs)); do
+  for ((i = $1; i < ${#FILES[@]}; i += jobs)); do
     rc=0
-    node --check "${files[$i]}" 2>"$checked/$i.err" || rc=$?
+    node --check "${FILES[$i]}" 2>"$checked/$i.err" || rc=$?
     printf '%s\n' "$rc" >"$checked/$i.rc"
-    [ "$rc" -eq 0 ] || { cat "${files[$i]}" && printf '\n\n\n'; } | tee "$checked/refused/$i.js" >"$checked/refused/$i.jsx"
+    [ "$rc" -eq 0 ] || { cat "${FILES[$i]}" && printf '\n\n\n'; } | tee "$checked/refused/$i.js" >"$checked/refused/$i.jsx"
   done
   echo 0 >"$checked/job.$1"
 }
@@ -50,7 +49,7 @@ holds_jsx() {
 
 mkdir "$checked/refused"
 pids=()
-for ((j = 0; j < jobs && j < ${#files[@]}; j++)); do
+for ((j = 0; j < jobs && j < ${#FILES[@]}; j++)); do
   check_every "$j" &
   pids+=("$!")
 done
@@ -58,7 +57,7 @@ for j in "${!pids[@]}"; do
   job_passed "$checked/job.$j" "${pids[$j]}"
 done
 format_refused
-for i in "${!files[@]}"; do
+for i in "${!FILES[@]}"; do
   read -r rc <"$checked/$i.rc"
   if [ "$rc" -ne 0 ] && holds_jsx "$i"; then
     continue

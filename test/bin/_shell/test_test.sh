@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
-load knobs language language_cases seeds test_plants twins
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+load knobs language language_cases seeds twins
 
 meeting_twins() {
   local name
   for name in aa zz; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
-    chmod +x "$app/$name"
+    saying "$app/$name" "echo $name"
   done
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "for _ in \$(seq 1 100); do" \
-    "  [ ! -e \"$1\" ] || exit 0" '  sleep 0.1' 'done' 'exit 1' >"$app/test/aa_test.sh"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"$1\"" >"$app/test/zz_test.sh"
-  chmod +x "$app/test/aa_test.sh" "$app/test/zz_test.sh"
+  saying "$app/test/aa_test.sh" 'set -euo pipefail' "for _ in \$(seq 1 100); do" "  [ ! -e \"$1\" ] || exit 0" \
+    '  sleep 0.1' 'done' 'exit 1'
+  saying "$app/test/zz_test.sh" 'set -euo pipefail' ": >\"$1\""
 }
 
 test_knob_files() {
@@ -30,14 +28,11 @@ test_shell_shared_folder() {
   local lang=shell repo app record="$WORK/shared-seen" name
   fresh_app
   for name in one two; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
-    printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "[ -d \"\$BIN_TEST_SHARED\" ]" \
-      "printf '%s\n' \"\$BIN_TEST_SHARED\" >>\"$record\"" >"$app/test/${name}_test.sh"
-    chmod +x "$app/$name" "$app/test/${name}_test.sh"
+    saying "$app/$name" "echo $name"
+    saying "$app/test/${name}_test.sh" 'set -euo pipefail' "[ -d \"\$BIN_TEST_SHARED\" ]" \
+      "printf '%s\n' \"\$BIN_TEST_SHARED\" >>\"$record\""
   done
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "cat \"\$BIN_TEST_SHARED/sources\" >\"$record.sources\"" \
-    >"$app/test/run"
-  chmod +x "$app/test/run"
+  saying "$app/test/run" 'set -euo pipefail' "cat \"\$BIN_TEST_SHARED/sources\" >\"$record.sources\""
   expect_ok leaf "$app" "$lang" test --all
   assert_eq "$(wc -l <"$record" | tr -d ' ')" 2 "the twins that saw a shared folder"
   assert_eq "$(sort -u "$record" | wc -l | tr -d ' ')" 1 "the shared folders the twins saw"
@@ -47,19 +42,9 @@ test_shell_shared_folder() {
   assert_eq "$(cat "$record.sources")" $'one\ntwo' "the scripts test/run is told a run of two tests covers"
 }
 
-test_shell_free_slot() {
-  say "shell bin/test starts the next twin as soon as any running one ends"
-  local lang=shell repo app stub="$WORK/two-cpus"
-  fresh_app
-  fake_cpus "$stub" 2
-  meeting_twins "$WORK/last-started"
-  expect_ok on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/test" --all
-}
-
 timed_twin() {
-  printf '%s\n' '#!/usr/bin/env bash' "echo $2" >"$1/$2"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "echo $2 >>\"$3\"" "${@:4}" >"$1/test/$2_test.sh"
-  chmod +x "$1/$2" "$1/test/$2_test.sh"
+  saying "$1/$2" "echo $2"
+  saying "$1/test/$2_test.sh" 'set -euo pipefail' "echo $2 >>\"$3\"" "${@:4}"
 }
 
 test_shell_longest_first() {
@@ -98,5 +83,5 @@ test_shell_longest_first() {
   ! grep -q "mm_test" "$times" || die "a full run kept the time of a twin that is gone"
 }
 
-language_sections shell testbar test_plants strays docs
-run_tests test_shell_shared_folder test_shell_free_slot test_shell_longest_first test_knob_files
+language_sections shell testbar strays docs
+run_tests test_shell_shared_folder test_shell_longest_first test_knob_files

@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
 
-# shellcheck source=../../lib/apps.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/apps.sh"
-
 # shellcheck source=../../lib/deletions.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/deletions.sh"
 
 SCRIPT_EXTS=(js ts mjs cjs mts cts jsx tsx)
-
-lang_changed_files() {
-  changed_files node_modules .venv dist
-}
 
 is_test() {
   case "$1" in
@@ -19,10 +12,6 @@ is_test() {
     *.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) return 0 ;;
     *) return 1 ;;
   esac
-}
-
-is_stray_test() {
-  return 1
 }
 
 is_source() {

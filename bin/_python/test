@@ -6,13 +6,11 @@ export UV_NO_SYNC=1
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out python "$@"
-packages_check "$root" || exit 1
+packages_check "$root"
 
-if [ -d src ]; then
-  export PYTHONPATH="${root}/src${PYTHONPATH:+:$PYTHONPATH}"
-else
-  export PYTHONPATH="${root}${PYTHONPATH:+:$PYTHONPATH}"
-fi
+code=.
+[ ! -d src ] || code=src
+export PYTHONPATH="$root/$code${PYTHONPATH:+:$PYTHONPATH}"
 
 covjson="$(tmp_file bin-python-test)"
 covrc="$(tmp_file bin-python-test)"
@@ -25,12 +23,7 @@ omit =
     tests/*
 EOF
 
-pytest_args=(-o addopts= -W error --cov-branch --cov-report=term-missing:skip-covered "--cov-report=json:$covjson" "--cov-config=$covrc")
-if [ -d src ]; then
-  pytest_args+=(--cov=src)
-else
-  pytest_args+=(--cov=.)
-fi
+pytest_args=(-o addopts= -W error --cov-branch --cov-report=term-missing:skip-covered "--cov-report=json:$covjson" "--cov-config=$covrc" "--cov=$code")
 
 # shellcheck source=../lib/twins.sh
 . "$here/../lib/twins.sh"
@@ -41,17 +34,10 @@ read_words python "$@"
 name_targets
 
 rc=0
-log="$covdata/pytest.log"
-if [ "${#PATHS[@]}" -gt 0 ] && [ "${#TARGETS[@]}" -eq "${#PATHS[@]}" ]; then
-  uv run python -m pytest "${pytest_args[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} ${TARGETS[@]+"${TARGETS[@]}"} | tee "$log" || rc=$?
-  name_missing_inits "$log"
-elif [ -d tests ]; then
-  uv run python -m pytest tests "${pytest_args[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} | tee "$log" || rc=$?
-  name_missing_inits "$log"
-else
-  echo "bin/test: no tests/ directory" >&2
-  rc=1
+if [ "${#PATHS[@]}" -eq 0 ] || [ "${#TARGETS[@]}" -ne "${#PATHS[@]}" ]; then
+  TARGETS=(tests)
 fi
+uv run python -m pytest "${pytest_args[@]}" ${OPTIONS[@]+"${OPTIONS[@]}"} "${TARGETS[@]}" || rc=$?
 
 needs_source() {
   ! django_migration "$2"
@@ -69,20 +55,8 @@ file_covs() {
   jq -r '.files as $files | $ARGS.positional[] as $want
     | $files[$want]
     | if . == null then "missing"
-      else (.summary // {}) | "\(.covered_lines // 0)/\(.num_statements // 0) \(.covered_branches // 0)/\(.num_branches // 0)"
+      else .summary | "\(.covered_lines)/\(.num_statements) stmts \(.covered_branches)/\(.num_branches) branches"
       end' "$covjson" --args "$@"
-}
-
-hold_row() {
-  local src="$1" lines="${2%% *}" branches="${2##* }"
-  if [ "$2" = "missing" ]; then
-    echo "bin/test: $src has no coverage row (need 100/100)" >&2
-    return 1
-  fi
-  if [ "${lines%%/*}" != "${lines##*/}" ] || [ "${branches%%/*}" != "${branches##*/}" ]; then
-    echo "bin/test: $src at ${lines} stmts ${branches} branches (need 100/100)" >&2
-    return 1
-  fi
 }
 
 ratchet=0
@@ -93,15 +67,4 @@ if [ "${#REQUIRED[@]}" -gt 0 ] && ! jq -e '.files | type == "object"' "$covjson"
   exit 1
 fi
 hold_rows || ratchet=1
-
-if [ "$ratchet" -ne 0 ]; then
-  exit 1
-fi
-if [ "$rc" -ne 0 ] && ! { [ "$rc" -eq 5 ] && all_files && [ "${#REQUIRED[@]}" -eq 0 ]; }; then
-  exit "$rc"
-fi
-if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
-  echo "bin/test: --all found no source to hold at 100%" >&2
-  exit 1
-fi
-echo "bin/test: coverage bar held on ${#REQUIRED[@]} source(s)"
+end_run "$ratchet" "$rc"

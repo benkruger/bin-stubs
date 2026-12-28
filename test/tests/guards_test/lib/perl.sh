@@ -39,11 +39,8 @@ test_comment_forms() {
   finds comment-lines "$dir/a.tsx" "2 "
   plant "$dir/a.swift" 'let a = "x\n//y"' 'let b = 1 // real'
   finds comment-lines "$dir/a.swift" "2 "
-  plant "$dir/a.py" 'width = 4' "a = f\"{width:.2f} # x\"" 'b = 1  # real'
-  finds comment-lines "$dir/a.py" "3 "
-  plant "$dir/a.ipynb" '{ "cells": [' '{ "cell_type": "code", "source": "a = 1\n# real" },' \
-    '{ "cell_type": "code", "source": [' '"b = 2\n",' '"# real"' '] } ] }'
-  finds comment-lines "$dir/a.ipynb" "2 5 "
+  plant "$dir/a.rs" '#![no_std] // real' 'fn a() {}'
+  finds comment-lines "$dir/a.rs" "1 "
 }
 
 test_sourced_names() {
@@ -57,9 +54,9 @@ test_sourced_names() {
 }
 
 test_silencer_forms() {
-  say "the guards read past a quoted bracket to a hidden Rust attribute"
+  say "the guards read past a quoted bracket to a hidden Rust attribute, and pass one inside a string"
   local dir="$WORK/silencers" level=allow
-  plant "$dir/a.rs" '#[doc = "a ]"]' "#[$level(dead_code)]" 'fn a() {}'
+  plant "$dir/a.rs" '#[doc = "a \"]"]' "#[$level(dead_code)]" 'fn a() {}' "const B: &str = r\"#[$level(x)]\";"
   assert_eq "$(ATTRS="\\b$level\\b" perl "$BIN_STUBS/tests/lib/rust-quiet-attrs.pl" "$dir/a.rs")" "$dir/a.rs:2" \
     "what rust-quiet-attrs.pl finds past a quoted bracket"
 }

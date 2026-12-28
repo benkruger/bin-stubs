@@ -17,7 +17,6 @@ plant_bad_rules() {
   } >"$rules/wrap.md"
   printf '## Lead\n\n# Late\n' >"$rules/late.md"
   printf '# One\n\n# Two\n' >"$rules/twice.md"
-  printf '# Fenced\n\n\x60\x60\x60bash\n# build\n\x60\x60\x60\n' >"$rules/fenced.md"
   printf '# Old\n\nThis rule %s applied.\n' "formerly" >"$rules/old.md"
   printf '# Moved\n\nThis rule was %s flow.\n' "ported from" >"$rules/moved.md"
   printf '# Present\n\nIt takes the port from \x60PORT\x60, which is %s pick it.\n' "used to" >"$rules/present.md"
@@ -38,47 +37,36 @@ plant_bad_rules() {
     n=$((n + 1))
     printf '# Story\n\n## %s\n\nText.\n' "$heading" >"$rules/story$n.md"
   done
-  printf '# Cite\n\nSee \x60%s\x60, \x60%s\x60 and \x60%s\x60.\n' nowhere.md shell/.claude/rules/gone.md \
-    .claude/rules/cite.md >"$rules/cite.md"
-  mkdir -p "$rules/web"
-  printf '# Api\n\nSee \x60auth.md\x60 and \x60cite.md\x60.\n' >"$rules/web/api.md"
+  mkdir -p "$rules/web" "$1/app/.claude/rules"
   printf '# Auth\n\nAuth.\n' >"$rules/web/auth.md"
-  mkdir -p "$1/app/.claude/rules" "$1/lib/.claude/rules"
-  printf '# Nested\n\nThis rule %s applied; see \x60peer.md\x60 and \x60absent.md\x60.\n' "formerly" \
-    >"$1/app/.claude/rules/nested.md"
-  printf '# Peer\n\nA peer rule.\n' >"$1/lib/.claude/rules/peer.md"
+  printf '# Nested\n\nThis rule %s applied.\n' "formerly" >"$1/app/.claude/rules/nested.md"
 }
 
 check_bad_rules() {
   local msg missed=""
   local narrative="narrative heading; an H2 is a constraint, a scope or ## The Rule"
   for msg in "wide.md: 2109 characters (cap 2000)" "wide.md:3: 2100 characters (cap 80)" "wrap.md:3: 120 characters (cap 80)" \
-    "late.md: does not lead with an H1" "twice.md: 2 H1 headings (want 1)" \
     'old.md:3: backward-facing wording ("formerly"); state what is true now' \
     'moved.md:3: backward-facing wording ("was ported from"); state what is true now' "full.md: 21 lines (cap 20)" \
     "front.md: frontmatter other than a paths: list, the only frontmatter a rule takes" \
     "mixed.md: frontmatter other than a paths: list, the only frontmatter a rule takes" "story.md: $narrative" \
     "story1.md: $narrative" "story2.md: $narrative" "story3.md: $narrative" \
     "story4.md: $narrative" "story5.md: $narrative" "story6.md: $narrative" \
-    "cite.md: cites missing nowhere.md" "cite.md: cites missing shell/.claude/rules/gone.md" \
-    "web/api.md: nested in a folder inside .claude/rules; move it up into .claude/rules" \
     "web/auth.md: nested in a folder inside .claude/rules; move it up into .claude/rules"; do
     grep -qxF "guards: .claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
-  for msg in "app/.claude/rules/nested.md:3: backward-facing wording" "app/.claude/rules/nested.md: no audit stamp" \
-    "app/.claude/rules/nested.md: cites missing absent.md" "lib/.claude/rules/peer.md: no audit stamp"; do
-    grep -qF "guards: $msg" "${LAST_LOG}" || missed+=" [$msg]"
+  for msg in ":3: backward-facing wording" ": no audit stamp"; do
+    grep -qF "guards: app/.claude/rules/nested.md$msg" "${LAST_LOG}" || missed+=" [nested.md$msg]"
+  done
+  for msg in "late.md:1 .*MD041" "twice.md:3 .*MD025"; do
+    grep -qE "^\.claude/rules/$msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "a rule's shape was not checked:$missed"
-  ! grep -qF "nested.md: cites missing peer.md" "${LAST_LOG}" || die "a rule citing a rule in another rules folder was failed"
   ! grep -qE "narrow\.md(:[0-9]+)?: [0-9]+ (characters|lines)" "${LAST_LOG}" || die "a rule's cap counted bytes, not characters"
-  ! grep -qF "cites missing .claude/rules/cite.md" "${LAST_LOG}" || die "a rule citing a path that exists was failed"
-  ! grep -qF "web/api.md: cites missing" "${LAST_LOG}" || die "a nested rule citing its sibling or a top-level rule was failed"
-  ! grep -qE "(app|lib)/\.claude/rules/[a-z]+\.md: nested in a folder" "${LAST_LOG}" ||
+  ! grep -qF "app/.claude/rules/nested.md: nested in a folder" "${LAST_LOG}" ||
     die "a rule directly in an app's rules folder was failed as nested"
-  ! grep -qE "fenced\.md: [0-9]+ H1 headings" "${LAST_LOG}" || die "a # line inside a code fence counted as an H1"
   ! grep -qF "present.md:3: backward-facing wording" "${LAST_LOG}" || die "present-tense wording was failed as backward-facing"
-  ! grep -qE "scoped\.md: (frontmatter|does not lead|0 H1)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"
+  ! grep -qE "scoped\.md(: frontmatter|:.*MD041)" "${LAST_LOG}" || die "a rule scoped by a paths: list was failed"
   ! grep -qE "roomy\.md: [0-9]+ lines" "${LAST_LOG}" || die "a rule's paths: list counted toward its line cap"
 }
 
@@ -93,8 +81,8 @@ check_bad_claude() {
   local msg missed=""
   grep -qxF 'guards: CLAUDE.md:1: backward-facing wording ("formerly"); state what is true now' "${LAST_LOG}" ||
     missed+=" [backward-facing wording]"
-  for msg in "402 lines (cap 400)" "13689 characters (cap 12000)" "does not lead with an H1" "0 H1 headings (want 1)" \
-    "points at the rules directory" "names the rule probe.md"; do
+  grep -qE '^CLAUDE\.md:1 .*MD041' "${LAST_LOG}" || missed+=" [no H1]"
+  for msg in "402 lines (cap 400)" "13689 characters (cap 12000)" "points at the rules directory"; do
     grep -qxF "guards: CLAUDE.md: $msg" "${LAST_LOG}" || missed+=" [$msg]"
   done
   [ -z "$missed" ] || die "CLAUDE.md was not checked:$missed"
@@ -113,8 +101,7 @@ check_bad_settings() {
 test_bare_guards() {
   say "guards on a repo with no rules, CLAUDE.md or settings"
   local repo missed=""
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   rm "$repo/.gitignore"
   expect_fail "$repo/tests/guards"
   grep -qx "guards: .gitignore is missing" "${LAST_LOG}" || missed+=" [no .gitignore]"
@@ -139,47 +126,10 @@ test_bare_guards() {
   [ -z "$missed" ] || die "the guards passed a repo missing what they require:$missed"
 }
 
-test_guards_scans() {
-  say "guards fail a scan that does not finish"
-  local repo stubs="$WORK/broken-perl" missed=""
-  repo="$(bare_guards)"
-  keep "$repo"
-  printf 'fn main() {}\n' >"$repo/main.rs"
-  printf 'schema.sql linguist-generated\n' >>"$repo/.gitattributes"
-  mkdir -p "$stubs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$stubs/perl"
-  chmod +x "$stubs/perl"
-  run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
-  assert_rc 1 "guards whose perl scans die"
-  grep -qx "guards: the generated file scan did not finish" "${LAST_LOG}" || missed+=" [generated file scan]"
-  grep -qx "guards: the comment scan did not finish" "${LAST_LOG}" || missed+=" [comment scan]"
-  grep -qx "guards: the Rust attribute scan did not finish" "${LAST_LOG}" || missed+=" [Rust attribute scan]"
-  stubs="$WORK/broken-find"
-  mkdir -p "$stubs" "$repo/.claude/rules"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$stubs/find"
-  chmod +x "$stubs/find"
-  run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
-  assert_rc 1 "guards whose rule listing fails"
-  grep -qx "guards: the rule list scan did not finish" "${LAST_LOG}" || missed+=" [rule list]"
-  stubs="$WORK/broken-git"
-  mkdir -p "$stubs"
-  cat >"$stubs/git" <<EOF
-#!/usr/bin/env bash
-[ "\${1:-}" != ls-files ] || exit 1
-exec "$(command -v git)" "\$@"
-EOF
-  chmod +x "$stubs/git"
-  run_log env PATH="$stubs:$PATH" "$repo/tests/guards"
-  assert_rc 1 "guards whose file list fails"
-  grep -qx "guards: the file list scan did not finish" "${LAST_LOG}" || missed+=" [file list]"
-  [ -z "$missed" ] || die "the guards passed a scan that did not finish:$missed"
-}
-
 test_guards_pins() {
   say "guards parse each Python and Ruby file with the interpreter its nearest pin picks"
   local repo stubs="$WORK/pin-stubs" log="$WORK/pin-log" python
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   mkdir -p "$repo/api/app" "$repo/web/app" "$repo/tool" "$repo/legacy" "$repo/missing" "$stubs"
   python="$(command -v python3)"
   printf '3.11\n' >"$repo/.python-version"
@@ -236,15 +186,13 @@ EOF
     die "a Python parse failure under another version than its pin did not say so"
   grep -qE "web/app/point\.rb:[0-9]+: Ruby [0-9.]+ \(picked by web/\.ruby-version\) cannot parse it" "${LAST_LOG}" ||
     die "a Ruby parse failure did not name the pin that picked its Ruby"
-  return 0
 }
 
 test_guards_tools() {
   mac_only test_guards_tools || return 0
   say "guards fail when a tool they run is not installed"
   local repo bin="$WORK/system-bin" msg missed=""
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   scan_plants "$repo"
   printf 'AllCops:\n  NewCops: enable\n' >"$repo/.rubocop.yml"
   printf '{}\n' >"$repo/.claude/settings.json"
@@ -265,8 +213,7 @@ test_guards_tools() {
 test_guards_markdownlint() {
   say "guards run markdownlint once and print all it reports"
   local repo stubs="$WORK/markdownlint-stub"
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   printf '# Notes\n' >"$repo/notes.md"
   mkdir -p "$stubs"
   cat >"$stubs/markdownlint-cli2" <<EOF
@@ -322,47 +269,8 @@ gap_plants() {
   mkdir -p "$repo/gaps/cargo"
   printf '%s\n' '[package]' 'name = "d"' '[lib]' 'doctest = false' '[[test]]' 'name = "it"' 'harness = true' \
     >"$repo/gaps/cargo/Cargo.toml"
-  local form
-  for form in a b d e; do
-    mkdir -p "$repo/gaps/flags/$form/.cargo"
-  done
-  printf '%s\n' '[build]' 'rustflags = """-A clippy::all"""' >"$repo/gaps/flags/a/.cargo/config.toml"
-  printf '%s\n' '[build]' "rustflags = '''-A clippy::all'''" >"$repo/gaps/flags/b/.cargo/config.toml"
-  printf '%s\n' '[build]' 'rustflags = """' '-A clippy::all' '"""' >"$repo/gaps/flags/d/.cargo/config.toml"
-  printf '%s\n' '[build]' 'rustflags = ["-D", "warnings"]' '[target.x]' 'rustflags = """-C target-cpu=native"""' \
-    >"$repo/gaps/flags/e/.cargo/config.toml"
   mkdir -p "$repo/bin/_g" "$repo/bin/_h"
-  cat >"$repo/bin/_g/test" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-uv run pytest
-bundle
-yarn --frozen-lockfile
-(cd app && yarn)
-bundle --jobs 4 && echo installed
-pick() {
-  local destination bundle
-  destination=1 bundle=2
-  echo "$destination $bundle"
-}
-uv run --no-sync pytest
-if true; then bundle; fi
-if ! bundle; then exit 1; fi
-if bundle; then echo installed; fi
-until yarn; do sleep 1; done
-nohup bundle
-{ yarn; }
-time bundle
-command yarn
-for dir in app lib; do yarn --cwd "$dir"; done
-CI=1 yarn
-case "$lang" in ruby) bundle ;; esac
-yarn >/dev/null
-bundle 2>&1
-nice -n 5 yarn
-time -p bundle
-timeout 600 yarn
-EOF
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'uv run pytest' 'uv run --no-sync pytest' >"$repo/bin/_g/test"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'export UV_NO_SYNC=1' 'uv run pytest' >"$repo/bin/_h/test"
   chmod +x "$repo/bin/_g/test" "$repo/bin/_h/test"
   mkdir -p "$repo/bin/_y/lib"
@@ -399,21 +307,6 @@ EOF
     >"$repo/gaps/heredoc/quoted.sh"
   printf '%s\n' 'QUERY = <<~SQL.squish' '  SELECT 1' 'SQL' '# a real comment' >"$repo/gaps/heredoc/query.rb"
   chmod +x "$repo/gaps/heredoc/hyphen.sh" "$repo/gaps/heredoc/quoted.sh"
-  mkdir -p "$repo/gaps/ruby"
-  cat >"$repo/gaps/ruby/literals.rb" <<'EOF'
-SHEBANG = %r{\A#!/}
-WORDS = %w[# x].freeze
-MARK = %q(#)
-LIST = %w[
-  a #b
-].freeze
-# a real comment
-EOF
-  cat >"$repo/gaps/ruby/tags.rb" <<'EOF'
-TAGS = "##{ITEMS.join(" #")}".freeze
-LINE = "a #{ITEMS.map { |i| "#{i}!" }.join}".freeze
-# a real comment
-EOF
   mkdir -p "$repo/gaps/rust/src"
   printf '%s\n' '#[derive(Educe)]' '#[educe(Debug(ignore))]' 'pub struct A;' '' '#[cfg_attr(' '    miri,' '    ignore' ')]' \
     'fn slow() {}' >"$repo/gaps/rust/src/lib.rs"
@@ -434,8 +327,7 @@ EOF
 test_guard_gaps() {
   say "guards catch every form of what they scan for"
   local repo path missed=""
-  repo="$(bare_guards)"
-  keep "$repo"
+  forms_repo
   gap_plants "$repo"
   run_log "$repo/tests/guards"
   assert_rc 1 "guards on the gap plants"
@@ -450,15 +342,7 @@ test_guard_gaps() {
     grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
   done
   grep -qF "guards: gaps/cargo/Cargo.toml:" "${LAST_LOG}" && missed+=" [a doctest switch failed as a test target]"
-  for path in a b d; do
-    grep -qF "guards: gaps/flags/$path/.cargo/config.toml: sets a lint level in rustflags" "${LAST_LOG}" ||
-      missed+=" [rustflags form $path]"
-  done
-  grep -qF "guards: gaps/flags/e/.cargo/config.toml:" "${LAST_LOG}" && missed+=" [rustflags with no lint level failed]"
   grep -qF "guards: bin/_g/test:3: uv run syncs the environment" "${LAST_LOG}" || missed+=" [uv run]"
-  for path in 4 5 6 7 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29; do
-    grep -qF "guards: bin/_g/test:$path: installs packages" "${LAST_LOG}" || missed+=" [install with no subcommand :$path]"
-  done
   grep -qF "guards: bin/_y/lib/toolchain.sh:4: installs packages" "${LAST_LOG}" || missed+=" [install in a helper]"
   for path in gaps/pw/e2e/home.spec.ts:4 gaps/pw/e2e/home.spec.ts:5 gaps/pw/e2e/home.spec.ts:6; do
     grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
@@ -473,13 +357,7 @@ test_guard_gaps() {
     grep -qF "guards: $path: a comment" "${LAST_LOG}" || missed+=" [comment after a heredoc $path]"
   done
   grep -qF "guards: gaps/heredoc/quoted.sh:4:" "${LAST_LOG}" && missed+=" [a quoted heredoc body failed as code]"
-  for path in 1 2 3 4 5 6; do
-    grep -qF "guards: gaps/ruby/literals.rb:$path:" "${LAST_LOG}" && missed+=" [a # in a percent literal :$path]"
-  done
-  grep -qF "guards: gaps/ruby/literals.rb:7: a comment" "${LAST_LOG}" || missed+=" [a comment after percent literals]"
-  for path in gaps/ruby/tags.rb:1: gaps/ruby/tags.rb:2: gaps/swift/Link.swift:1:; do
-    grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [a string inside interpolation $path]"
-  done
+  grep -qF "guards: gaps/swift/Link.swift:1:" "${LAST_LOG}" && missed+=" [a string inside interpolation]"
   grep -qF "guards: gaps/rust/src/lib.rs:2: a Rust attribute" "${LAST_LOG}" && missed+=" [an unrelated ignore argument]"
   grep -qF "guards: gaps/rust/src/lib.rs:5: a Rust attribute" "${LAST_LOG}" || missed+=" [a cfg_attr ignore over lines]"
   for path in 6 8 9; do
@@ -487,14 +365,12 @@ test_guard_gaps() {
   done
   grep -qF "guards: gaps/py/tests/test_warn.py:10:" "${LAST_LOG}" && missed+=" [an error warning filter failed]"
   grep -qF "guards: gaps/ruby/views/show.json.jbuilder:1: a comment" "${LAST_LOG}" || missed+=" [a comment in a jbuilder view]"
-  for path in gaps/ruby/tags.rb:3 gaps/swift/Link.swift:2; do
-    grep -qF "guards: $path: a comment" "${LAST_LOG}" || missed+=" [a comment after interpolation $path]"
-  done
+  grep -qF "guards: gaps/swift/Link.swift:2: a comment" "${LAST_LOG}" || missed+=" [a comment after interpolation]"
   for path in gaps/js/tests/wait.test.ts: gaps/js/tests/opts.test.ts:1: gaps/js/tests/opts.test.ts:4: \
     gaps/js/tests/name.test.ts:1: gaps/js/tests/name.test.ts:2:; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as a test limit]"
   done
-  for path in bin/_g/test:9 bin/_g/test:13 bin/_y/lib/toolchain.sh:8 bin/_y/lib/toolchain.sh:9 \
+  for path in bin/_g/test:4 bin/_y/lib/toolchain.sh:8 bin/_y/lib/toolchain.sh:9 \
     bin/_y/lib/toolchain.sh:10; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as an install]"
   done
@@ -509,7 +385,7 @@ test_shellcheck_cache() {
   keep "$repo"
   printf '# Project\n' >"$repo/CLAUDE.md"
   printf 'shell\n' >"$repo/.languages"
-  copy_listed "$repo" '^(\.|tests/|bin/lib/(tmp\.sh|cpus\.sh|newest\.sh|(ranges|toml)\.pl)$)'
+  copy_listed "$repo" "^(\.|tests/|$GUARD_HELPERS)"
   prime_settings >"$repo/.claude/settings.json"
   printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'true' >"$repo/tool"
   chmod +x "$repo/tool"

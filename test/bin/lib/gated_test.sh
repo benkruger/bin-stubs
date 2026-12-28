@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load language seeds
 
 gated_kind() {
@@ -46,19 +46,11 @@ src/empty code tests/copy-list data LICENSE data .env.example data src/a.svg dat
 e2e/fixtures/a.css data src/a.json code " "which files are data"
 }
 
-passes_checks() {
-  local app="$1" lang="$2" path
-  shift 2
-  for path in "$@"; do
-    expect_ok leaf "$app" "$lang" lint "$path"
-    expect_ok leaf "$app" "$lang" format --check "$path"
-  done
-}
-
 npm_lockfiles() {
   local app="$1" lang="$2"
   cp "$app/package-lock.json" "$WORK/lock.keep"
-  passes_checks "$app" "$lang" package-lock.json
+  expect_ok leaf "$app" "$lang" lint package-lock.json
+  expect_ok leaf "$app" "$lang" format --check package-lock.json
   expect_ok leaf "$app" "$lang" format package-lock.json
   cmp -s "$app/package-lock.json" "$WORK/lock.keep" || die "$lang bin/format rewrote a lockfile npm writes"
   jq '.name = "renamed"' "$WORK/lock.keep" >"$app/package-lock.json"

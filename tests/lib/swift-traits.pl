@@ -19,24 +19,13 @@ for my $path (@ARGV) {
     print "$kind $path:$line\n" unless $seen{"$kind $line"}++;
   };
   while ($blank =~ /@(Test|Suite)\s*\(/g) {
-    my ($owner, $open, $depth) = ($1, pos($blank), 1);
-    my $i = $open;
-    while ($depth && $i < length $blank) {
-      my $c = substr($blank, $i++, 1);
-      $depth++ if $c eq '(';
-      $depth-- if $c eq ')';
-    }
-    my ($from, $level) = ($open, 0);
-    for my $at ($open .. $i - 1) {
-      my $c = substr($blank, $at, 1);
-      $level++ if $c =~ /[(\[{]/;
-      $level-- if $c =~ /[)\]}]/;
-      next unless $level < 0 || ($level == 0 && $c eq ',');
-      my $arg = substr($blank, $from, $at - $from);
+    my $owner = $1;
+    for my $part (split_args($blank, $+[0])) {
+      my ($from, $size) = @$part;
+      my $arg = substr($blank, $from, $size);
       last if $arg =~ /\A\s*arguments\s*:/;
       $report->('skip', $from + $+[0]) if $arg =~ $gate;
       $report->('limit', $from + $+[0]) if $arg =~ $limit && ($owner eq 'Suite' || $arg !~ $fixed);
-      $from = $at + 1;
     }
   }
   $report->('skip', $-[0]) while $blank =~ /\boverride\s+(?:\w+\s+)*func\s+(?:$hooks)/g;

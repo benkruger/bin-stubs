@@ -58,7 +58,7 @@ playwright_setup_files() {
     (cd "$home" && PWTEST_CACHE_DIR="$out/cache" PLAYWRIGHT_TRANSFORM_CACHE_DIR="$out/cache" \
       node_modules/.bin/playwright test --list --config "$out/playwright.config.mjs" >/dev/null 2>&1) || true
     [ ! -f "$out/named" ] || cat "$out/named"
-  done < <(git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')
+  done < <(named_files .)
 }
 
 setup_files() {
@@ -83,7 +83,7 @@ playwright_findings() {
     elif ! is_test "$path"; then
       specs+=("$path")
     fi
-  done < <(git ls-files -z --cached --others --exclude-standard -- . | tr '\0' '\n')
+  done < <(named_files .)
   [ "${#configs[@]}" -gt 0 ] || return 0
   path="$(pwd -P)/${configs[0]}"
   home="$(playwright_home "${path%/*}" "$(git rev-parse --show-toplevel)")"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 
 test_repo_tools() {
   mac_only test_repo_tools || return 0
@@ -29,8 +29,7 @@ test_root_format() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'if true;then' 'echo   "messy"' 'fi' >"$repo/messy"
-  chmod +x "$repo/messy"
+  saying "$repo/messy" 'set -euo pipefail' 'if true;then' 'echo   "messy"' 'fi'
   printf '%s\n' 'if true;then' 'echo   "sourced"' 'fi' >"$repo/sourced.sh"
   printf '%s\n' '# Notes' '' '#Heading without a space' >"$repo/notes.md"
   expect_fail "$repo/bin/format" --check
@@ -38,9 +37,7 @@ test_root_format() {
   grep -q "sourced.sh" "${LAST_LOG}" || die "format --check skipped a .sh file with no shebang"
   grep -qx "if true;then" "$repo/messy" || die "bin/format --check rewrote the script"
   grep -qx "#Heading without a space" "$repo/notes.md" || die "bin/format --check rewrote the Markdown"
-  mkdir -p "$repo/a/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'true' >"$repo/a/test/run"
-  chmod +x "$repo/a/test/run"
+  shell_app "$repo/a"
   expect_ok "$repo/bin/format" a/test/run
   grep -qE '^  suite +: SKIP$' "${LAST_LOG}" || die "bin/format on an app's file ran the repo-level formatter"
   grep -qx "if true;then" "$repo/messy" || die "bin/format on an app's file rewrote a repo-level script"
@@ -67,9 +64,7 @@ test_root_format() {
   assert_eq "$(row_of suite "$(summary)")" "PASS" "format runs the repo-level formatter"
   grep -qx "if true; then" "$repo/messy" || die "bin/format did not reformat the script"
   grep -qx "if true; then" "$repo/sourced.sh" || die "bin/format did not reformat a .sh file with no shebang"
-  grep -qx "## Heading without a space" "$repo/notes.md" ||
-    grep -qx "# Heading without a space" "$repo/notes.md" ||
-    die "bin/format did not fix the Markdown"
+  grep -qx "# Heading without a space" "$repo/notes.md" || die "bin/format did not fix the Markdown"
 }
 
 run_tests test_root_format test_repo_tools

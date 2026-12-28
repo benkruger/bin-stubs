@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 runs_playwright() {
   bash -c 'set -euo pipefail; cd "$1"; . "$2/workspace.sh"; . "$2/qa.sh"; shift 2; run_playwright "$PWD" "$@"' qa \

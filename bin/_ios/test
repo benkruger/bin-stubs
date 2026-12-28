@@ -5,7 +5,7 @@ set -euo pipefail
 # shellcheck source=../lib/test-options.sh
 . "$here/../lib/test-options.sh"
 refuse_left_out ios "$@"
-packages_check "$root" || exit 1
+packages_check "$root"
 
 runner_options ios swift "$@"
 set -- ${RUNNER_OPTIONS[@]+"${RUNNER_OPTIONS[@]}"}
@@ -17,32 +17,25 @@ coverage_ok() {
 import json, os, sys
 report = json.load(open(sys.argv[1]))
 whole = sys.argv[2] == "1"
-required = [s for s in os.environ.get("REQUIRED_SOURCES", "").split("\n") if s]
+required = [s for s in os.environ["REQUIRED_SOURCES"].split("\n") if s]
 checked = 0
-files = []
-if "targets" in report:
-    for target in report["targets"]:
-        name = target.get("name", "")
-        if name.endswith(".xctest"):
-            continue
-        files.extend(target.get("files", []))
+xcode = "targets" in report
+if xcode:
+    files = [f for target in report["targets"] if not target["name"].endswith(".xctest") for f in target["files"]]
 else:
-    files = report["data"][0].get("files", [])
+    files = report["data"][0]["files"]
 roots = [r.rstrip("/") + "/" for r in sys.argv[3:5]]
-roots += [os.path.realpath(r).rstrip("/") + "/" for r in sys.argv[3:5]]
 bad = []
 for f in files:
-    name = f.get("path") or f.get("filename")
+    name = f["path" if xcode else "filename"]
     rel = next((n[len(r):] for n in (name, os.path.realpath(name)) for r in roots if n.startswith(r)), None)
     if rel is None or rel.startswith(("Tests/", ".build/")):
         continue
-    summary = f.get("summary", {})
-    lines = summary.get("lines", {})
-    count = lines.get("count", 0)
-    covered = lines.get("covered", 0)
-    pct = f.get("lineCoverage")
-    if pct is None:
-        pct = covered / count
+    if xcode:
+        pct = f["lineCoverage"]
+    else:
+        lines = f["summary"]["lines"]
+        pct = lines["covered"] / lines["count"]
     checked += 1
     if pct < 1:
         bad.append(f"{name}: {int(float(pct) * 100)}%")
@@ -98,18 +91,10 @@ for binary in "${binaries[@]}"; do
   [ ! -d "$binary.dSYM" ] || mv "$binary.dSYM" "$binary.dSYM.aside"
 done
 coverage="$(tmp_file bin-ios-coverage)"
-cov_rc=0
-roots="$(perl -e 'print join "|", map { quotemeta } @ARGV' "$(pwd -P)" "$PWD")"
-xcrun llvm-cov export "${binaries[0]}" ${objects[@]+"${objects[@]}"} -instr-profile "$prof" -format=text \
-  "-ignore-filename-regex=^($roots)/(Tests|\.build)/" >"$coverage" || cov_rc=$?
+xcrun llvm-cov export "${binaries[0]}" ${objects[@]+"${objects[@]}"} -instr-profile "$prof" -format=text >"$coverage"
 for binary in "${binaries[@]}"; do
   [ ! -d "$binary.dSYM.aside" ] || mv "$binary.dSYM.aside" "$binary.dSYM"
 done
-if [ "$cov_rc" -ne 0 ]; then
-  echo "bin/test: llvm-cov could not export the coverage" >&2
-  exit 1
-fi
-cov_ok=0
 required=""
 if [ "$whole" -eq 1 ]; then
   required="$(jq -r '.targets as $targets
@@ -120,5 +105,4 @@ if [ "$whole" -eq 1 ]; then
     | $targets[] | select(.module_type == "SwiftTarget" and (.type | IN("library", "executable", "macro"))
       and (.name | IN($linked[]) | not)) | .path' <<<"$package")"
 fi
-coverage_ok "$coverage" "$required" || cov_ok=$?
-exit "$cov_ok"
+coverage_ok "$coverage" "$required"

@@ -3,6 +3,10 @@
 # shellcheck source=../../lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
+only_short_coverage() {
+  [ "$1" -eq 2 ] && awk '$2 == "runs," { line = $0 } END { exit !(line ~ / 0 failures, 0 errors,/) }' "$2"
+}
+
 coverage_home() {
   local dir
   dir="$(tmp_dir bin-rails-coverage)"

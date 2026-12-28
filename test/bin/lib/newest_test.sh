@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load newest xcode
 
 in_newest() {
@@ -141,15 +141,12 @@ EOF
 
 test_gem_newest() {
   say "gems move past their ranges to their newest version, but for one a check holds back"
-  local repo app stubs="$WORK/gem-newest-stubs" bundler
+  local repo app
   repo="$(new_repo)"
   keep "$repo"
   app="$repo/shop"
-  bundler="$(command -v bundle)"
-  mkdir -p "$app" "$stubs"
+  mkdir -p "$app"
   hold_back "$repo" rake
-  printf '%s\n' '#!/usr/bin/env bash' "[ \"\$1\" = exec ] || exec \"$bundler\" \"\$@\"" >"$stubs/bundle"
-  chmod +x "$stubs/bundle"
   cat >"$app/Gemfile" <<'EOF'
 # frozen_string_literal: true
 
@@ -163,7 +160,7 @@ gem 'tilt', '>= 1.0'
 gem "thor", "< 1.2", require: false
 gem 'tzinfo', '~> 2.0'
 EOF
-  expect_ok env BUNDLE_PATH="$WORK/gems" PATH="$stubs:$PATH" APP_DIR="$app" "$BIN_STUBS/bin/_rails/dependencies"
+  expect_ok env BUNDLE_PATH="$WORK/gems" APP_DIR="$app" "$BIN_STUBS/bin/_rails/dependencies"
   ranges_match "$app/Gemfile" "^gem 'base64', require: false" "^gem 'mustermann', '~> ([2-9]|[1-9][0-9])\." \
     "^gem 'rack', '~> ([3-9]|[1-9][0-9])\." "^gem 'rake', '12\.3\.3'" "^gem 'tilt', '>= 1\.0'" \
     '^gem "thor", "~> [0-9.]+", require: false' "^gem 'tzinfo', '~> "
@@ -171,6 +168,7 @@ EOF
 }
 
 test_swift_newest() {
+  mac_only test_swift_newest || return 0
   say "Swift packages move past their ranges to their newest version, or stay as they were when that fails"
   local repo app name
   repo="$(new_repo)"
@@ -208,6 +206,4 @@ EOF
     'newest-Held", from: "1\.0\.0"' 'newest-Same", from: "1\.0\.0"'
 }
 
-tests=(test_npm_newest test_python_newest test_rust_newest test_gem_newest)
-! on_mac || tests+=(test_swift_newest)
-run_tests "${tests[@]}"
+run_tests test_npm_newest test_python_newest test_rust_newest test_gem_newest test_swift_newest

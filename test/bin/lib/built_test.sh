@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load seeds
 
 built_report() {
@@ -10,8 +10,7 @@ built_report() {
     : >"$PASSES_REPORT_TO"
     # shellcheck source=../../bin/lib/built.sh
     . "$BIN_STUBS/bin/lib/built.sh"
-    STEP_PIDS=()
-    STEP_PIDS+=("$@")
+    STEP_PIDS=("$@")
     built_check "$WORK/app/out" "$WORK/app/lock" "$WORK/app/absent"
     built_save
     cat "$PASSES_REPORT_TO"
@@ -54,7 +53,7 @@ built_case() {
   printf 'one\n' >"$app/notes.md"
   expect_ok "$repo/bin/ci" "$lang"
   grep -q "^$host alone " "$app/.ci-timeout" || die "$lang: a run on built packages was not recorded"
-  printf '%s 1 1\n' "$host" >"$app/.ci-timeout"
+  printf '%s alone 1\n' "$host" >"$app/.ci-timeout"
   rm -r "${app:?}/$out"
   printf 'two\n' >"$app/notes.md"
   printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$repo/bin/_ci-timeout"

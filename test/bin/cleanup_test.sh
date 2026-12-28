@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 
 test_cleanup() {
   say "bin/cleanup removes the branch it is given, once its work is in main, and no other"
@@ -9,6 +9,7 @@ test_cleanup() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
+  stub_suite "$repo"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "bin"
   run_log "$repo/bin/cleanup"

@@ -95,7 +95,7 @@ bin/test: Playwright never runs e2e/old.spec.js:1; remove the setting that leave
 }
 
 mocha_stub() {
-  mkdir -p "$1/node_modules/mocha/lib/cli" "$1/node_modules/.bin"
+  mkdir -p "$1/node_modules/mocha/lib/cli"
   printf '{ "name": "mocha", "version": "12.0.3" }\n' >"$1/node_modules/mocha/package.json"
   printf '%s\n' 'const { readFileSync } = require("node:fs");' \
     'const config = JSON.parse(readFileSync("mocha.settings", "utf8"));' \
@@ -104,8 +104,7 @@ mocha_stub() {
     'if (config.module) Object.assign(config, require(process.cwd() + "/" + config.module).default);' \
     'exports.loadOptions = (argv) => { if (config.broken) throw new Error("bad YAML\nat line 1"); return { timeout: 2000, ...config, ...(process.env.CI ? config.ci : {}), ...(argv.includes("-t") ? { timeout: argv[argv.indexOf("-t") + 1] } : {}) }; };' \
     >"$1/node_modules/mocha/lib/cli/options.cjs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exec node --test "$@"' >"$1/node_modules/.bin/mocha"
-  chmod +x "$1/node_modules/.bin/mocha"
+  saying "$1/node_modules/.bin/mocha" 'exec node --test "$@"'
   printf '{}\n' >"$1/mocha.settings"
 }
 
@@ -115,13 +114,19 @@ data_plants() {
   printf '\000\001' >"$1/src/logo.png"
   printf 'User-agent: *\n' >"$1/public/robots.txt"
   printf 'name,rate\n' >"$1/e2e/fixtures/roster.csv"
-  printf 'plain text\n' >"$1/src/pages/notes.txt"
+  printf 'plain text\n' | tee "$1/notes.txt" >"$1/src/pages/notes.txt"
+  printf '# Notes\n\n#Heading\n' >"$1/NOTES.md"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo deployed' >"$1/deploy"
+  printf '%s\n' 'helper() {' '  echo hi' '}' >"$1/helpers.sh"
 }
 
 data_checked() {
   ! grep -qE "favicon\.ico|logo\.png|robots\.txt|roster\.csv" "${LAST_LOG}" || die "$2 lint failed a file that is not code"
   grep -q "src/pages/notes.txt: no formatter" "${LAST_LOG}" || die "$2 lint let a text file among the sources through"
-  rm -r "$1/public" "$1/e2e" "$1/src/pages" "$1/src/logo.png"
+  grep -q "^notes.txt: no formatter" "${LAST_LOG}" || die "$2 lint let a file with no formatter through"
+  ! grep -q "NOTES.md" "${LAST_LOG}" || die "$2 lint linted Markdown the guards lint"
+  ! grep -qE "(deploy|helpers\.sh): no" "${LAST_LOG}" || die "$2 lint held a bash script to its own tools"
+  rm -r "$1/public" "$1/e2e" "$1/src/pages" "$1/src/logo.png" "$1/notes.txt" "$1/NOTES.md" "$1/deploy" "$1/helpers.sh"
 }
 
 script_comments() {

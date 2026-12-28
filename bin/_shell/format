@@ -5,13 +5,8 @@ set -euo pipefail
 # shellcheck source=lib/scripts.sh
 . "$here/lib/scripts.sh"
 
-read_paths "$@"
-files=()
-listing="$(app_listing)"
-while IFS= read -r path; do
-  files+=("$path")
-done < <(printf '%s\n' "$listing" | shell_scripts)
-[ "${#files[@]}" -gt 0 ] || exit 0
+list_files shell_script "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
 mode=-w
 ! check_only || mode=-d
-shfmt -i 2 -ci "$mode" "${files[@]}"
+shfmt -i 2 -ci "$mode" "${FILES[@]}"

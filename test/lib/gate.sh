@@ -4,7 +4,7 @@ gate_repo() {
   local repo
   repo="$(new_repo)"
   mkdir -p "$repo/bin/_x/lib" "$repo/app"
-  copy_dir "$BIN_STUBS/bin/lib" "$repo/bin/lib"
+  clone_dir "$BIN_STUBS/bin/lib" "$repo/bin/lib"
   printf '%s\n' "$repo"
 }
 
@@ -25,7 +25,6 @@ twins_repo() {
 . "$here/../lib/c8.sh"
 is_source() { [[ "$1" == src/*.x ]]; }
 is_test() { [[ "$1" == tests/*.x ]]; }
-is_stray_test() { return 1; }
 test_for_source() { echo "tests/${1#src/}"; }
 source_for_test() { echo "src/${1#tests/}"; }
 sources_of_twin() { source_for_test "$1"; }

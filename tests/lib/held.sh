@@ -17,16 +17,14 @@ held_ranges() {
 }
 
 held_back() {
-  local path name range own=$'\n'
+  local path name range known
+  known=$'\n'"$(held_packages)"$'\n'
   for path in "$@"; do
-    case "/$path" in
-      */package.json) own+="$(jq -r '.name // empty' "$path")"$'\n' ;;
-    esac
+    [[ "/$path" != */package.json ]] || known+="$(jq -r '.name // empty' "$path")"$'\n'
   done
   for path in "$@"; do
     while IFS=$'\t' read -r name range; do
-      [[ "$own" != *$'\n'"$name"$'\n'* ]] || continue
-      ! grep -qsxF -- "pins=$name" checks/* || continue
+      [[ "$known" != *$'\n'"$name"$'\n'* ]] || continue
       echo "$path: holds $name at $range; say why in a file in checks/ with the line pins=$name, or let bin/dependencies move it"
     done < <(held_ranges "$path")
   done

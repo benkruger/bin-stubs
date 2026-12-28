@@ -36,7 +36,7 @@ xcode_scheme() {
 }
 
 xcode_left_out() {
-  local container="${XCODE_ARGS[1]}" scheme project plan named projects=()
+  local container="${XCODE_ARGS[1]}" scheme project plan named
   named="$(xcode_schemes "$container" | while IFS= read -r scheme; do
     perl -ne 'print "$1\n" while /\bBlueprintName\s*=\s*"([^"]*)"/g' "$scheme"
     while IFS= read -r plan; do
@@ -45,10 +45,7 @@ xcode_left_out() {
     done < <(perl -ne 'print "$1\n" while /\breference\s*=\s*"container:([^"]*)"/g' "$scheme")
   done)"
   [ -n "$named" ] || return 0
-  while IFS= read -r project; do
-    projects+=("$project")
-  done < <(xcode_projects "$container")
-  for project in ${projects[@]+"${projects[@]}"}; do
+  xcode_projects "$container" | while IFS= read -r project; do
     plutil -convert json -o - "$project/project.pbxproj"
   done | jq -rs --arg named "$named" '
     def file: (.path // .name // "") | split("/") | last;

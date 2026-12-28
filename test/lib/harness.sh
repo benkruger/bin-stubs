@@ -12,11 +12,11 @@ spin_label() {
 
 stop_spin() {
   local mark="${1:-}"
-  if [ -n "${SPIN_PID:-}" ]; then
+  if [ -n "$SPIN_PID" ]; then
     kill "$SPIN_PID" 2>/dev/null || true
     wait "$SPIN_PID" 2>/dev/null || true
     SPIN_PID=
-    if [ -n "$mark" ] && [ -n "${SAY:-}" ]; then
+    if [ -n "$mark" ]; then
       if [ -t 1 ]; then
         printf '\rbin/ci: %s %s\033[K\n' "$SAY" "$mark"
       else
@@ -40,12 +40,12 @@ say() {
 die() {
   stop_spin "✗"
   echo "FAIL: ${SAY:-suite}: $*" >&2
-  if [ -n "${LAST_LOG:-}" ] && [ -f "${LAST_LOG}" ]; then
+  if [ -f "${LAST_LOG:-}" ]; then
     echo "----- log -----" >&2
     cat "${LAST_LOG}" >&2
   fi
   local kept
-  if [ -n "${KEEP:-}" ] && [ -d "$KEEP" ] && kept="$(BIN_TMP_HOME="$FIXTURE_HOME" tmp_keep fixture)" && mv "$KEEP" "$kept/"; then
+  if [ -d "${KEEP:-}" ] && kept="$(BIN_TMP_HOME="$FIXTURE_HOME" tmp_keep fixture)" && mv "$KEEP" "$kept/"; then
     echo "fixture: $kept/${KEEP##*/}" >&2
   fi
   exit 1
@@ -54,7 +54,7 @@ die() {
 keep() { KEEP="$1"; }
 
 run_log() {
-  LAST_LOG="$(mktemp "${WORK:?}/run-log.XXXXXX")"
+  LAST_LOG="$(mktemp "$WORK/run-log.XXXXXX")"
   if "$@" >"${LAST_LOG}" 2>&1; then
     LAST_RC=0
   else
@@ -74,21 +74,25 @@ assert_eq() {
   [ "$1" = "$2" ] || die "expected [$2] got [$1]${3:+ — $3}"
 }
 
-row_of() {
-  awk -v n="$1" '$1 == n { gsub(/\r/, "", $3); print $3; exit }' <<<"$2"
+row_of() { awk -v n="$1" '$1 == n { print $3; exit }' <<<"$2"; }
+
+saying() {
+  mkdir -p "${1%/*}"
+  printf '%s\n' '#!/usr/bin/env bash' "${@:2}" >"$1"
+  chmod +x "$1"
 }
 
-copy_dir() {
-  mkdir -p "$2"
-  cp -cR "$1/." "$2/" 2>/dev/null || cp -R "$1/." "$2/"
+answering() {
+  saying "$1/$2" "if [ \"\${1:-}\" = \"$3\" ]; then" "  $4" '  exit 0' 'fi' "exec \"$(command -v "$2")\" \"\$@\""
 }
 
 clone_dir() {
   perl -e 'exit($^O eq "darwin" && syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 ? 0 : 1)' "$1" "$2" 2>/dev/null ||
-    cp -cR "$1" "$2" 2>/dev/null || cp -R "$1" "$2"
+    cp -R "$1" "$2"
 }
 
 SHIPPED="${BASH_SOURCE[0]%/*}/../.."
+export LANGUAGES=(typescript svelte javascript python rails rust ios shell)
 
 listed() {
   local wanted="$1" langs=" every ${*:2} " sum mode group target source
@@ -141,11 +145,11 @@ prime_repo() {
 }
 
 stub_suite() {
-  mkdir -p "$1/tests"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$1/tests/run"
-  cp "$1/tests/run" "$1/tests/guards"
-  chmod +x "$1/tests/run" "$1/tests/guards"
+  saying "$1/tests/run" 'set -euo pipefail'
+  saying "$1/tests/guards" 'set -euo pipefail'
 }
+
+shell_app() { saying "$1/test/run" "echo \"ran ${1##*/} with: \$*\""; }
 
 stub_npm_install() {
   mkdir -p "$1/node_modules"
@@ -157,7 +161,7 @@ clean_audits() {
   local tool real
   mkdir -p "$WORK/audits"
   for tool in uv cargo bundle; do
-    real="$(command -v "$tool")" || continue
+    real="$(command -v "$tool")"
     cat >"$WORK/audits/$tool" <<EOF
 #!/usr/bin/env bash
 case "\${REAL_AUDIT:-} \$* " in
@@ -182,7 +186,7 @@ EOF
 
 shipped_shellcheck() {
   local real
-  real="$(command -v shellcheck)" || return 0
+  real="$(command -v shellcheck)"
   mkdir -p "$WORK/shellcheck"
   cat >"$WORK/shellcheck/shellcheck" <<STUB
 #!/usr/bin/env bash
@@ -236,6 +240,7 @@ sweep_work() {
 }
 
 ALONE=(env -u BIN_TMP_HOME -u BIN_TMP_RUN -u BIN_TMP_OWNER)
+export OWN_GROUP=(perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV")
 
 alone() { "${ALONE[@]}" "$@"; }
 
@@ -278,8 +283,7 @@ start_work() {
     lists="$WORK"
     shipped_lists "$SHIPPED" "$lists"
   fi
-  LISTED="$WORK/listed"
-  [ "$lists" = "$WORK" ] || cp "$lists/listed" "$LISTED"
+  LISTED="$lists/listed"
   REPO_ATTRIBUTES="$(<"$lists/attributes")"
   REPO_IGNORE="$(<"$lists/ignore")"
   export NODE_COMPILE_CACHE="$WORK/node-compile-cache"
@@ -290,11 +294,17 @@ start_work() {
   trap 'echo "FAIL: ${SAY:-suite}: line $LINENO exited $?: $BASH_COMMAND" >&2' ERR
 }
 
-new_repo() {
+empty_repo() {
   local d
   d="$(mktemp -d "$WORK/repo.XXXXXX")"
   git -C "$d" init -q -b main
   printf '[user]\n\temail = bin-stubs@example.com\n\tname = bin-stubs\n' >>"$d/.git/config"
+  printf '%s\n' "$d"
+}
+
+new_repo() {
+  local d
+  d="$(empty_repo)"
   printf '%s\n' "$REPO_IGNORE" vendor/ .bundle/ >"$d/.gitignore"
   printf '%s\n' "$REPO_ATTRIBUTES" >"$d/.gitattributes"
   git -C "$d" add .gitignore .gitattributes

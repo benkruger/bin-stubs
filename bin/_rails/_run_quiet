@@ -11,7 +11,6 @@ QUIET_LOGS=()
 
 quiet_together() {
   knob tools
-  POOL=0
   if [ "$KNOB" -gt 0 ]; then
     pool_open "$KNOB" "$(tmp_dir run-quiet)/slots"
   fi
@@ -21,11 +20,7 @@ start_quiet() {
   local label="$1" log
   shift
   log="$(tmp_file run-quiet)"
-  if [ "$POOL" -gt 0 ]; then
-    pooled recorded "$log.rc" "$@" >"$log" 2>&1 </dev/null &
-  else
-    recorded "$log.rc" "$@" >"$log" 2>&1 </dev/null &
-  fi
+  start_job "$log" "$@"
   QUIET_PIDS+=("$!")
   QUIET_LABELS+=("$label")
   QUIET_LOGS+=("$log")
@@ -44,10 +39,6 @@ finish_quiet() {
       echo "  ✓ ${QUIET_LABELS[$i]}"
     fi
   done
-  QUIET_PIDS=()
-  QUIET_LABELS=()
-  QUIET_LOGS=()
-  POOL=0
   return "$rc"
 }
 

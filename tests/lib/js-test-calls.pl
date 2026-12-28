@@ -5,42 +5,14 @@ require "$FindBin::Bin/slash-lex.pl";
 
 my $ident = qr/[A-Za-z_\$][\w\$]*/;
 my $hooks = qr/beforeEach|afterEach|beforeAll|afterAll|aroundEach|aroundAll|before|after/;
-my $write = qr/\s*=(?![=>])/;
-my $task_write = qr/task\s*\??\.\s*(?:fails|mode)$write/;
-my %marks = (
-  first => [
-    qr/skip|only|todo|skipIf|runIf|fails|failing|$task_write/,
-    qr/skip|only|todo|skipIf|runIf|fails|failing/, qr/(?!)/,
-  ],
-  all => [
-    qr/skip|fixme|fail|only|todo|skipIf|runIf|fails|failing|expectedStatus$write|$task_write/,
-    qr/skip|fixme|fail|only|todo|skipIf|runIf|fails|failing/, qr/slow|setTimeout/,
-  ],
-  task => [qr/(?:fails|mode)$write/, qr/(?!)/, qr/(?!)/],
-);
+my $marked = qr/skip|only|todo|skipIf|runIf|fails|failing/;
+my $all_marked = qr/$marked|fixme|fail/;
+my %marks = (first => [$marked, qr/(?!)/], all => [$all_marked, qr/slow|setTimeout/]);
 $marks{shared} = $marks{all};
 my $flag = qr/["\x27`]?(?:skip|only|todo|fails)["\x27`]?/;
-my $members = qr/skip|only|todo|skipIf|runIf|fails|failing|fixme|fail|each|for|concurrent|sequential|serial|parallel|shuffle|describe|test|it|suite|step|use|extend|override|scoped|configure|info|slow|setTimeout|$hooks/;
+my $members = qr/$all_marked|each|for|concurrent|sequential|serial|parallel|shuffle|describe|test|it|suite|step|use|extend|override|scoped|configure|info|slow|setTimeout|$hooks/;
 my $spec_file = qr{\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)\z|/test-[^/]*\.[cm]?js\z|/tests/.*\.(?:[cm]?[jt]s|[jt]sx)\z};
 my $context_types = qr/TestInfo|TestStepInfo|TestContext|TaskContext/;
-
-sub split_args {
-  my ($text, $at) = @_;
-  my ($depth, $start, @args) = (1, $at);
-  while ($depth > 0 && $at < length $text) {
-    my $c = substr($text, $at++, 1);
-    if ($c =~ /[\[{(]/) {
-      $depth++;
-    } elsif ($c =~ /[\]})]/) {
-      $depth--;
-    } elsif ($c eq ',' && $depth == 1) {
-      push @args, [$start, $at - 1 - $start];
-      $start = $at;
-    }
-  }
-  push @args, [$start, $at - 1 - $start] if $depth == 0;
-  return @args;
-}
 
 sub close_of {
   my ($blank, $open) = @_;
@@ -66,14 +38,9 @@ sub function_at {
   my $close = close_of($blank, $open);
   return if $close < 0;
   my $after = substr($blank, $close + 1, $limit - $close - 1);
-  my $body;
-  if ($plain) {
-    return unless $after =~ /\A\s*(?::[^{]*?)?(?=\{)/;
-    $body = $close + 1 + $+[0];
-  } else {
-    return unless $after =~ /\A\s*(?::[^=]*?)?=>/;
-    $body = $close + 1 + $+[0];
-  }
+  my $lead = $plain ? qr/\A\s*(?::[^{]*?)?(?=\{)/ : qr/\A\s*(?::[^=]*?)?=>/;
+  return unless $after =~ $lead;
+  my $body = $close + 1 + $+[0];
   my @params = grep { substr($blank, $_->[0], $_->[1]) =~ /\S/ } split_args($blank, $open + 1);
   return (\@params, body_end($blank, $body, $limit));
 }
@@ -88,7 +55,7 @@ sub body_end {
 
 my (%seen, @queue, @prefixes, @tests, $blank, $text, $path, @spans, @pending, @calls);
 my $positive = qr/[1-9][0-9_]*/;
-my $generic = qr/<(?:[^<>()]|<[^<>()]*>)*>/;
+my $generic = qr/(<(?:[^<>=]++|=>?|(?-1))*+>)/;
 
 sub in_test {
   my ($at) = @_;
@@ -109,20 +76,17 @@ sub subject {
 }
 
 sub pattern {
-  my ($open, $marks, $from, $to) = @_;
+  my ($open, $kind) = @_;
   my $close = close_of($blank, $open);
   return if $close < 0;
+  my ($skips, $limits) = @{ $marks{$kind} };
   for my $entry (split_args($blank, $open + 1)) {
     my ($at, $size) = @$entry;
     my $raw = substr($text, $at, $size);
-    if ($raw =~ /\A(\s*)(?:\[\s*)?(["\x27`]?)([\w\$]+)\2\s*\]?\s*(?::\s*(\{|$ident))?/) {
-      my ($lead, $key, $alias, $keys, $limits) = (length $1, $3, $4, @{ $marks{$marks} }[1, 2]);
-      report(skip => $at + $lead) if $key =~ /\A(?:$keys)\z/;
+    if ($raw =~ /\A(\s*)(?:\[\s*)?(["\x27`]?)([\w\$]+)\2/) {
+      my ($lead, $key) = (length $1, $3);
+      report(skip => $at + $lead) if $key =~ /\A(?:$skips)\z/;
       report(limit => $at + $lead) if $key =~ /\A(?:$limits)\z/;
-      if ($key eq 'task' && $marks ne 'task' && (!defined $alias || $alias ne '{')) {
-        my $name = $alias // 'task';
-        subject(qr/\Q$name\E/, 'task', $from, $to);
-      }
     }
   }
 }
@@ -134,7 +98,7 @@ sub param_subjects {
     my ($at, $size) = @{ $params->[$k] };
     my $body = substr($blank, $at, $size);
     if ($body =~ /\A\s*\{/) {
-      pattern($at + $+[0] - 1, $kinds[$k], $from, $to);
+      pattern($at + $+[0] - 1, $kinds[$k]);
     } elsif ($body =~ /\A\s*($ident)/) {
       subject(qr/\Q$1\E/, $kinds[$k], $from, $to);
     }
@@ -143,7 +107,7 @@ sub param_subjects {
 
 sub run_subject {
   my ($re, $kind, $from, $to) = @_;
-  my ($member, undef, $limits) = @{ $marks{$kind} };
+  my ($member, $limits) = @{ $marks{$kind} };
   my $code = substr($blank, $from, $to - $from);
   my $ref = qr/(?<![\w\$.])(?:\(\s*$re(?:\s*!)?(?:\s+as\s+[^()]*?)?\s*\)|$re)\s*!?/;
   while ($code =~ /$ref\s*\??\.\s*(?:$member)(?![\w\$])/g) {
@@ -243,10 +207,8 @@ sub calls {
   my $call = qr/(?<![\w\$.])(?:(?:$pre)\s*\.\s*)?((?:$names_re)(?:\s*\.\s*(?:$members)\b)*|$hooks)\s*(?:$generic\s*)?(`[^`]*`\s*)?\(/;
   my %names;
   while ($blank =~ /$call/g) {
-    my ($chain, $tagged, $open, $start) = ($1, defined $2, $+[0] - 1, $-[0]);
-    my $resume = pos $blank;
-    report(skip => $start) if $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\z/
-      || $chain =~ /\.\s*(?:skip|only|todo|skipIf|runIf|fails|failing|fixme|fail)\s*\./;
+    my ($chain, $tagged, $open, $start) = ($1, defined $3, $+[0] - 1, $-[0]);
+    report(skip => $start) if $chain =~ /\.\s*$all_marked\s*(?:\.|\z)/;
     my ($last) = $chain =~ /(\w+)\s*\z/;
     if ($chain =~ /\.\s*slow\s*\z/) {
       report(limit => $start);
@@ -261,7 +223,6 @@ sub calls {
         ($open, $kind) = ($close + $+[0], $last);
       }
     }
-    pos($blank) = $resume;
     next if $last =~ /\A(?:extend|override|scoped)\z/;
     my @args = split_args($blank, $open + 1);
     my @bodies = map { substr($text, $_->[0], $_->[1]) } @args;
@@ -320,13 +281,9 @@ sub calls {
       }
     }
   }
-  while ($blank =~ /\.\s*(extend|override|scoped|use)\b/g) {
-    my ($member, $resume) = ($1, pos $blank);
-    my $open = after_generic($blank, $resume);
-    pos($blank) = $resume;
-    next unless substr($blank, $open, 1) eq '(';
-    my @args = split_args($blank, $open + 1);
-    for my $arg (@args) {
+  while ($blank =~ /\.\s*(extend|override|scoped|use)\s*$generic?\s*\(/g) {
+    my $member = $1;
+    for my $arg (split_args($blank, $+[0])) {
       my $body = substr($blank, $arg->[0], $arg->[1]);
       if ($body =~ /\A\s*\{/) {
         fixtures($arg->[0] + $+[0] - 1);
@@ -337,22 +294,6 @@ sub calls {
     }
   }
   return keys %names;
-}
-
-sub after_generic {
-  my ($blank, $at) = @_;
-  $at++ while substr($blank, $at, 1) =~ /\s/;
-  return $at unless substr($blank, $at, 1) eq '<';
-  my $depth = 0;
-  while ($at < length $blank) {
-    my $c = substr($blank, $at, 1);
-    $depth++ if $c eq '<';
-    $depth-- if $c eq '>';
-    $at++;
-    last if $depth == 0;
-  }
-  $at++ while substr($blank, $at, 1) =~ /\s/;
-  return $at;
 }
 
 for my $file (@ARGV) {

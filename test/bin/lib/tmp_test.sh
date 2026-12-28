@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 
 tmp_repo() {
   local repo
@@ -43,24 +43,15 @@ tmp_home_of() {
 
 field() { awk -v k="$1" '$1 == k { print $2; exit }' "$2"; }
 
-tmp_root() {
-  if [ -L /tmp ] && [ -d /private/tmp ]; then
-    echo /private/tmp
-  else
-    echo /tmp
-  fi
-}
-
 test_tmp_home() {
   say "bin/lib/tmp.sh gives each checkout one home under the temp root"
-  local repo home base root twin name
-  root="$(tmp_root)"
+  local repo home base twin name
   repo="$(tmp_repo)"
   keep "$repo"
   home="$(tmp_home_of "$repo")"
   base="${home%/*}"
   name="${repo##*/}"
-  [[ "$home" =~ ^$root/$name-[0-9a-f]{8}/main$ ]] || die "the root checkout's home is $home"
+  [[ "$home" =~ ^$TMP_ROOT/$name-[0-9a-f]{8}/main$ ]] || die "the root checkout's home is $home"
   git -C "$repo" worktree add -q -b feature "$repo/.worktrees/feature"
   assert_eq "$(alone "$repo/.worktrees/feature/bin/home")" "$base/feature" "a branch folder's home"
   assert_eq "$(alone "$repo/bin/home" "$repo/.worktrees/feature")" "$base/feature" "a branch folder's home, asked from the root"
@@ -69,7 +60,7 @@ test_tmp_home() {
   twin="$(tmp_home_of "$WORK/twin/${repo##*/}")"
   [ "$twin" != "$home" ] || die "two repos with one name share a home"
   assert_eq "${twin##*/}" "main" "the second repo's home"
-  [[ "${twin%/*}" =~ ^$root/${repo##*/}-[0-9a-f]{8}$ ]] || die "the second repo's home is $twin"
+  [[ "${twin%/*}" =~ ^$TMP_ROOT/${repo##*/}-[0-9a-f]{8}$ ]] || die "the second repo's home is $twin"
 }
 
 run_case() {
@@ -110,7 +101,7 @@ EOF
   ! grep -q '^child-left\|^child-took\|^child-made' "$out" || die "$shell: $(grep '^child-left\|^child-took\|^child-made' "$out")"
   [[ "$(field exit-saw "$out")" == folder.* ]] || die "$shell: the exit work ran after the files were deleted, or not at all"
   assert_eq "$(grep -c '^exit-saw' "$out")" "1" "$shell: times the exit work ran"
-  [ ! -e "${home%/*}" ] || die "$shell: the owner left $(cd "${home%/*}" && find . | tr '\n' ' ')"
+  [ ! -e "${home%/*}" ] || die "$shell: the owner left $(left_in "${home%/*}")"
 }
 
 test_tmp_run() {
@@ -121,8 +112,7 @@ test_tmp_run() {
 
 test_tmp_handed_down() {
   say "a run folder handed down is used only while it is real, under the temp root and its owner runs"
-  local repo home base out="$WORK/handed.out" nest dead case root
-  root="$(tmp_root)"
+  local repo home base out="$WORK/handed.out" nest dead case
   repo="$(tmp_repo)"
   keep "$repo"
   home="$(tmp_home_of "$repo")"
@@ -144,7 +134,7 @@ EOF
   [ ! -e "$base" ] || die "a script under a live run made its own home"
   for case in "$nest/run $dead" "$nest/gone $$" "$HERE/lib $$"; do
     case "$HERE:$case" in
-      "$root"/*:"$HERE"/*) continue ;;
+      "$TMP_ROOT"/*:"$HERE"/*) continue ;;
     esac
     run_log env OUT="$out" BIN_TMP_HOME="$home" BIN_TMP_RUN="${case% *}" BIN_TMP_OWNER="${case##* }" "$repo/bin/show"
     assert_rc 0 "a script handed ${case% *} with owner ${case##* }"
@@ -160,7 +150,7 @@ exec "$here/show"
 EOF
   run_log alone env OUT="$out" "$repo/bin/first"
   assert_rc 0 "a script that hands over with exec"
-  [ ! -e "$base" ] || die "the script a run's owner handed over to left $(cd "$base" && find . | tr '\n' ' ')"
+  [ ! -e "$base" ] || die "the script a run's owner handed over to left $(left_in "$base")"
 }
 
 test_tmp_sweep() {

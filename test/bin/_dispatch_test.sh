@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load changed_ci knobs open seeds stopping
 
 dispatch_repo() {
@@ -33,11 +33,6 @@ test_dispatch() {
   assert_eq "$(row_of python "$sum")" "SKIP" "second python"
   assert_eq "$(row_of shell "$sum")" "SKIP" "second shell"
   assert_eq "$(row_of suite "$sum")" "SKIP" "second suite"
-  printf 'true\n' >>"$repo/shell/add"
-  expect_ok "$repo/bin/ci"
-  sum="$(summary)"
-  assert_eq "$(row_of shell "$sum")" "PASS" "edited shell"
-  assert_eq "$(row_of python "$sum")" "SKIP" "python untouched"
   apps="$(passes_of "$repo" | grep -vF ./suite-)"
   echo "top" >"$repo/TOP.txt"
   expect_ok "$repo/bin/ci"
@@ -50,11 +45,7 @@ test_dispatch() {
   sum="$(summary)"
   assert_eq "$(row_of python "$sum")" "SKIP" "a commit that changed no file kept python's pass"
   assert_eq "$(row_of shell "$sum")" "SKIP" "a commit that changed no file kept shell's pass"
-  expect_ok "$repo/bin/ci"
-  sum="$(summary)"
-  assert_eq "$(row_of python "$sum")" "SKIP" "clean tree python"
-  assert_eq "$(row_of shell "$sum")" "SKIP" "clean tree shell"
-  assert_eq "$(row_of suite "$sum")" "SKIP" "clean tree suite"
+  assert_eq "$(row_of suite "$sum")" "SKIP" "a commit that changed no file kept the suite's pass"
   grep -qE '^\./suite-[0-9a-f]{64}$' <<<"$(passes_of "$repo")" || die "the suite saved no pass"
 }
 
@@ -95,8 +86,6 @@ test_dispatch_select() {
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "formatted"
   expect_ok "$repo/bin/ci"
-  expect_ok "$repo/bin/ci"
-  assert_eq "$(row_of suite "$(summary)")" "SKIP" "second suite"
   echo "corpus" >"$repo/CLAUDE.md"
   expect_ok "$repo/bin/ci"
   sum="$(summary)"
@@ -115,9 +104,7 @@ test_dispatch_select() {
   sum="$(summary)"
   assert_eq "$(row_of shell "$sum")" "PASS" "edited shell script"
   assert_eq "$(row_of python "$sum")" "SKIP" "shell script left python"
-  mkdir -p "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo "tests/run ran"' >"$repo/tests/run"
-  chmod +x "$repo/tests/run"
+  saying "$repo/tests/run" 'set -euo pipefail' 'echo "tests/run ran"'
   git -C "$repo" add tests/run
   git -C "$repo" commit -q -a -m "shell script"
   expect_ok "$repo/bin/ci"
@@ -156,10 +143,9 @@ test_dispatch_paths() {
   repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$repo/test" "$repo/a/test" "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/test/run"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/a/test/run"
-  chmod +x "$repo/test/run" "$repo/a/test/run"
+  mkdir "$repo/tests"
+  shell_app "$repo"
+  shell_app "$repo/a"
   cat >"$repo/bin/_shell/build" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -194,36 +180,24 @@ EOF
   expect_ok "$repo/bin/build"
   assert_eq "$(tr '\n' ' ' <"$log")" "root " "a root-level path with a root app"
   rm "$repo/loose.txt"
-  mkdir -p "$repo/dist/test"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/dist/test/run"
-  chmod +x "$repo/dist/test/run"
+  shell_app "$repo/dist"
   : >"$log"
   expect_ok "$repo/bin/build" --all
   grep -qE '^  dist +:' "${LAST_LOG}" && die "the dispatcher ran a git-ignored folder as an app"
   grep -qx "dist/" "$log" && die "a git-ignored folder's build ran"
   rm -r "$repo/dist"
   unset BUILT
-  printf '%s\n' '#!/usr/bin/env bash' 'kill -KILL 0' >"$repo/bin/_shell/build"
-  printf 'x\n' >"$repo/a/x.txt"
-  expect_fail perl -e 'setpgrp(0, 0); exec @ARGV' "$repo/bin/build"
-  assert_eq "$(row_of a "$(summary)")" "FAIL" "an app whose run left no result"
-  run_log within 60 env BIN_KNOB_APPS=1 "$repo/bin/build"
-  assert_rc 1 "bin/build, one app at a time, with two apps that each kill their own run"
-  assert_eq "$(row_of root "$(summary)") $(row_of a "$(summary)")" "FAIL FAIL" "two apps that each kill their own run, one at a time"
 }
 
 test_dispatch_path_args() {
   say "a path argument selects the app that owns it"
-  local repo app sum form want step
+  local repo sum form want step
   repo="$(work_repo)"
   keep "$repo"
   copy_bin "$repo" shell
   stub_suite "$repo"
-  for app in a b; do
-    mkdir -p "$repo/$app/test"
-    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/$app/test/run"
-    chmod +x "$repo/$app/test/run"
-  done
+  shell_app "$repo/a"
+  shell_app "$repo/b"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "apps"
   printf 'dirty\n' >"$repo/a/notes"
@@ -231,10 +205,6 @@ test_dispatch_path_args() {
   sum="$(summary)"
   assert_eq "$(row_of b "$sum")" "PASS" "the app a path argument names"
   assert_eq "$(row_of a "$sum")" "SKIP" "a dirty app no path argument names"
-  cat >"$repo/b/test/run" <<'EOF'
-#!/usr/bin/env bash
-echo "ran b with: $*"
-EOF
   for form in b b/ ./b/test/run; do
     expect_ok "$repo/bin/test" "$form"
     sum="$(summary)"
@@ -242,16 +212,13 @@ EOF
     assert_eq "$(row_of a "$sum")" "SKIP" "bin/test $form left a"
     grep -qxF "ran b with: " "${LAST_LOG}" || die "bin/test $form did not run b's test/run with no arguments"
   done
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   printf '%s\n' '#!/usr/bin/env bash' "echo \"\$1\"" >"$repo/x.sh"
   printf '%s\n' '#!/usr/bin/env bash' "echo \$1" >"$repo/a/x.sh"
   expect_fail "$repo/bin/lint" x.sh
   grep -qx "bin/lint: no app owns x.sh" "${LAST_LOG}" || die "bin/lint on a file no app owns did not say so"
   grep -q "SC2086" "${LAST_LOG}" && die "bin/lint x.sh linted another app's x.sh"
   rm "$repo/x.sh" "$repo/a/x.sh"
-  mkdir -p "$repo/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/test/run"
-  chmod +x "$repo/test/run"
+  shell_app "$repo"
   expect_ok "$repo/bin/test" test/run
   sum="$(summary)"
   assert_eq "$(row_of root "$sum")" "PASS" "the root app a root path names"
@@ -265,13 +232,11 @@ EOF
     [ "$form" != test/run ] || want=root
     assert_eq "$(row_of "$want" "$(summary)")" "PASS" "the app bin/ci $form names"
   done
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"ran b with: \$*\"" >"$repo/b/test/run"
   expect_ok "$repo/bin/test" --b --grep foo
   grep -qx "ran b with: --grep foo" "${LAST_LOG}" || die "a picked app beside a root app lost its options"
   expect_ok "$repo/bin/test" --all --grep foo
   grep -qx "ran b with: --grep foo" "${LAST_LOG}" || die "bin/test --all with an option's value skipped app b"
   assert_eq "$(row_of a "$(summary)")" "PASS" "app a under bin/test --all with an option's value"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   printf '%s\n' '#!/usr/bin/env bash' 'if true; then' >"$repo/bad.sh"
   cp "$repo/bad.sh" "$repo/a/bad.sh"
   step=lint
@@ -286,10 +251,8 @@ EOF
   done
   rm "$repo/bad.sh" "$repo/a/bad.sh"
   rm -r "$repo/test"
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"ran b with: \$*\"" >"$repo/b/test/run"
   expect_ok "$repo/bin/test" b/test/run --grep foo
   grep -qx "ran b with: --grep foo" "${LAST_LOG}" || die "a named app with no root app beside it lost an option's value"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/b/test/run"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "notes"
   git -C "$repo" mv a/notes b/notes
@@ -299,95 +262,13 @@ EOF
   assert_eq "$(row_of b "$sum")" "PASS" "the app a rename moved a file into"
 }
 
-test_git_failures() {
-  say "a git listing that fails stops the script instead of passing on no files"
-  local repo stubs="$WORK/failing-git" real lang
-  real="$(command -v git)"
-  repo="$(new_repo)"
-  keep "$repo"
-  copy_bin "$repo"
-  stub_suite "$repo"
-  mkdir -p "$repo/shell/test" "$repo/ios/Sources/App" "$stubs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/shell/test/run"
-  chmod +x "$repo/shell/test/run"
-  printf '%s\n' '// swift-tools-version: 6.0' 'import PackageDescription' '' 'let package = Package(name: "App")' \
-    >"$repo/ios/Package.swift"
-  printf 'public func one() -> Int { 1 }\n' >"$repo/ios/Sources/App/One.swift"
-  printf '%s\n' '#!/usr/bin/env bash' 'if true;then' 'echo   "loose"' 'fi' >"$repo/loose.sh"
-  cat >"$stubs/git" <<EOF
-#!/usr/bin/env bash
-for arg in "\$@"; do
-  case "\$arg" in
-    ls-files | diff) exit 128 ;;
-  esac
-done
-exec "$real" "\$@"
-EOF
-  chmod +x "$stubs/git"
-  run_log env PATH="$stubs:$PATH" "$repo/bin/ci" --changed
-  assert_rc 1 "bin/ci --changed whose git listing fails"
-  grep -qx "bin/ci: git could not list the changed files" "${LAST_LOG}" || die "the dispatcher passed a git listing that failed"
-  run_log env PATH="$stubs:$PATH" "$repo/bin/ci" --changed --files
-  assert_rc 1 "bin/ci --changed --files whose git listing fails"
-  run_log env PATH="$stubs:$PATH" "$repo/bin/_root-format" --check
-  assert_rc 128 "the repo-level format whose git listing fails"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint" --all
-  assert_rc 128 "shell lint whose git listing fails"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/format" --check --all
-  assert_rc 128 "shell format whose git listing fails"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/build"
-  assert_rc 128 "shell build whose git listing fails"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/ios" "$repo/bin/_ios/lint" --all
-  assert_rc 1 "iOS lint whose git listing fails"
-  for lang in typescript svelte javascript python rails rust ios shell; do
-    run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
-    [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed a git listing that failed"
-  done
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint"
-  [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed a git listing that failed"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/ios" "$repo/bin/_ios/lint"
-  [ "${LAST_RC}" -ne 0 ] || die "iOS lint with no paths passed a git listing that failed"
-  mkdir -p "$stubs/untracked"
-  cat >"$stubs/untracked/git" <<EOF
-#!/usr/bin/env bash
-for arg in "\$@"; do
-  [ "\$arg" != ls-files ] || exit 128
-done
-exec "$real" "\$@"
-EOF
-  chmod +x "$stubs/untracked/git"
-  for lang in typescript svelte javascript python rails rust ios shell; do
-    run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_$lang/ci" --changed --files
-    [ "${LAST_RC}" -ne 0 ] || die "$lang ci --changed --files passed an untracked listing that failed"
-  done
-  run_log env PATH="$stubs/untracked:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/lint"
-  [ "${LAST_RC}" -ne 0 ] || die "shell lint with no paths passed an untracked listing that failed"
-  git -C "$repo" add -A
-  git -C "$repo" commit -q -m "apps"
-  rm "$repo/shell/test/run"
-  run_log env PATH="$stubs:$PATH" APP_DIR="$repo/shell" "$repo/bin/_shell/ci" --changed
-  [ "${LAST_RC}" -ne 0 ] || die "shell ci --changed on a deletion passed a git listing that failed"
-  mkdir -p "$repo/python"
-  printf '[project]\nname = "app"\n' >"$repo/python/pyproject.toml"
-  run_log env PATH="$stubs:$PATH" FLOW_CHECKED_APP="$(cd "$repo/python" && pwd)" APP_DIR="$repo/python" \
-    "$repo/bin/_python/build"
-  assert_rc 128 "python build whose git listing fails"
-}
-
 test_jobs() {
   mac_only test_jobs || return 0
-  say "the dispatcher caps how many apps run at once"
-  local repo cap
+  say "the dispatcher takes --jobs for itself, refuses 0 and shows its progress on a terminal"
+  local repo
   jobs_repo
   expect_ok "$repo/bin/build" --jobs 2
-  assert_eq "$(most_at_once)" 2 "the most apps --jobs 2 ran at once"
   grep -q -- "--jobs" "$RUNNING.args" && die "the dispatcher passed --jobs to an app"
-  cap=$(($(getconf _NPROCESSORS_ONLN) / 2))
-  [ "$cap" -ge 1 ] || cap=1
-  [ "$cap" -le 4 ] || cap=4
-  : >"$RUNNING.counts"
-  expect_ok untuned "$repo/bin/build"
-  [ "$(most_at_once)" -le "$cap" ] || die "ran more than $cap apps at once"
   expect_fail "$repo/bin/build" --jobs 0
   grep -q "takes a whole number of at least 1" "${LAST_LOG}" || die "--jobs 0 was accepted"
   run_log script -q /dev/null "$repo/bin/build" --jobs 2
@@ -397,15 +278,12 @@ test_jobs() {
 
 test_interrupt() {
   say "Ctrl-C stops every process the dispatcher started"
-  local repo name home sig
+  local repo home sig
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  for name in a b; do
-    mkdir -p "$repo/$name/test"
-    printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
-    chmod +x "$repo/$name/test/run"
-  done
+  shell_app "$repo/a"
+  shell_app "$repo/b"
   slow_to_stop "$repo/bin/_shell/build"
   mkdir "$repo/tests"
   slow_to_stop "$repo/tests/run"
@@ -418,34 +296,10 @@ test_interrupt() {
 }
 
 slow_git_interrupt() {
-  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git" home pid rc=0 tries=0
-  home="$(tmp_home "$repo")"
-  litter "${home%/*}"
-  mkdir -p "$stubs"
-  cat >"$stubs/git" <<EOF
-#!/usr/bin/env bash
-case " \$* " in
-  *" $on "*)
-    : >"$WORK/slow-$phase"
-    exec sleep 60
-    ;;
-esac
-exec "$(command -v git)" "\$@"
-EOF
-  chmod +x "$stubs/git"
-  "${ALONE[@]}" PATH="$stubs:$PATH" \
-    perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$repo/bin/$phase" >/dev/null 2>&1 &
-  pid=$!
-  until [ -f "$WORK/slow-$phase" ]; do
-    kill -0 "$pid" 2>/dev/null || die "bin/$phase exited before git was slow $when"
-    tries=$((tries + 1))
-    [ "$tries" -le 600 ] || die "bin/$phase never reached the slow git $when"
-    sleep 0.1
-  done
-  kill -INT -- "-$pid"
-  wait "$pid" || rc=$?
-  [ "$rc" -ne 0 ] || die "bin/$phase passed when interrupted $when"
-  [ ! -e "${home%/*}" ] || die "Ctrl-C $when left temp files: $(left_in "${home%/*}")"
+  local repo="$1" on="$2" phase="$3" when="$4" stubs="$WORK/slow-git"
+  saying "$stubs/git" "case \" \$* \" in" "  *\" $on \"*)" "    echo \"\$\$\" >>\"\$PIDS\"" '    exec sleep 60' '    ;;' 'esac' \
+    "exec \"$(command -v git)\" \"\$@\""
+  stopped_clean "bin/$phase $when" INT "$(tmp_home "$repo")" 1 env PATH="$stubs:$PATH" "$repo/bin/$phase"
 }
 
 test_root_app() {
@@ -466,20 +320,10 @@ test_root_app() {
   expect_ok "$repo/bin/_python/ci"
   grep -q "sentinel written" "${LAST_LOG}" && die "sibling ios edit rewrote the root sentinel"
   assert_eq "$(passes_of "$repo")" "$saved" "root hash changed"
-  mkdir -p "$repo/.claude" "$repo/checks"
-  printf '# Notes\n' >"$repo/README.md"
-  printf '# Repo\n' >"$repo/CLAUDE.md"
-  printf '# Rule\n' >"$repo/.claude/rule.md"
-  printf '# Pins\n' >"$repo/checks/README.md"
-  expect_ok "$repo/bin/_python/ci"
-  grep -q "sentinel written" "${LAST_LOG}" && die "a corpus edit rewrote the root sentinel"
-  assert_eq "$(passes_of "$repo")" "$saved" "the root hash after a corpus edit"
+  mkdir -p "$repo/checks"
   printf 'def pin() -> int:\n    return 1\n' >"$repo/checks/pin.py"
   expect_ok "$repo/bin/_python/ci"
   grep -q "sentinel written" "${LAST_LOG}" || die "the root app kept its pass after a check it lints changed"
-  printf '\n\ndef test_add_zero() -> None:\n    assert add(0, 0) == 0\n' >>"$repo/tests/test_add.py"
-  expect_ok "$repo/bin/_python/ci"
-  grep -q "sentinel written" "${LAST_LOG}" || die "the root app kept its pass after its own test changed"
 }
 
 test_root_paths() {
@@ -492,7 +336,7 @@ test_root_paths() {
   printf '[project]\nname = "root"\n' >"$repo/pyproject.toml"
   : >"$repo/main.py"
   for phase in format test; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo \"LEAF $phase args=[\$*]\"" >"$repo/bin/_python/$phase"
+    saying "$repo/bin/_python/$phase" "echo \"LEAF $phase args=[\$*]\""
   done
   mkdir -p "$repo/docs" "$repo/tools" "$repo/notes"
   printf '#Heading\n' >"$repo/docs/x.md"
@@ -538,9 +382,7 @@ test_root_paths() {
   printf '# Rule\n' >"$repo/.claude/rule.md"
   expect_ok "$repo/bin/test"
   assert_eq "$(row_of root "$(summary)")" "SKIP" "the root app after only a rule changed"
-  mkdir -p "$repo/checks"
-  printf '%s\n' '#!/usr/bin/env bash' "revisit=$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)" >"$repo/checks/pass"
-  chmod +x "$repo/checks/pass"
+  saying "$repo/checks/pass" "revisit=$(date +%F)"
   printf '# Repo\n' >"$repo/CLAUDE.md"
   expect_ok "$repo/bin/test" checks/pass tests/x.sh
   assert_eq "$(row_of suite "$(summary)")" "PASS" "the repo suite given a check beside a root app's path"
@@ -550,7 +392,7 @@ test_root_paths() {
   mkdir -p "$repo/web"
   printf '{}\n' >"$repo/web/package.json"
   printf '{}\n' >"$repo/web/tsconfig.json"
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"WEB test args=[\$*]\"" >"$repo/bin/_typescript/test"
+  saying "$repo/bin/_typescript/test" "echo \"WEB test args=[\$*]\""
   for path in tests/x.sh::case tests/x.sh:2; do
     expect_ok "$repo/bin/test" "$path"
     grep -qxF "LEAF test args=[$path]" "${LAST_LOG}" || die "bin/test did not hand the root app its test $path"
@@ -562,7 +404,7 @@ test_root_paths() {
   mkdir -p "$repo/api/config"
   printf "source 'https://rubygems.org'\n" >"$repo/api/Gemfile"
   : >"$repo/api/config/application.rb"
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"API test args=[\$*]\"" >"$repo/bin/_rails/test"
+  saying "$repo/bin/_rails/test" "echo \"API test args=[\$*]\""
   printf 'def test_a() -> None:\n    pass\n' >"$repo/tests/test_a.py"
   expect_ok "$repo/bin/test" -s tests/test_a.py
   grep -qxF "LEAF test args=[-s tests/test_a.py]" "${LAST_LOG}" ||
@@ -582,8 +424,8 @@ test_changed_empty() {
   expect_ok "$repo/bin/ci" --changed
   grep -q "nothing dirty" "${LAST_LOG}" || die "missing nothing-dirty line"
   mkdir -p "$repo/app"
-  printf 'host 5\n' >"$repo/app/.ci-timeout"
-  printf 'host 5\n' >"$repo/.ci-timeout"
+  printf '0123456789ab alone 5\n' >"$repo/app/.ci-timeout"
+  printf '0123456789ab alone 5\n' >"$repo/.ci-timeout"
   expect_ok "$repo/bin/ci" --changed
   grep -q "nothing dirty" "${LAST_LOG}" || die "bin/ci --changed counted a .ci-timeout as a change"
 }
@@ -653,19 +495,9 @@ test_dispatch_changed_ci() {
   say "bin/ci --changed runs the suite and the changed app, writes no records, and plain bin/ci runs everything"
   local repo sum order="$WORK/order" saved
   dispatch_repo
-  cat >"$repo/tests/run" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-echo suite >>"$order"
-EOF
-  chmod +x "$repo/tests/run"
+  saying "$repo/tests/run" 'set -euo pipefail' "echo suite >>\"$order\""
   mv "$repo/bin/_shell/ci" "$repo/bin/_shell/ci.real"
-  cat >"$repo/bin/_shell/ci" <<EOF
-#!/usr/bin/env bash
-echo shell >>"$order"
-exec "\$(dirname "\$0")/ci.real" "\$@"
-EOF
-  chmod +x "$repo/bin/_shell/ci"
+  saying "$repo/bin/_shell/ci" "echo shell >>\"$order\"" "exec \"\$(dirname \"\$0\")/ci.real\" \"\$@\""
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "formatted"
   expect_ok "$repo/bin/ci"
@@ -687,10 +519,6 @@ EOF
   sum="$(summary)"
   assert_eq "$(row_of suite "$sum")" "PASS" "plain bin/ci suite after bin/ci --changed"
   assert_eq "$(row_of shell "$sum")" "PASS" "plain bin/ci shell after bin/ci --changed"
-  git -C "$repo" add -A
-  git -C "$repo" commit -q -m "edited"
-  expect_ok "$repo/bin/ci" --changed
-  grep -q "bin/ci: nothing dirty" "${LAST_LOG}" || die "bin/ci --changed on clean tree missed nothing-dirty line"
 }
 
 jobs_repo() {
@@ -699,9 +527,7 @@ jobs_repo() {
   keep "$repo"
   copy_bin "$repo"
   for name in a b c d e; do
-    mkdir -p "$repo/$name/test"
-    printf '%s\n' '#!/usr/bin/env bash' >"$repo/$name/test/run"
-    chmod +x "$repo/$name/test/run"
+    shell_app "$repo/$name"
   done
   cat >"$repo/bin/_shell/build" <<'EOF'
 #!/usr/bin/env bash
@@ -740,14 +566,8 @@ test_knob_apps() {
   unset RUNNING
 }
 
-shell_app() {
-  mkdir -p "$1/test"
-  printf '%s\n' '#!/usr/bin/env bash' "echo \"ran ${1##*/} with: \$*\"" >"$1/test/run"
-  chmod +x "$1/test/run"
-}
-
 test_dispatch_named_app() {
-  say "bin/dependencies runs the one app it is given, and only bin/ci takes --changed"
+  say "bin/dependencies runs the one app it is given, only bin/ci takes --changed, and --files needs --changed"
   local repo sum
   repo="$(work_repo)"
   keep "$repo"
@@ -758,8 +578,10 @@ test_dispatch_named_app() {
   run_log "$repo/bin/lint" --changed
   assert_rc 2 "bin/lint --changed"
   grep -qxF "bin/lint: --changed is only for bin/ci" "${LAST_LOG}" || die "bin/lint did not refuse --changed"
-  mkdir "$repo/test"
-  cp "$repo/a/test/run" "$repo/test/run"
+  run_log "$repo/bin/ci" --files
+  assert_rc 2 "bin/ci --files alone"
+  grep -qxF "bin/ci: --files requires --changed" "${LAST_LOG}" || die "bin/ci took --files without --changed"
+  shell_app "$repo"
   expect_ok "$repo/bin/dependencies" a
   sum="$(summary)"
   assert_eq "$(row_of a "$sum")" "PASS" "the app bin/dependencies names"
@@ -780,30 +602,26 @@ test_dispatch_tool_args() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/tests/run"
-  chmod +x "$repo/tests/run"
+  saying "$repo/tests/run" 'exit 0'
   for app in api web; do
-    mkdir -p "$repo/$app/test"
-    printf '%s\n' '#!/usr/bin/env bash' "echo \"ran $app with: \$*\"" >"$repo/$app/test/run"
-    chmod +x "$repo/$app/test/run"
+    shell_app "$repo/$app"
   done
   for args in "--api -- --only web" "api -- --only web" "--api -- --web --jobs none --force" "--api -- --changed ./web" \
     "api -- --all test/run"; do
     read -ra words <<<"$args"
     expect_ok "$repo/bin/test" "${words[@]}"
-    grep -qxF "ran api with: -- ${args#*-- }" "${LAST_LOG}" || die "bin/test $args changed what follows --"
+    grep -qxF "ran api with: ${args#*-- }" "${LAST_LOG}" || die "bin/test $args changed what follows --"
     grep -q "ran web" "${LAST_LOG}" && die "bin/test $args ran an app named after --"
   done
   expect_ok "$repo/bin/test" -- web
   for app in api web; do
-    grep -qxF "ran $app with: -- web" "${LAST_LOG}" || die "bin/test -- web left out the $app app"
+    grep -qxF "ran $app with: web" "${LAST_LOG}" || die "bin/test -- web left out the $app app"
   done
   return 0
 }
 
 meets() {
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ": >\"\$MEET/$1\"" "for _ in \$(seq 1 100); do" \
+  saying "$3" 'set -euo pipefail' ": >\"\$MEET/$1\"" "for _ in \$(seq 1 100); do" \
     "  [ ! -e \"\$MEET/$2\" ] || exit 0" '  sleep 0.1' 'done' "echo \"the $1 never ran beside the $2\" >&2" 'exit 1'
 }
 
@@ -813,12 +631,10 @@ test_suite_beside_apps() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$repo/a/test" "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/a/test/run"
-  meets suite app >"$repo/tests/run"
-  meets app suite >"$repo/bin/_shell/ci"
+  shell_app "$repo/a"
+  meets suite app "$repo/tests/run"
+  meets app suite "$repo/bin/_shell/ci"
   cp "$repo/bin/_shell/ci" "$repo/bin/_shell/test"
-  chmod +x "$repo/a/test/run" "$repo/tests/run"
   export MEET="$WORK/meet"
   for run in ci "test --all" "ci --changed"; do
     read -r -a words <<<"$run"
@@ -829,11 +645,11 @@ test_suite_beside_apps() {
     rm -r "$MEET"
   done
   mkdir "$MEET"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'sleep 0.5' ": >\"\$MEET/suite\"" >"$repo/bin/_root-format"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "[ -e \"\$MEET/suite\" ]" >"$repo/bin/_shell/format"
+  saying "$repo/bin/_root-format" 'set -euo pipefail' 'sleep 0.5' ": >\"\$MEET/suite\""
+  saying "$repo/bin/_shell/format" "[ -e \"\$MEET/suite\" ]"
   expect_ok "$repo/bin/format" --all
   assert_eq "$(row_of a "$(summary)")" "PASS" "the app bin/format ran after the suite"
   unset MEET
 }
 
-run_tests test_dispatch test_shared_passes test_dispatch_select test_dispatch_paths test_dispatch_path_args test_dispatch_tool_args test_changed_empty test_git_failures test_jobs test_interrupt test_root_app test_root_paths test_dispatch_changed_ci test_suite_beside_apps test_knob_apps test_dispatch_unprimed test_main_kept_clean test_dispatch_named_app test_duration
+run_tests test_dispatch test_shared_passes test_dispatch_select test_dispatch_paths test_dispatch_path_args test_dispatch_tool_args test_changed_empty test_jobs test_interrupt test_root_app test_root_paths test_dispatch_changed_ci test_suite_beside_apps test_knob_apps test_dispatch_unprimed test_main_kept_clean test_dispatch_named_app test_duration

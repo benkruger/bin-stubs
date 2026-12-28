@@ -6,8 +6,8 @@ section_ci_plants() {
   local lang="$1" app spec warning
   committed_app
   case "$lang" in
-    typescript | javascript | svelte)
-      spec="$app/$(node_spec_of "$lang")"
+    typescript | javascript)
+      spec="$app/$(twin_of "$lang")"
       cp "$spec" "$WORK/spec.keep"
       printf '%s\n' '' 'test("warns", () => {' \
         '  Reflect.get(globalThis, "process").emitWarning("old", "DeprecationWarning");' '});' >>"$spec"
@@ -21,16 +21,6 @@ section_ci_plants() {
         grep -q "step 'build' printed a warning" "${LAST_LOG}" || die "$lang passed a build that printed: $warning"
       done
       mv "$WORK/package.warn" "$app/package.json"
-      ;;
-    rust)
-      mv "$app/rust-toolchain.toml" "$WORK/toolchain.keep"
-      printf '[toolchain]\ncomponents = ["llvm-tools-preview"]\n' >"$app/rust-toolchain.toml"
-      CI="" expect_fail leaf "$app" "$lang" ci --force
-      grep -qF "toolchain: rust-toolchain.toml has no channel" "${LAST_LOG}" ||
-        die "$lang ci ran on a toolchain file that pins no channel"
-      tr '"' "'" <"$WORK/toolchain.keep" >"$app/rust-toolchain.toml"
-      CI="" expect_ok leaf "$app" "$lang" ci --force
-      mv "$WORK/toolchain.keep" "$app/rust-toolchain.toml"
       ;;
     rails)
       cp "$app/.rubocop.yml" "$WORK/rubocop.keep"

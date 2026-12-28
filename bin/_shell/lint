@@ -7,29 +7,21 @@ set -euo pipefail
 # shellcheck source=lib/scripts.sh
 . "$here/lib/scripts.sh"
 
-files=()
-listing="$(shell_listing "$@")"
-while IFS= read -r path; do
-  files+=("$path")
-done < <(printf '%s\n' "$listing" | shell_scripts)
-if [ "${#files[@]}" -eq 0 ]; then
-  exit 0
-fi
+list_files shell_script "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
 
 knob batches
 jobs="$KNOB"
-size=$(((${#files[@]} + jobs - 1) / jobs))
+size=$(((${#FILES[@]} + jobs - 1) / jobs))
 reports="$(tmp_dir bin-shell-lint)"
 pids=()
-for ((i = 0; i < ${#files[@]}; i += size)); do
-  recorded "$reports/${#pids[@]}.rc" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR "${files[@]:i:size}" >"$reports/${#pids[@]}" 2>&1 &
+for ((i = 0; i < ${#FILES[@]}; i += size)); do
+  recorded "$reports/${#pids[@]}.rc" env -u SHELLCHECK_OPTS shellcheck -x -P SCRIPTDIR "${FILES[@]:i:size}" >"$reports/${#pids[@]}" 2>&1 &
   pids+=("$!")
 done
 rc=0
 for i in "${!pids[@]}"; do
-  code=0
-  job_passed "$reports/$i.rc" "${pids[$i]}" || code=$?
-  [ "$code" -le "$rc" ] || rc="$code"
+  job_passed "$reports/$i.rc" "${pids[$i]}" || rc=1
   cat "$reports/$i"
 done
 exit "$rc"

@@ -26,6 +26,11 @@ set_language() {
     *.dart) language=dart ;;
     *.ex | *.exs) language=elixir ;;
     *.scala) language=scala ;;
+    *.hs) language=haskell ;;
+    *.jl) language=julia ;;
+    *.r | *.R) language=r ;;
+    *.vb) language="visual basic" ;;
+    *.zig) language=zig ;;
     *) language="" ;;
   esac
 }
@@ -66,5 +71,5 @@ new_languages() {
     [[ "$text" =~ $PASTED ]]
     set_language "${BASH_REMATCH[2]:-python}"
     new_language "$path:$line"
-  done < <(grep_scan "pasted program" -nHE "$PASTED" -- "${shell_files[@]}")
+  done < <(grep_scan -nHE "$PASTED" -- "${shell_files[@]}")
 }

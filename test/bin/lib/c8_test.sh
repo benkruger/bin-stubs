@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load gate
 
 test_c8() {
@@ -13,7 +13,7 @@ test_c8() {
   expect_ok env APP_DIR="$app" SUMMARY="$summary" "$repo/bin/_x/test" --all
   run_log env APP_DIR="$app" SUMMARY="${summary//: 100/: 50}" "$repo/bin/_x/test" --all
   assert_rc 1 "a source below 100%"
-  grep -qF "bin/test: src/one.x at 50.00 functions, 50.00 lines" "${LAST_LOG}" || die "a source below 100% was not named"
+  grep -qF "bin/test: src/one.x at 50 functions, 50 lines" "${LAST_LOG}" || die "a source below 100% was not named"
 }
 
 run_tests test_c8

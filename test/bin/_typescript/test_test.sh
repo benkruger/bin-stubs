@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load language language_cases node_sources seeds test_plants
 
 root_sources() {
-  local app="$1" lang="$2" ext=js dir
-  [ "$lang" != typescript ] || ext=ts
+  local app="$1" lang="$2" ext=ts dir
   doubling "$app/server.$ext"
   no_twin_for "$app" "$lang" "server.$ext" "tests/server.test.$ext" --all
   no_twin_for "$app" "$lang" "server.$ext" "tests/server.test.$ext" "server.$ext"
@@ -19,12 +18,6 @@ root_sources() {
   expect_fail leaf "$app" "$lang" test --all
   grep -q "^bin/test: server.$ext at .* (need 100% each)" "${LAST_LOG}" || die "$lang test passed a root source below the bar"
   rm "$app/tests/server.test.$ext"
-  if [ "$lang" != typescript ]; then
-    doubling_twin "$app/server.test.$ext" "./server.$ext" "$lang"
-    holds_sources "$app" "$lang" 2 --all
-    holds_sources "$app" "$lang" 1 "server.test.$ext"
-    rm "$app/server.test.$ext"
-  fi
   doubling_twin "$app/tests/server.test.$ext" "../server.$ext" "$lang"
   mkdir "$WORK/root-only"
   mv "$app/src" "$WORK/root-only/src"

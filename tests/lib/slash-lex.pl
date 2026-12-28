@@ -9,6 +9,24 @@ sub line_at {
   return (substr($text, 0, $index) =~ tr/\n//) + 1;
 }
 
+sub split_args {
+  my ($text, $at) = @_;
+  my ($depth, $start, @args) = (1, $at);
+  while ($depth > 0 && $at < length $text) {
+    my $c = substr($text, $at++, 1);
+    if ($c =~ /[\[{(]/) {
+      $depth++;
+    } elsif ($c =~ /[\]})]/) {
+      $depth--;
+    } elsif ($c eq ',' && $depth == 1) {
+      push @args, [$start, $at - 1 - $start];
+      $start = $at;
+    }
+  }
+  push @args, [$start, $at - 1 - $start] if $depth == 0;
+  return @args;
+}
+
 sub skip_quoted {
   my ($text, $start, $quote) = @_;
   my $i = $start + 1;
@@ -74,9 +92,10 @@ sub slash_scan {
   };
   my $rust = $path =~ /\.rs\z/;
   my $swift = $path =~ /\.swift\z/;
+  my $raw = $rust ? qr/\Ab?r(#*)(")/ : $swift ? qr/\A(#+)("(?:"")?|\/)/ : qr/(?!)/;
   my $jsx = $path =~ /\.(?:[cm]?jsx?|tsx)\z/;
   my $manifest = $path =~ /(?:\A|\/)Package(?:\@swift-[0-9.]+)?\.swift\z/;
-  if ($text =~ /\A#!/ || ($manifest && $text =~ /\A\/\/ swift-tools-version:/)) {
+  if ($text =~ /\A#!(?!\s*\[)/ || ($manifest && $text =~ /\A\/\/ swift-tools-version:/)) {
     $i = index($text, "\n");
     $hide->(0, $i);
   }
@@ -187,14 +206,8 @@ sub slash_scan {
       my $end = skip_regex($text, $i);
       $hide->($i + 1, substr($text, $end - 1, 1) eq '/' ? $end - 1 : $end);
       $i = $end;
-    } elsif ($rust && $c =~ /[br]/ && ($i == 0 || substr($text, $i - 1, 1) !~ /\w/)
-      && substr($text, $i, 260) =~ /\Ab?r(#*)"/) {
-      my ($close, $open) = ('"' . $1, length $&);
-      my $end = index($text, $close, $i + $open);
-      $end = $end < 0 ? $n : $end + length $close;
-      $hide->($i + $open, $end - length $close);
-      $i = $end;
-    } elsif ($swift && $c eq '#' && substr($text, $i, 260) =~ /\A(#+)("(?:"")?|\/)/) {
+    } elsif ($c =~ /[br#]/ && ($c eq '#' || $i == 0 || substr($text, $i - 1, 1) !~ /\w/)
+      && substr($text, $i, 260) =~ $raw) {
       my ($close, $open) = ($2 . $1, length $&);
       my $end = index($text, $close, $i + $open);
       $end = $end < 0 ? $n : $end + length $close;
@@ -205,18 +218,12 @@ sub slash_scan {
       my $size = $rest =~ /\A'(?:\\(?:u\{[0-9a-fA-F]{1,6}\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'/ ? length $& : 1;
       $hide->($i + 1, $i + $size - 1) if $size > 1;
       $i += $size;
-    } elsif ($swift && substr($text, $i, 3) eq '"""') {
-      my $j = $i + 3;
-      $j += substr($text, $j, 1) eq '\\' ? 2 : 1 while $j < $n && substr($text, $j, 3) ne '"""';
-      $hide->($i + 3, $j);
-      $i = $j < $n ? $j + 3 : $n;
-    } elsif ($rust && $c eq '"') {
-      my $j = $i + 1;
-      while ($j < $n && substr($text, $j, 1) ne '"') {
-        $j += substr($text, $j, 1) eq '\\' ? 2 : 1;
-      }
-      $hide->($i + 1, $j);
-      $i = $j + 1;
+    } elsif (($swift && substr($text, $i, 3) eq '"""') || ($rust && $c eq '"')) {
+      my $close = $swift ? '"""' : '"';
+      my $j = $i + length $close;
+      $j += substr($text, $j, 1) eq '\\' ? 2 : 1 while $j < $n && substr($text, $j, length $close) ne $close;
+      $hide->($i + length $close, $j);
+      $i = $j + length $close;
     } elsif ($swift && $c eq '"') {
       push @stack, 'swiftstr';
       $i++;

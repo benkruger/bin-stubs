@@ -3,7 +3,8 @@
 # shellcheck source=../lib/files.sh
 . "${BASH_SOURCE[0]%/*}/files.sh"
 
-needs_twin() { return 0; }
+UNMEASURED=0
+
 needs_source() { return 0; }
 holds_test() { return 0; }
 kept() { is_source "$2" || is_test "$2" || is_stray_test "$2"; }
@@ -13,15 +14,6 @@ has_test_call() {
     echo "bin/test: $1 holds no test" >&2
     return 1
   }
-}
-
-listed() {
-  local want="$1" held
-  shift
-  for held in "$@"; do
-    [ "$held" != "$want" ] || return 0
-  done
-  return 1
 }
 
 read_words() {
@@ -40,7 +32,7 @@ read_words() {
     if [ -d "$arg" ]; then
       before="${#PATHS[@]}"
       while IFS= read -r path; do
-        if [ -n "$path" ] && kept "$arg" "$path"; then
+        if [ -f "$path" ] && kept "$arg" "$path"; then
           PATHS+=("$path")
         fi
       done < <(named_files "$arg")
@@ -81,7 +73,7 @@ name_targets() {
   TARGETS=()
   for arg in ${PATHS[@]+"${PATHS[@]}"}; do
     path="$(selected_path "$arg")"
-    if ! kept . "$path"; then
+    if ! kept "$path" "$path"; then
       echo "bin/test: $path is neither a source nor a test" >&2
       exit 1
     fi
@@ -95,11 +87,11 @@ name_targets() {
 }
 
 add_source() {
-  listed "$1" ${REQUIRED[@]+"${REQUIRED[@]}"} || REQUIRED+=("$1")
+  among "$1" ${REQUIRED[@]+"${REQUIRED[@]}"} || REQUIRED+=("$1")
 }
 
 add_twin() {
-  listed "$1" ${TWINS[@]+"${TWINS[@]}"} || TWINS+=("$1")
+  among "$1" ${TWINS[@]+"${TWINS[@]}"} || TWINS+=("$1")
 }
 
 collect_path() {
@@ -165,6 +157,29 @@ report_twins() {
     holds_test "$path" || short=1
   done
   return "$short"
+}
+
+hold_row() {
+  local lines branches
+  if [ "$2" = missing ]; then
+    echo "bin/test: $1 has no coverage row (need 100/100)" >&2
+    return 1
+  fi
+  read -r lines _ branches _ <<<"$2"
+  if [ "${lines%/*}" != "${lines#*/}" ] || [ "${branches%/*}" != "${branches#*/}" ]; then
+    echo "bin/test: $1 at $2 (need 100/100)" >&2
+    return 1
+  fi
+}
+
+end_run() {
+  if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
+    echo "bin/test: --all found no source to hold at 100%" >&2
+    exit 1
+  fi
+  [ "$1" -eq 0 ] || exit 1
+  [ "$2" -eq 0 ] || exit "$2"
+  echo "bin/test: coverage bar held on $((${#REQUIRED[@]} - UNMEASURED)) source(s)"
 }
 
 hold_rows() {

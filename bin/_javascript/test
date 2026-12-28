@@ -6,7 +6,7 @@ set -euo pipefail
 . "$here/../lib/test-options.sh"
 refuse_left_out javascript "$@"
 toolchain_ready
-packages_check "$root" || exit 1
+packages_check "$root"
 
 # shellcheck source=../lib/c8.sh
 . "$here/../lib/c8.sh"
@@ -81,13 +81,4 @@ if [ "${#REQUIRED[@]}" -gt 0 ] && [ ! -f "$COVERAGE_DIR/coverage-summary.json" ]
   exit 1
 fi
 hold_rows || ratchet=1
-
-if [ "$ratchet" -ne 0 ]; then
-  exit 1
-fi
-[ "$rc" -eq 0 ] || exit "$rc"
-if all_files && [ "${#REQUIRED[@]}" -eq 0 ]; then
-  echo "bin/test: --all found no source to hold at 100%" >&2
-  exit 1
-fi
-echo "bin/test: coverage bar held on ${#REQUIRED[@]} source(s)"
+end_run "$ratchet" "$rc"

@@ -7,7 +7,7 @@ export NODE_DISABLE_COMPILE_CACHE=1
 unset NODE_NO_WARNINGS npm_config_loglevel NPM_CONFIG_LOGLEVEL npm_config_node_options NPM_CONFIG_NODE_OPTIONS
 
 toolchain_check() {
-  local root="$1" home pin pinned active nvm_script options manager name version current
+  local root="$1" home pin pinned active nvm_script manager name version current
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   home="$(packages_home npm "$root")"
   pin="$root/.nvmrc"
@@ -26,13 +26,11 @@ toolchain_check() {
   active="$(node --version 2>/dev/null || true)"
   nvm_script="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
   if [[ "${active#v}." != "$pinned".* ]] && [ -s "$nvm_script" ]; then
-    options="$-"
     set +eu
     # shellcheck source=/dev/null
     . "$nvm_script"
     nvm use "$pinned" >/dev/null 2>&1
-    case "$options" in *e*) set -e ;; esac
-    case "$options" in *u*) set -u ;; esac
+    set -eu
     active="$(node --version 2>/dev/null || true)"
   fi
 
@@ -47,8 +45,8 @@ toolchain_check() {
   fi
   export TOOLCHAIN_VERSION="$active"
 
-  manager="$(jq -r '.packageManager // ""' "$root/package.json" 2>/dev/null || true)"
-  [ -n "$manager" ] || manager="$(jq -r '.packageManager // ""' "$home/package.json" 2>/dev/null || true)"
+  manager="$(jq -r '.packageManager // ""' "$root/package.json")"
+  [ -n "$manager" ] || manager="$(jq -r '.packageManager // ""' "$home/package.json")"
   name="${manager%%@*}"
   version="${manager#*@}"
   version="${version%%+*}"

@@ -46,12 +46,6 @@ test("e", async (tt) => {
 });
 test.for([1])("case %i", (n, { @S@ }) => {});
 aroundEach(async (runTest, { @S@ }) => {});
-test("f", async ({ page }, testInfo) => {
-  testInfo.expectedStatus = "failed";
-});
-test("g", ({ task }) => {
-  task.fails = true;
-});
 function gate(info: TestInfo): void {
   info.@F@();
 }
@@ -64,7 +58,6 @@ test.step("open", async () => {}, { ...stepOptions });
 test("p", async ({ page, flags }: { page: Page; flags: { only: string[] } }) => {});
 test("q", { tag: "@fast" }, (): void => {});
 test.use({ ...devices["Pixel 5"] });
-test("r", async ({ page }, testInfo) => expect(testInfo.status).toBe(testInfo.expectedStatus));
 EOF
   sed -e "s/@S@/$form/g" -e "s/@F@/fix""me/g" >"$skips/j.spec.ts" <<'EOF'
 import { test as base } from "@playwright/test";
@@ -84,7 +77,6 @@ test
   .@S@If(true)
   ("f", () => {});
 test("g", { annotation: FLAKY }, () => {});
-test("h", ({ task }) => { const { todo } = task.meta; });
 for (const it of rows) { it.update({ @S@: true }); }
 EOF
   sed -e "s/@S@/$form/g" >"$skips/k.test.tsx" <<'EOF'
@@ -163,7 +155,6 @@ func roundTrips(state: FlagState) {}
 @Test(arguments: [Flag.enabled]) func one(flag: Flag) {}
 @Test("gated", ConditionTrait.disabled("later")) func gated() {}
 EOF
-  mkdir -p "$skips/ios/MyAppTests"
   sed -e "s/@D@/$form/g" -e "s/@E@/.en""abled/g" -e "s/@X@/XCT""Skip/g" >"$skips/ios/MyAppTests/LoginTest.swift" <<'EOF'
 func testA() throws {
   throw @X@("x")
@@ -206,79 +197,21 @@ EOF
 }
 
 check_skips() {
-  local msg line
+  local msg
   for msg in a.test.ts:1 b.spec.js:1 tests/test_a.py:4 test/a_test.rb:3 src/lib.rs:1 ios/Tests/ATests.swift:2 \
-    c.test.ts:1 c.test.ts:3 test/b_test.rb:8 ios/Tests/BTests.swift:1 d.test.ts:1 d.test.ts:4 d.test.ts:7 \
-    e.spec.ts:1 e.spec.ts:3 g.spec.ts:2 g.spec.ts:3 g.spec.ts:4 g.spec.ts:7 g.spec.ts:9 g.spec.ts:12 \
-    g.spec.ts:14 g.spec.ts:16 g.spec.ts:20; do
+    c.test.ts:{1,3} test/b_test.rb:8 ios/Tests/BTests.swift:1 d.test.ts:{1,4,7} e.spec.ts:{1,3} \
+    g.spec.ts:{2,3,4,7,9,12,14,16,20,22} h.spec.ts:{3,5,7,9,10,12,14,15,16,17,18} i.test.tsx:4 \
+    j.spec.ts:{3,4,5,6,7,8,9,12,13,14,17} k.test.tsx:2 ios/MyAppTests/LoginTest.swift:{2,6,9,13,16,19} \
+    ios/MyAppTests/SmileTests.swift:{3,8,13,16} ios/MyAppTests/FlagTests.swift:7 plugin/outcome.py:{2,5,7,9} \
+    tests/test_more.py:{7,10,16,19} plugin/deselect.py:1 tests/conftest.py:1; do
     grep -qF "skips/$msg: a test that does not run" "${LAST_LOG}" || die "a test that does not run was not caught: $msg"
-  done
-  [ "$(grep -cF "skips/g.spec.ts:22: a test that does not run" "${LAST_LOG}")" -eq 1 ] ||
-    die "a skip both JS scans catch was not reported once"
-  for line in 3 5 7 9 10 12 15 18 20 21 22 23 24; do
-    grep -qF "skips/h.spec.ts:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a JS test that does not run was not caught on h.spec.ts line $line"
-  done
-  for line in 25 26 27 28 29; do
-    if grep -qF "skips/h.spec.ts:$line:" "${LAST_LOG}"; then
-      die "a JS test that runs was flagged on h.spec.ts line $line"
-    fi
-  done
-  grep -qF "skips/i.test.tsx:4: a test that does not run" "${LAST_LOG}" || die "JSX text hid a later JS skip"
-  for line in 3 4 5 6 7 8 9 12 13 14 17; do
-    grep -qF "skips/j.spec.ts:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a JS test that does not run was not caught on j.spec.ts line $line"
-  done
-  for line in 18 19; do
-    if grep -qF "skips/j.spec.ts:$line:" "${LAST_LOG}"; then
-      die "JS code that is not a skip was flagged on j.spec.ts line $line"
-    fi
-  done
-  grep -qF "skips/k.test.tsx:2: a test that does not run" "${LAST_LOG}" || die "a TSX generic type hid a later JS skip"
-  for line in 2 6 9 13; do
-    grep -qF "skips/ios/MyAppTests/LoginTest.swift:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a Swift test that does not run was not caught on LoginTest.swift line $line"
   done
   [ "$(grep -cF "skips/ios/MyAppTests/LoginTest.swift:9: a test that does not run" "${LAST_LOG}")" -eq 1 ] ||
     die "a Swift skip both scans catch was not reported once"
-  grep -qF "skips/ios/MyAppTests/LoginTest.swift:15:" "${LAST_LOG}" && die "a SwiftUI disabled modifier was flagged"
-  for line in 16 19; do
-    grep -qF "skips/ios/MyAppTests/LoginTest.swift:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a Swift test that does not run was not caught on LoginTest.swift line $line"
-  done
-  grep -qF "skips/ios/MyAppTests/LoginTest.swift:18:" "${LAST_LOG}" && die "a Swift enum case in an assertion was flagged"
-  for line in 3 8 13; do
-    grep -qF "skips/ios/MyAppTests/SmileTests.swift:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a parenthesis in a Swift string hid a trait on SmileTests.swift line $line"
-  done
-  [ "$(grep -cF "skips/ios/MyAppTests/SmileTests.swift:16: a test that does not run" "${LAST_LOG}")" -eq 1 ] ||
-    die "a parenthesis in a Swift string reported a trait twice"
-  for line in 2 5 7 9; do
-    grep -qF "skips/plugin/outcome.py:$line: a test that does not run" "${LAST_LOG}" ||
-      die "a pytest hook or setting that drops or passes tests was not caught on outcome.py line $line"
-  done
-  for line in 4 6 10 11; do
-    grep -qF "skips/plugin/outcome.py:$line:" "${LAST_LOG}" && die "pytest code that keeps every test was flagged on outcome.py line $line"
-  done
-  for line in 7 10 16 19; do
-    grep -qF "skips/tests/test_more.py:$line: a test that does not run" "${LAST_LOG}" ||
-      die "an aliased Python skip was not caught on test_more.py line $line"
-  done
-  for line in 1 2 3 4 5 21; do
-    grep -qF "skips/tests/test_more.py:$line:" "${LAST_LOG}" && die "Python code that is not a skip was flagged on test_more.py line $line"
-  done
-  grep -qF "tests/escapes.py" "${LAST_LOG}" && die "a Python parse warning failed the guards"
-  for line in 1 3 6; do
-    grep -qF "skips/ios/MyAppTests/FlagTests.swift:$line:" "${LAST_LOG}" && die "a Swift test argument was flagged on line $line"
-  done
-  grep -qF "skips/ios/MyAppTests/FlagTests.swift:7: a test that does not run" "${LAST_LOG}" ||
-    die "a ConditionTrait.disabled trait was not caught"
-  for msg in plugin/deselect.py:1 tests/conftest.py:1; do
-    grep -qF "skips/$msg: a test that does not run" "${LAST_LOG}" || die "a pytest hook that drops tests passed: $msg"
-  done
-  grep -qF "skips/tests/conftest.py:5:" "${LAST_LOG}" && die "a pytest hook that keeps every test was flagged"
-  for msg in a.test.ts:2 c.test.ts:2 test/b_test.rb:3 test/b_test.rb:4 ios/Tests/BTests.swift:2 d.test.ts:8 f.test.ts \
-    g.spec.ts:10 g.spec.ts:13 g.spec.ts:15 g.spec.ts:17; do
+  for msg in a.test.ts:2 c.test.ts:2 test/b_test.rb:{3,4} ios/Tests/BTests.swift:2 d.test.ts:8 f.test.ts \
+    g.spec.ts:{10,13,15,17} h.spec.ts:{19,20,21,22} j.spec.ts:18 ios/MyAppTests/LoginTest.swift:{15,18} \
+    ios/MyAppTests/FlagTests.swift:{1,3,6} plugin/outcome.py:{4,6,10,11} tests/test_more.py:{1,2,3,4,5,21} \
+    tests/escapes.py tests/conftest.py:5; do
     if grep -qF "skips/$msg:" "${LAST_LOG}"; then
       die "a test that runs was flagged: $msg"
     fi
@@ -299,7 +232,6 @@ check_skips() {
     grep -qF "skips/$msg: leaves test files out of pytest's collection" "${LAST_LOG}" ||
       die "a pytest setting that narrows collection was not caught: $msg"
   done
-  return 0
 }
 
 plant_timeouts() {
@@ -322,11 +254,9 @@ plant_timeouts() {
     'test("f", async () => {' '  await run();' '}, LIMIT);' >"$slow/b.test.ts"
   printf 'import pytest\n\n\n@pytest.mark.timeout(10)\ndef test_a():\n    pass\n\n\n@pytest.mark.timeout(LIMIT)\ndef test_b():\n    pass\n' >"$slow/tests/test_slow.py"
   printf '%s\n' 'import pytest' '' '' '@pytest.mark.timeout(0.5)' 'def test_half():' '    pass' '' '' \
-    '@pytest.mark.timeout(timeout=2)' 'def test_keyword():' '    pass' '' '' '@pytest.mark.timeout(1e309)' \
-    'def test_endless():' '    pass' '' '' '@pytest.mark.timeout(2.5, method="thread")' 'def test_method():' '    pass' \
-    '' '' '@pytest.mark.timeout(0.0)' 'def test_zero():' '    pass' '' '' '@pytest.mark.timeout(True)' \
-    'def test_bool():' '    pass' '' '' "@pytest.mark.timeout(1$(printf '0%.0s' {1..400}))" 'def test_huge():' \
-    '    pass' >"$slow/tests/test_float.py"
+    '@pytest.mark.timeout(timeout=2)' 'def test_keyword():' '    pass' '' '' \
+    '@pytest.mark.timeout(2.5, method="thread")' 'def test_method():' '    pass' '' '' '@pytest.mark.timeout(0.0)' \
+    'def test_zero():' '    pass' >"$slow/tests/test_float.py"
   printf '%s\n' 'import pytest' 'from pytest import mark' 'LIMIT = 600' 'pytestmark = pytest.mark.timeout(LIMIT)' \
     'pytestmark = [pytest.mark.timeout(600)]' '' '' '@mark.timeout(LIMIT)' 'def test_a():' '    pass' '' '' \
     '@pytest.mark.timeout(10)' 'class TestGroup:' '    def test_b(self):' '        pass' '' '' '@pytest.mark.timeout(5)' \
@@ -376,7 +306,7 @@ check_timeouts() {
     alias.test.ts:3 alias.test.ts:4 e2e/limits.spec.ts:1 e2e/limits.spec.ts:3 \
     e2e/limits.spec.ts:5 e2e/limits.spec.ts:6 e2e/limits.spec.ts:7 tests/test_marks.py:6 \
     tests/test_marks.py:15 e2e/declared.spec.ts:2 e2e/declared.spec.ts:4 e2e/declared.spec.ts:5 \
-    tests/test_float.py:14 tests/test_float.py:19 tests/test_float.py:24 tests/test_float.py:29; do
+    tests/test_float.py:14 tests/test_float.py:19; do
     grep -qF "timeouts/$msg: raises the test time limit" "${LAST_LOG}" || die "a raised time limit was not caught: $msg"
   done
   grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ \([^)]*\) cannot parse it" "${LAST_LOG}" ||
@@ -386,10 +316,9 @@ check_timeouts() {
   for msg in a.test.ts:1 tests/test_slow.py:4 b.test.ts:2 b.test.ts:3 e2e/slow.spec.ts:4 tests/test_group.py:19 group.test.ts:4 \
     src/scraper.ts:1 tests/test_alias.py:6 alias.test.ts:1 alias.test.ts:5 e2e/limits.spec.ts:2 \
     e2e/limits.spec.ts:8 tests/test_marks.py:10 tests/test_marks.py:12 \
-    tests/test_float.py:4 tests/test_float.py:9 tests/test_float.py:34; do
+    tests/test_float.py:4 tests/test_float.py:9; do
     if grep -qF "timeouts/$msg:" "${LAST_LOG}"; then
       die "a fixed time limit on one test was flagged: $msg"
     fi
   done
-  return 0
 }

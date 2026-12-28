@@ -3,7 +3,7 @@ set -euo pipefail
 export UV_NO_SYNC=1
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export UV_NO_SYNC=1
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
 # shellcheck source=../lib/gate.sh

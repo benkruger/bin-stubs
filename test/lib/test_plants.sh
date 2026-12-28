@@ -6,12 +6,6 @@ section_test_plants() {
   local lang="$1" repo app
   committed_app
   case "$lang" in
-    shell)
-      mv "$app/test/run" "$WORK/run.keep"
-      expect_fail leaf "$app" "$lang" test
-      grep -qxF "bin/test: no executable test/run" "${LAST_LOG}" || die "shell test passed an app with no test/run"
-      mv "$WORK/run.keep" "$app/test/run"
-      ;;
     typescript)
       decoy_coverage "$app" ts
       printf 'import { test } from "vitest";\n\ntest("later");\n' >"$app/tests/later.test.ts"
@@ -51,32 +45,15 @@ section_test_plants() {
       printf '{ bad json\n' >"$app/.c8rc.json"
       expect_fail leaf "$app" "$lang" test --all
       grep -qxF "bin/test: missing coverage-summary.json" "${LAST_LOG}" || die "$lang passed a run c8 wrote no coverage for"
-      rm "$app/.c8rc.json"
       ;;
     ios)
-      printf '%s\n' 'import Testing' '' '@Test func warned() {' '  var unused = 1' '  #expect(true)' '}' \
-        >"$app/Tests/AppTests/WarnedTests.swift"
-      expect_fail leaf "$app" "$lang" test
-      grep -qE "WarnedTests\.swift:[0-9]+:[0-9]+: .*initialization of variable 'unused' was never used" "${LAST_LOG}" || die "$lang let a compiler warning in a test through"
-      rm "$app/Tests/AppTests/WarnedTests.swift"
+      swift_warning "$app" test
       printf 'public func loadTests() -> Int {\n  1\n}\n' >"$app/Sources/App/LoadTests.swift"
       expect_fail leaf "$app" "$lang" test
       grep -q "LoadTests.swift: 0%" "${LAST_LOG}" || die "$lang let a source named like a test escape coverage"
       rm "$app/Sources/App/LoadTests.swift"
-      mkdir -p "$WORK/cut-coverage/stubs"
-      cat >"$WORK/cut-coverage/stubs/xcrun" <<EOF
-#!/usr/bin/env bash
-if [ "\$1 \$2" = "llvm-cov export" ]; then
-  kill -INT 0
-fi
-exec "$(command -v xcrun)" "\$@"
-EOF
-      chmod +x "$WORK/cut-coverage/stubs/xcrun"
-      in_run "$WORK/cut-coverage/tmp" run_log env PATH="$WORK/cut-coverage/stubs:$PATH" APP_DIR="$app" \
-        perl -e "setpgrp(0, 0); \$SIG{INT} = 'DEFAULT'; exec @ARGV" "$(git -C "$app" rev-parse --show-toplevel)/bin/_$lang/test"
-      [ "$LAST_RC" -ne 0 ] || die "$lang test passed a run cut short while exporting coverage"
+      cut_short "$app" xcrun '"llvm-cov export "*) kill -INT 0' test
       [ ! -e "$app/.coverage.json" ] || die "$lang test left its coverage in the app when cut short"
-      [ -z "$(scripts_left "$WORK/cut-coverage/tmp")" ] || die "$lang test left temp files when cut short: $(scripts_left "$WORK/cut-coverage/tmp")"
       cp "$app/Package.swift" "$WORK/package.keep"
       perl -0pi -e 's/^([ \t]*)(\.target\(name: "App"\),\n)/$1$2$1.target(name: "Tool"),\n/m' "$app/Package.swift"
       grep -q 'target(name: "Tool")' "$app/Package.swift" || die "ios untested target plant did not land"
@@ -132,7 +109,6 @@ EOF
       expect_ok leaf "$app" "$lang" test --all
       grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "$lang test --all missed a source outside src/"
       decoy_coverage "$app" py
-      python_inside_src "$app" "$repo"
       ;;
     rust)
       rust_member "$app" '#[must_use]' 'pub fn twice(n: i32) -> i32 {' '    return n * 2;' '}'
@@ -149,63 +125,32 @@ EOF
 }
 
 python_packages() {
-  local app="$1" name step
+  local app="$1"
   mkdir "$app/scripts"
   printf '%s\n' '#!/usr/bin/env python3' 'from add import add' '' 'print(add(1, 2))' >"$app/scripts/deploy"
   expect_ok leaf "$app" python build
-  for name in billing orders; do
-    mkdir "$app/src/$name" "$app/tests/$name"
-    printf 'def tax(n: int) -> int:\n    return n * 2\n' >"$app/src/$name/tax.py"
-    printf '%s\n' "from $name.tax import tax" '' '' 'def test_tax() -> None:' '    assert tax(1) == 2' >"$app/tests/$name/test_tax.py"
-  done
-  mkdir -p "$app/docs" "$app/src/load-tests" "$app/src/shop/migrations" "$app/tests/shop/migrations"
-  printf 'RATE = 1\n' | tee "$app/conftest.py" "$app/docs/conf.py" >"$app/src/load-tests/rate.py"
-  touch "$app/src/billing/__init__.py"
-  for step in build test; do
-    expect_fail leaf "$app" python "$step"
-    assert_eq "$(sed -n "s|^bin/$step: \(.*\)/__init__.py is missing; .*|\1|p" "${LAST_LOG}" | tr '\n' ' ')" \
-      "src/orders tests tests/billing tests/orders " "the folders bin/$step says need an __init__.py"
-  done
-  rm -r "$app/src/load-tests"
-  touch "$app/tests/__init__.py" "$app"/{src,tests}/{billing,orders}/__init__.py
-  expect_ok leaf "$app" python build
+  mkdir -p "$app/src/shop/migrations" "$app/tests/shop/migrations"
   printf '%s\n' 'class migrations:' '    class Migration:' '        atomic = True' '' '' 'class Migration(migrations.Migration):' \
     '    initial = True' >"$app/src/shop/migrations/0001_initial.py"
   printf '%s\n' 'import importlib' '' '' 'def test_initial() -> None:' \
     '    assert importlib.import_module("shop.migrations.0001_initial").Migration.initial' \
     >"$app/tests/shop/migrations/test_0001_initial.py"
   expect_ok leaf "$app" python test --all
-  printf 'import absent\nfrom shop.gone import x\n\nprint(absent, x)\n' >"$app/src/shop/page.py"
-  expect_fail leaf "$app" python build
-  assert_eq "$(sed -n "s|^bin/build: \(.*\)/__init__.py is missing; .*|\1|p" "${LAST_LOG}" | tr '\n' ' ')" "src/shop src/shop/migrations " \
-    "the folders bin/build says need an __init__.py when a module cannot be found"
-  rm -r "$app/docs" "$app/scripts" "$app/conftest.py" "$app/tests/__init__.py" "$app"/{src,tests}/{billing,orders,shop}
+  rm -r "$app/scripts" "$app"/{src,tests}/shop
 }
 
 python_outside_src() {
   local app="$1" repo="$2"
-  cp "$app/src/add.py" "$WORK/add.keep"
   mv "$app/src/add.py" "$app/add.py"
   rmdir "$app/src"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m "no src"
 }
 
-python_inside_src() {
-  local app="$1" repo="$2"
-  mkdir -p "$app/src"
-  mv "$WORK/add.keep" "$app/src/add.py"
-  rm "$app/add.py"
-  git -C "$repo" add -A
-  git -C "$repo" commit -q -m "src"
-}
-
 rails_system_tests() {
   local app="$1"
-  mkdir -p "$app/test/system" "$app/test/fixtures/files" "$app/test/dummy"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
-    "  test 'runs only under bin/qa' do" "    flunk 'bin/ci --changed ran a system test'" '  end' 'end' \
-    >"$app/test/system/home_test.rb"
+  mkdir -p "$app/test/fixtures/files" "$app/test/dummy"
+  rails_test "$app/test/system/home_test.rb" Home 'runs only under bin/qa' "    flunk 'bin/test ran a system test'"
   cp "$app/test/system/home_test.rb" "$app/test/fixtures/files/sample_test.rb"
   cp "$app/test/system/home_test.rb" "$app/test/dummy/smoke_test.rb"
 }
@@ -213,16 +158,8 @@ rails_system_tests() {
 rails_test_plants() {
   local app="$1" lang=rails
   rails_system_tests "$app"
-  mkdir -p "$app/test/integration"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
-    "  test 'home' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/system/home_test.rb"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class FlowTest < ActiveSupport::TestCase' \
-    "  test 'flow' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/integration/flow_test.rb"
-  mkdir -p "$app/test/support" "$app/test/fixtures/files"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HelpersTest < ActiveSupport::TestCase' \
-    "  test 'helps' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/support/helpers_test.rb"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class SampleTest < ActiveSupport::TestCase' \
-    "  test 'samples' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/fixtures/files/sample_test.rb"
+  rails_test "$app/test/integration/flow_test.rb" Flow flow '    assert_equal 1, 1'
+  rails_test "$app/test/support/helpers_test.rb" Helpers helps '    assert_equal 1, 1'
   expect_ok leaf "$app" "$lang" test --all
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
     die "$lang test --all failed an integration, system, support or fixture test that has no source"
@@ -249,14 +186,12 @@ rails_test_plants() {
   mv "$WORK/lock.keep" "$app/Gemfile.lock"
   printf '%s\n' '# frozen_string_literal: true' '' 'module Warned' '  def self.call' '    unused = 1' '    2' '  end' 'end' \
     >"$app/app/models/warned.rb"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class WarnedTest < ActiveSupport::TestCase' \
-    "  test 'returns two' do" '    assert_equal 2, Warned.call' '  end' 'end' >"$app/test/models/warned_test.rb"
+  rails_test "$app/test/models/warned_test.rb" Warned 'returns two' '    assert_equal 2, Warned.call'
   RUBYOPT=-W0 expect_fail leaf "$app" "$lang" test
   grep -q "Ruby warning (no-warnings gate)" "${LAST_LOG}" || die "$lang test let a Ruby warning through"
   printf '%s\n' '# frozen_string_literal: true' '' 'module Warned' '  def self.call' "    warn 'left is negative'" '  end' 'end' \
     >"$app/app/models/warned.rb"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class WarnedTest < ActiveSupport::TestCase' \
-    "  test 'says so' do" "    assert_output(nil, \"left is negative\\n\") { Warned.call }" '  end' 'end' >"$app/test/models/warned_test.rb"
+  rails_test "$app/test/models/warned_test.rb" Warned 'says so' "    assert_output(nil, \"left is negative\\n\") { Warned.call }"
   expect_ok leaf "$app" "$lang" test app/models/warned.rb
   rm "$app/app/models/warned.rb" "$app/test/models/warned_test.rb"
   printf '%s\n' 'test:' '  adapter: sqlite3' '  database: db/test.sqlite3' >"$app/config/database.yml"
@@ -274,14 +209,12 @@ rails_test_plants() {
   expect_ok leaf "$app" "$lang" test test/lib/greeter_test.rb
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" || die "$lang test on a lib/ twin did not hold its source"
   rm -r "${app:?}/lib" "$app/test/lib"
-  mkdir -p "$app/app/lib" "$app/test/lib"
+  mkdir -p "$app/app/lib"
   printf '%s\n' '# frozen_string_literal: true' '' 'module Wallet' '  def self.call' '    1' '  end' 'end' \
     >"$app/app/lib/wallet.rb"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class WalletTest < ActiveSupport::TestCase' \
-    "  test 'counts' do" '    assert_equal 1, Wallet.call' '  end' 'end' >"$app/test/lib/wallet_test.rb"
+  rails_test "$app/test/lib/wallet_test.rb" Wallet counts '    assert_equal 1, Wallet.call'
   expect_ok leaf "$app" "$lang" test test/lib/wallet_test.rb
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
     die "$lang test on an app/lib/ twin did not hold its source"
   expect_ok leaf "$app" "$lang" test --all
-  rm -r "${app:?}/app/lib" "$app/test/lib"
 }

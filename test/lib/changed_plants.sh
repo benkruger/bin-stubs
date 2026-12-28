@@ -12,7 +12,6 @@ section_changed_plants() {
       expect_ok leaf "$app" "$lang" ci --changed
       grep -qF "bin/ci: [4/4] test ✓" "${LAST_LOG}" || die "$lang ci --changed missed a source outside src/"
       grep -qF "1 passed" "${LAST_LOG}" || die "$lang ci --changed did not run the test for a source outside src/"
-      python_inside_src "$app" "$repo"
       ;;
     rails)
       rails_system_tests "$app"
@@ -24,8 +23,10 @@ section_changed_plants() {
       grep -qF "no mirrored test for lib/lonely.rb → test/lib/lonely_test.rb" "${LAST_LOG}" ||
         die "$lang ci --changed passed a lib/ source with no twin"
       rm -r "${app:?}/lib"
+      printf '\n' >>"$app/test/models/add_test.rb"
       rails_cut_short "$app" ci --changed
-      rails_step_killed "$app"
+      cut_short "$app" bundle "\"exec rails zeitwerk:check\") kill -KILL \"\$PPID\"; exit 1 ;; \"exec rails test \"*) exit 1" ci --changed
+      grep -qF "step 'build' failed" "${LAST_LOG}" || die "$lang ci did not report its killed build step"
       ;;
   esac
 }

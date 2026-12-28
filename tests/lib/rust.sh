@@ -9,6 +9,6 @@ rust_quiet_attrs() {
     if is_exempt "$path"; then marked+=("$path"); else authored+=("$path"); fi
   done
   [ "${#authored[@]}" -eq 0 ] ||
-    ATTRS="$RUST_QUIET_LINTS|$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${authored[@]}" || return 1
+    ATTRS="$RUST_QUIET_LINTS|$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${authored[@]}"
   [ "${#marked[@]}" -eq 0 ] || ATTRS="$RUST_HIDDEN_CODE" perl "$LIB/rust-quiet-attrs.pl" "${marked[@]}"
 }

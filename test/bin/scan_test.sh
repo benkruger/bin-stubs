@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 
 test_scan() {
   say "scan"
@@ -39,8 +39,7 @@ test_scan() {
   grep -qx "notes.txt" "${LAST_LOG}" || die "scan files missed the file"
   expect_fail "$repo/bin/scan" sideways
   grep -q "usage: bin/scan" "${LAST_LOG}" || die "scan printed no usage"
-  printf '%s\n' '#!/usr/bin/env bash' "touch \"$WORK/ran\"" "cat \"\$1\"" >"$WORK/marker"
-  chmod +x "$WORK/marker"
+  saying "$WORK/marker" "touch \"$WORK/ran\"" "cat \"\$1\""
   for args in "log -1 --output=$WORK/out" "log -1 --output $WORK/out" "log -1 -p --ext-diff" \
     "grep --pre $WORK/marker needle" "grep --pre=$WORK/marker needle"; do
     read -ra parts <<<"$args"

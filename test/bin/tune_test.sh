@@ -1,17 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load knobs twins
-
-tune_clock() {
-  local real
-  real="$(command -v date)"
-  mkdir -p "$1"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' "if [ \"\${1:-}\" = +%s ]; then" \
-    "  awk '{ s += \$1 } END { print 1000 + s }' \"\$CLOCK\"" '  exit 0' 'fi' "exec \"$real\" \"\$@\"" >"$1/date"
-  chmod +x "$1/date"
-}
 
 tune_gate() {
   cat >"$1" <<'EOF'
@@ -24,7 +15,7 @@ state=clean
 [ -f loose.txt ] || state=bare
 mkdir -p "$passes"
 : >"$passes/build-abc"
-printf 'x 1 5\n' >.ci-timeout
+printf '0123456789ab alone 5\n' >.ci-timeout
 a="${BIN_KNOB_APPS:--}" f="${BIN_KNOB_FILES:--}" s="${BIN_KNOB_STEPS:--}"
 b="${BIN_KNOB_BATCHES:--}" t="${BIN_KNOB_TESTS:--}" o="${BIN_KNOB_TOOLS:--}"
 printf '%s %s %s %s %s %s %s %s %s\n' "$state" "${BIN_KNOBS_READ:-0}" "$PWD" "$a" "$f" "$s" "$b" "$t" "$o" >>"$TUNE_LOG"
@@ -61,7 +52,7 @@ tune_run() {
   local repo="$1" cores="$2"
   shift 2
   fake_cpus "$WORK/tune-cpus-$cores" "$cores"
-  tune_clock "$WORK/tune-clock"
+  answering "$WORK/tune-clock" date +%s "awk '{ s += \$1 } END { print 1000 + s }' \"\$CLOCK\""
   : >"$WORK/clock"
   : >"$WORK/tune.log"
   run_log untuned PATH="$WORK/tune-clock:$WORK/tune-cpus-$cores:$PATH" CLOCK="$WORK/clock" TUNE_LOG="$WORK/tune.log" "$@" "$repo/bin/tune"
@@ -86,14 +77,13 @@ test_tune() {
   tune_gate "$repo/bin/ci"
   id="$("$repo/bin/_ci-timeout" --machine)"
   [ -n "$id" ] || die "this machine gave bin/_ci-timeout no id"
-  mkdir -p "$repo/tools/test" "$repo/api/config" "$repo/web/node_modules"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/tools/test/run"
-  chmod +x "$repo/tools/test/run"
+  shell_app "$repo/tools"
+  mkdir -p "$repo/api/config" "$repo/web/node_modules"
   printf '%s\n' 'tuned() {' '  knob tests' '}' >"$repo/tools/lib.sh"
   : >"$repo/api/Gemfile"
   : >"$repo/api/config/application.rb"
   printf '{}\n' | tee "$repo/web/package.json" >"$repo/web/tsconfig.json"
-  printf 'host 1 9\n' >"$repo/.ci-timeout"
+  printf '0123456789ab alone 9\n' >"$repo/.ci-timeout"
   printf '%s\n' "elsewhere files=9" "$id files=1" >"$repo/.ci-knobs"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m fixture
@@ -116,7 +106,7 @@ test_tune() {
     die "bin/tune did not say what it saved"
   assert_eq "$(git -C "$repo" status --porcelain | sort | tr '\n' ' ')" " M .ci-knobs ?? loose.txt " "what bin/tune changed in the repo"
   assert_eq "$(ls "$repo/.git/ci-passes")" "held-pass" "the repo's saved passes after bin/tune"
-  assert_eq "$(cat "$repo/.ci-timeout")" "host 1 9" "the repo's time file after bin/tune"
+  assert_eq "$(cat "$repo/.ci-timeout")" "0123456789ab alone 9" "the repo's time file after bin/tune"
 }
 
 test_tune_one_knob() {
@@ -131,7 +121,7 @@ test_tune_one_knob() {
   : >"$repo/svc/pyproject.toml"
   : >"$repo/loose.txt"
   mkdir "$repo/svc/.venv"
-  printf '%s\n' '#!/usr/bin/env bash' "printf '%s %s\\n' \"\$PWD\" \"\$*\" >>\"\$DEPS_LOG\"" >"$repo/bin/_python/dependencies"
+  saying "$repo/bin/_python/dependencies" "printf '%s %s\\n' \"\$PWD\" \"\$*\" >>\"\$DEPS_LOG\""
   git -C "$repo" add -A
   git -C "$repo" commit -q -m fixture
   tune_run "$repo" 2 DEPS_LOG="$WORK/deps.log"
@@ -153,7 +143,7 @@ test_tune_refuses() {
   keep "$repo"
   copy_bin "$repo"
   tune_gate "$repo/bin/ci"
-  mkdir -p "$repo/svc" "$none"
+  mkdir -p "$repo/svc"
   : >"$repo/svc/pyproject.toml"
   : >"$repo/loose.txt"
   run_log "$repo/bin/tune" --fast
@@ -176,15 +166,13 @@ test_tune_refuses() {
     die "bin/tune did not say no setting passed: $(cat "${LAST_LOG}")"
   tune_kept
   [ ! -e "$repo/.ci-knobs" ] || die "bin/tune saved a setting that did not pass every run"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 1' >"$none/ioreg"
-  chmod +x "$none/ioreg"
+  saying "$none/ioreg" 'exit 1'
   tune_run "$repo" 2 PATH="$none:$PATH"
   assert_rc 1 "bin/tune on a computer with no id"
   grep -qxF "bin/tune: this computer has no id, so its settings cannot be saved" "${LAST_LOG}" ||
     die "bin/tune did not say this computer has no id: $(cat "${LAST_LOG}")"
   [ ! -s "$WORK/tune.log" ] || die "bin/tune ran bin/ci on a computer with no id"
-  mkdir "$repo/empty"
-  mv "$repo/svc/pyproject.toml" "$repo/empty/kept"
+  rm "$repo/svc/pyproject.toml"
   tune_run "$repo" 2
   assert_rc 1 "bin/tune on a repo with no app"
   grep -qxF "bin/tune: no app here for bin/ci to run" "${LAST_LOG}" || die "bin/tune did not say the repo has no app"
@@ -198,11 +186,9 @@ test_tune_real_gate() {
   copy_bin "$repo"
   stub_suite "$repo"
   id="$("$repo/bin/_ci-timeout" --machine)"
-  mkdir -p "$repo/app/test"
-  printf '%s\n' '#!/usr/bin/env bash' >"$repo/app/test/run"
-  chmod +x "$repo/app/test/run"
+  shell_app "$repo/app"
   for name in format lint build; do
-    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_shell/$name"
+    saying "$repo/bin/_shell/$name" 'exit 0'
   done
   cat >"$repo/bin/_shell/test" <<'EOF'
 #!/usr/bin/env bash

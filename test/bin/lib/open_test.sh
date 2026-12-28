@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load open
 
 scripts_not_opened() {
@@ -17,7 +17,7 @@ scripts_not_opened() {
 
 test_open_servers() {
   say "bin/open gives each dev server its own words for 127.0.0.1 and refuses one it does not know"
-  local repo stubs home log app name
+  local repo log app name
   open_repo
   app="$repo/typescript"
   for name in vite astro nuxt @angular/cli webpack-dev-server parcel @rsbuild/core @rspack/cli gatsby @vue/cli-service vitepress; do
@@ -55,8 +55,7 @@ test_open_servers() {
   mv "$WORK/pages.json" "$app/package.json"
   opened "--host 127.0.0.1 --open" ""
   listing "$app" "node server.js" typescript
-  : >"$log"
-  run_log env PATH="$stubs:$PATH" HOME="$home" STUB_LOG="$log" "$repo/bin/open" typescript
+  stubbed "$repo/bin/open" typescript
   assert_rc 1 "bin/open on an app that lists no dev server"
   grep -q "^bin/open: package.json lists no dev server bin/open can keep to 127.0.0.1" "${LAST_LOG}" ||
     die "bin/open did not name the missing dev server"

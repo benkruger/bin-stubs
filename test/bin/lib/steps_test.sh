@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load knobs language_cases stopping
 
 test_steps() {
@@ -10,15 +10,13 @@ test_steps() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$stubs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
-  chmod +x "$stubs/npm"
+  saying "$stubs/npm" 'exit 0'
   saying "$stubs/cargo" "echo '{ \"target_directory\": \"$repo/rust/target\" }'"
   export RUNNING="$WORK/steps-running"
-  for lang in typescript svelte javascript python rails rust ios shell; do
+  for lang in "${LANGUAGES[@]}"; do
     counting_steps "$repo" "$lang"
     app="$(cd "$repo/$lang" && pwd)"
-    expect_ok untuned PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
+    expect_ok untuned CI=1 PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
     [ "$(most_at_once)" -ge 2 ] || serial+=" $lang"
   done
   unset RUNNING
@@ -38,7 +36,7 @@ test_steps_no_record() {
   # shellcheck source=../../bin/lib/steps.sh
   . "$BIN_STUBS/bin/lib/steps.sh"
   : >"$log"
-  eval 'tree_hash() { echo hash1; }'
+  tree_hash() { echo hash1; }
   steps_init 0 "hash1" "$log" main '' --no-record
   start_step format bash -c "echo ran >'$ran'"
   start_step lint true
@@ -46,7 +44,7 @@ test_steps_no_record() {
   [ -f "$ran" ] || die "steps --no-record skipped a step whose sentinel held the hash"
   grep -q "unchanged since it passed" "$WORK/steps.out" && die "steps --no-record reported a skip"
   assert_eq "$(passes_of "$repo")" "./format-hash1" "the sentinels after steps --no-record"
-  steps_init 0 "hash1" "$log" main ''
+  steps_init 0 "hash1" "$log.recorded" main ''
   start_step format bash -c "echo again >'$ran'"
   start_step lint true
   finish_steps >"$WORK/steps.out"
@@ -61,17 +59,15 @@ test_edited_run() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$stubs" "$repo/tests"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
-  chmod +x "$stubs/npm"
+  saying "$stubs/npm" 'exit 0'
   for lang in typescript shell; do
     mkdir -p "$repo/$lang/node_modules/.bin"
     cp "$stubs/npm" "$repo/$lang/node_modules/.bin/tsc"
     app="$(cd "$repo/$lang" && pwd)"
     for name in format lint build; do
-      printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_$lang/$name"
+      saying "$repo/bin/_$lang/$name" 'exit 0'
     done
-    printf '%s\n' '#!/usr/bin/env bash' "[ ! -f '$edit' ] || echo good >\"\$(cat '$edit')\"" >"$repo/bin/_$lang/test"
+    saying "$repo/bin/_$lang/test" "[ ! -f '$edit' ] || echo good >\"\$(cat '$edit')\""
     for edited in "$app/app.txt" "$repo/bin/_$lang/added"; do
       echo bad >"$edited"
       printf '%s' "$edited" >"$edit"
@@ -91,8 +87,7 @@ test_edited_run() {
       assert_eq "$(passes_of "$repo")" "$saved" "the passes after a second $lang ci"
     done
   done
-  printf '%s\n' '#!/usr/bin/env bash' "[ ! -f '$edit' ] || echo good >'$repo/notes.txt'" >"$repo/tests/run"
-  chmod +x "$repo/tests/run"
+  saying "$repo/tests/run" "[ ! -f '$edit' ] || echo good >'$repo/notes.txt'"
   echo bad >"$repo/notes.txt"
   : >"$edit"
   saved="$(passes_of "$repo")"
@@ -122,24 +117,22 @@ test_steps_stop() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo"
-  mkdir -p "$stubs"
-  printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$stubs/npm"
-  chmod +x "$stubs/npm"
+  saying "$stubs/npm" 'exit 0'
   saying "$stubs/cargo" "echo '{ \"target_directory\": \"$repo/rust/target\" }'"
   home="$(tmp_home "$repo")"
-  for lang in typescript svelte javascript python rails rust ios shell; do
+  for lang in "${LANGUAGES[@]}"; do
     mkdir -p "$repo/$lang"
     printf '%s\n' "$lang" >"$repo/$lang/app.txt"
     for name in format lint build test; do
       slow_to_stop "$repo/bin/_$lang/$name"
     done
     app="$(cd "$repo/$lang" && pwd)"
-    stopped_clean "$lang ci" INT "$home" 12 env BIN_KNOB_STEPS=4 PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
+    stopped_clean "$lang ci" INT "$home" 12 env CI=1 BIN_KNOB_STEPS=4 PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
     for name in format lint test; do
-      printf '%s\n' '#!/usr/bin/env bash' 'exit 0' >"$repo/bin/_$lang/$name"
+      saying "$repo/bin/_$lang/$name" 'exit 0'
     done
     killed_step "$repo/bin/_$lang/build"
-    run_log alone env PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
+    run_log alone env CI=1 PATH="$stubs:$PATH" APP_DIR="$app" FLOW_CHECKED_APP="$app" "$repo/bin/_$lang/ci"
     [ "$LAST_RC" -ne 0 ] || die "$lang ci passed with its build step killed"
     grep -qF "step 'build' failed" "${LAST_LOG}" || die "$lang ci did not report its killed build step"
     [ ! -e "${home%/*}" ] || die "$lang ci left a killed step's temp files: $(left_in "${home%/*}")"
@@ -151,14 +144,7 @@ counting_steps() {
   mkdir -p "$1/$2" "$RUNNING"
   printf '%s\n' "$2" >"$1/$2/app.txt"
   for name in format lint build test; do
-    cat >"$1/bin/_$2/$name" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-touch "$RUNNING/$$"
-sleep 1
-find "$RUNNING" -type f | wc -l >>"$RUNNING.counts"
-rm "$RUNNING/$$"
-EOF
+    counting_tool "$1/bin/_$2/$name"
   done
   rm -f "$RUNNING.counts"
 }

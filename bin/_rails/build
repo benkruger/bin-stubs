@@ -2,7 +2,7 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 
 # shellcheck source=_run_quiet
 . "$here/_run_quiet"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load gate
 
 test_files() {
@@ -16,7 +16,7 @@ test_files() {
   printf 'new\n' >"$repo/new.txt"
   gate_script "$repo/bin/_x/format" <<'EOF'
 is_text() { [[ "$1" == *.txt && "$1" != bin/* ]]; }
-lang_changed_files() { echo new.txt; }
+changed_files() { echo new.txt; }
 list_files is_text "$@"
 only_authored
 ! check_only || echo checking

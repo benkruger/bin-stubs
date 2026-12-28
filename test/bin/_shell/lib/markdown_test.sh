@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
 
 test_root_shell() {
   say "a root shell app's scripts leave its sibling apps out"
@@ -9,16 +9,11 @@ test_root_shell() {
   repo="$(new_repo)"
   keep "$repo"
   copy_bin "$repo" shell javascript
-  mkdir -p "$repo/test" "$repo/web"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo ok' >"$repo/test/run"
-  chmod +x "$repo/test/run"
+  shell_app "$repo"
+  mkdir "$repo/web"
   printf '{ "name": "web", "private": true }\n' >"$repo/web/package.json"
   printf '%s\n' '#!/usr/bin/env bash' "echo \$1" 'if true;then' 'echo   x' 'fi' >"$repo/web/loose.sh"
   cp "$repo/web/loose.sh" "$WORK/root-shell-loose.sh"
-  run_log "$repo/bin/_shell/ci" --changed --files
-  assert_rc 0 "the root shell app's ci --changed --files"
-  grep -qx "test/run" "${LAST_LOG}" || die "the root shell app's ci --changed left out its own file"
-  grep -q "web/" "${LAST_LOG}" && die "the root shell app's ci --changed listed a sibling app's file"
   expect_ok "$repo/bin/_shell/lint" --all
   expect_ok "$repo/bin/_shell/format" --check --all
   expect_ok "$repo/bin/_shell/format" --all
@@ -35,9 +30,8 @@ test_root_shell() {
   grep -q "^broken.sh: line 1" "${LAST_LOG}" || die "the root shell app's build skipped its own file"
   grep -q "web/broken.sh" "${LAST_LOG}" && die "the root shell app's build checked a sibling app's file"
   rm "$repo/broken.sh" "$repo/web/broken.sh"
-  mkdir -p "$repo/tools" "$repo/sh/test"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/sh/test/run"
-  chmod +x "$repo/sh/test/run"
+  mkdir "$repo/tools"
+  shell_app "$repo/sh"
   printf '%s\n' 'if true;then' 'echo   x' 'fi' >"$repo/tools/x.sh"
   cp "$repo/tools/x.sh" "$repo/sh/x.sh"
   for path in tools sh; do
@@ -65,9 +59,7 @@ test_root_shell() {
   mv "$WORK/root-shell.gitattributes" "$repo/.gitattributes"
   run_log "$repo/bin/_shell/test"
   grep -qF "no mirrored test for bin/" "${LAST_LOG}" && die "the root shell app's test asked for twins of vendored bin/"
-  mkdir -p "$repo/test/tools"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' >"$repo/test/tools/x_test.sh"
-  chmod +x "$repo/test/tools/x_test.sh"
+  saying "$repo/test/tools/x_test.sh" 'set -euo pipefail'
   expect_ok "$repo/bin/_shell/test"
   grep -qxF "bin/test: 1 passed" "${LAST_LOG}" || die "the root shell app's test did not run its twin"
 }

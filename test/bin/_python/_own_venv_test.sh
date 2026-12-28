@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load seeds
 
 test_own_venv() {
@@ -34,8 +34,7 @@ test_own_venv() {
   grep -q "assert -1 == 3" "${LAST_LOG}" || die "the worktree's tests did not run the worktree's own source: $(cat "${LAST_LOG}")"
   expect_ok "$repo/bin/test" --all
 
-  mkdir -p "$WORK/copy"
-  cp -R "$repo/." "$WORK/copy"
+  clone_dir "$repo" "$WORK/copy"
   run_log env APP_DIR="$WORK/copy" "$repo/bin/_python/build"
   assert_rc 1 "the build in a copy that still holds main's install"
   (

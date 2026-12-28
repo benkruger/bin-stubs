@@ -5,30 +5,11 @@
 
 at_repo_root || true
 
-lang_changed_files() {
-  changed_files
-}
-
-shell_listing() {
-  read_paths "$@"
-  app_listing
-}
-
-shell_scripts() {
-  local path first shebang='^#!(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$)'
-  while IFS= read -r path; do
-    [ -n "$path" ] && [ -f "$path" ] || continue
-    ! in_sibling_app "$path" || continue
-    case "$path" in
-      *.sh | *.bash)
-        printf '%s\n' "$path"
-        continue
-        ;;
-    esac
-    first=""
-    IFS= read -r first <"$path" || true
-    if [[ "$first" =~ $shebang ]]; then
-      printf '%s\n' "$path"
-    fi
-  done
+shell_script() {
+  local first="" shebang='^#!(.*[^[:alnum:]_])?(ba)?sh([^[:alnum:]_]|$)'
+  case "$1" in
+    *.sh | *.bash) return 0 ;;
+  esac
+  IFS= read -r first <"$1" || true
+  [[ "$first" =~ $shebang ]]
 }

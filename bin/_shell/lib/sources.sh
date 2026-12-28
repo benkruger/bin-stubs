@@ -2,45 +2,23 @@
 
 # shellcheck source=scripts.sh
 . "$(dirname "${BASH_SOURCE[0]}")/scripts.sh"
-# shellcheck source=../../lib/tmp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/tmp.sh"
 
-root_vendored() {
-  local attrs
-  attrs="$(tmp_dir bin-shell-attrs)"
-  git init -q "$attrs" && cp .gitattributes "$attrs/" &&
-    git -C "$attrs" check-attr --stdin linguist-vendored | awk -F': ' '$3 == "set" { print $1 }'
-}
-
-shell_sources() {
-  local list vendored path
-  list="$(shell_scripts | grep -v '^test/' || true)"
-  [ -n "$list" ] || return 0
-  vendored=""
-  if [ -f .gitattributes ] && at_repo_root; then
-    vendored="$(printf '%s\n' "$list" | root_vendored)" || return 1
-  fi
-  while IFS= read -r path; do
-    case $'\n'"$vendored"$'\n' in
-      *$'\n'"$path"$'\n'*) continue ;;
-    esac
-    printf '%s\n' "$path"
-  done <<<"$list"
+vendored() {
+  at_repo_root || return 1
+  [ -n "${VENDORED+x}" ] || VENDORED="$(
+    list_files shell_script --all
+    marked_files linguist-vendored "${FILES[@]}"
+  )"
+  [[ $'\n'"$VENDORED"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 is_source() {
-  if [ -e "$1" ]; then
-    [ -n "$(printf '%s\n' "$1" | shell_sources)" ]
-  else
-    [[ "$1" != test/* ]]
-  fi
+  [[ "$1" != test/* ]] || return 1
+  [ ! -e "$1" ] || { shell_script "$1" && ! in_sibling_app "$1" && ! vendored "$1"; }
 }
 
 is_test() {
-  case "$1" in
-    test/*_test.sh) return 0 ;;
-    *) return 1 ;;
-  esac
+  [[ "$1" == test/*_test.sh ]]
 }
 
 test_for_source() {
@@ -59,26 +37,4 @@ source_for_test() {
     fi
   done
   printf '%s\n' "$base"
-}
-
-shell_tests() {
-  git ls-files -z --cached --others --exclude-standard -- test | tr '\0' '\n' | while IFS= read -r path; do
-    if is_test "$path" && [ -f "$path" ]; then
-      printf '%s\n' "$path"
-    fi
-  done
-}
-
-twin_findings() {
-  local path src
-  while IFS= read -r path; do
-    [ -f "$(test_for_source "$path")" ] ||
-      printf 'no mirrored test for %s → %s\n' "$path" "$(test_for_source "$path")"
-  done < <(shell_listing --all | shell_sources)
-  while IFS= read -r path; do
-    src="$(source_for_test "$path")"
-    if [ ! -f "$src" ] || ! is_source "$src"; then
-      printf 'no source for test %s\n' "$path"
-    fi
-  done < <(shell_tests)
 }

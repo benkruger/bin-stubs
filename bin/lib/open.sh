@@ -7,8 +7,8 @@
 # shellcheck source=script-words.sh
 . "${BASH_SOURCE[0]%/*}/script-words.sh"
 
-DEV_SERVERS=(vite astro nuxt @angular/cli webpack-dev-server @rspack/cli @rsbuild/core parcel gatsby @vue/cli-service
-  vitepress next)
+DEV_SERVERS=(vite astro nuxt:nuxi @angular/cli:ng webpack-dev-server:webpack @rspack/cli:rspack @rsbuild/core:rsbuild
+  parcel gatsby @vue/cli-service:vue-cli-service vitepress next)
 
 port_free() {
   local rc=0
@@ -34,7 +34,7 @@ open_when_up() {
 dev_server() {
   local at name
   for at in "$@"; do
-    for name in "${DEV_SERVERS[@]}"; do
+    for name in "${DEV_SERVERS[@]%%:*}"; do
       if lists_package "$at" "$name"; then
         printf '%s\n' "$name"
         return 0
@@ -49,8 +49,7 @@ dev_script() {
     import { readFileSync } from "node:fs";
     import { basename } from "node:path";
     const { scripts = {} } = JSON.parse(readFileSync(process.argv[1], "utf8"));
-    const servers = ["next", "vite", "astro", "nuxt", "nuxi", "ng", "webpack", "webpack-dev-server", "rspack", "rsbuild",
-      "parcel", "gatsby", "vue-cli-service", "vitepress"];
+    const servers = process.argv.slice(2).flatMap((names) => names.split(":"));
     const words = commands(scripts.dev ?? "").at(-1);
     const server = words.map((word) => basename(word)).find((name) => servers.includes(name));
     const serves = (word, next = "-") => servers.includes(basename(word)) && /^(?:-|(?:dev|develop|serve|server|start)$)/.test(next);
@@ -60,7 +59,7 @@ dev_script() {
     }));
     const found = server ?? (holds(scripts.dev ?? "", [scripts.dev]) ? "elsewhere" : "");
     console.log([found, ...words].join("\n"));
-  ' "$1/package.json"
+  ' "$1/package.json" "${DEV_SERVERS[@]}"
 }
 
 named_port() {
@@ -78,18 +77,18 @@ named_port() {
 }
 
 open_dev_server() {
-  local root="$1" server="" word port script=()
+  local root="$1" server word port script=()
   shift
   while IFS= read -r word; do
     script+=("$word")
   done < <(dev_script "$root")
-  server="${script[0]:-}"
+  server="${script[0]}"
   if [ "$server" = elsewhere ]; then
     echo "bin/open: the dev script does not end with its server, so the server would not get 127.0.0.1 and could listen on every network; put the server in the last command" >&2
     return 1
   fi
   if [ -z "$server" ] && ! server="$(dev_server "$root" "$(packages_home npm "$root")")"; then
-    echo "bin/open: package.json lists no dev server bin/open can keep to 127.0.0.1 (it knows ${DEV_SERVERS[*]})" >&2
+    echo "bin/open: package.json lists no dev server bin/open can keep to 127.0.0.1 (it knows ${DEV_SERVERS[*]%%:*})" >&2
     return 1
   fi
   if [ "$server" != next ]; then

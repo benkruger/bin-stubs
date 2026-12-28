@@ -6,7 +6,7 @@ machine_id() {
   raw="$(ioreg -rd1 -c IOPlatformExpertDevice -a 2>/dev/null | plutil -extract 0.IOPlatformUUID raw - 2>/dev/null ||
     cat /etc/machine-id 2>/dev/null || true)"
   [ -n "$raw" ] || return 0
-  printf 'bin/_ci-timeout:%s' "$raw" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-12
+  printf 'bin/_ci-timeout:%s' "$raw" | shasum -a 256 | cut -c1-12
 }
 
 host="$(machine_id)"
@@ -26,8 +26,7 @@ fi
 app="${1:?app name required}"
 file="${2:?time file required}"
 took="${3:?seconds required}"
-load="${4:?apps run at once required}"
-company="${5:-$load}"
+company="${4:?company required}"
 
 if [ -z "$host" ]; then
   echo "bin/ci: $app took ${took}s (this machine has no id, so the time is neither judged nor recorded)"
@@ -35,25 +34,23 @@ if [ -z "$host" ]; then
 fi
 
 case "$company" in
-  "$load") when="with $load app(s) at once" ;;
   alone) when="when it runs alone" ;;
   *) when="beside $company" ;;
 esac
 
 line=""
 if [ -f "$file" ]; then
-  line="$(awk -v h="$host" -v n="$load" -v c="$company" '
+  line="$(awk -v h="$host" -v c="$company" '
     function wider(names,   i, count, own) {
-      if (names c ~ /@/ || names ~ /^([0-9]+|alone)$/) return 0
+      if (names c ~ /@/) return 0
       count = c == "alone" ? 0 : split(c, own, "+")
       for (i = 1; i <= count; i++) if (!index("+" names "+", "+" own[i] "+")) return 0
       return 1
     }
     $1 != h { next }
     $2 == c && own == "" { own = "@" $3 }
-    $2 == n && old == "" { old = "@" $3 }
     wider($2) && (low == "" || $3 + 0 < low) { low = $3 + 0 }
-    END { print (own != "" ? own : old != "" ? old : low != "" ? "+" low : "") }' "$file")"
+    END { print (own != "" ? own : low != "" ? "+" low : "") }' "$file")"
 fi
 limit="${line#[@+]}"
 [ "${line:0:1}" != + ] || when="$when, or with more beside it,"
@@ -63,7 +60,7 @@ if [ -n "$limit" ] && [ $((took * 5)) -gt $((limit * 6)) ] && [ $((took - limit)
   exit 1
 fi
 
-branch="$(git -C "$(dirname "$file")" branch --show-current 2>/dev/null || true)"
+branch="$(git -C "$(dirname "$file")" branch --show-current)"
 if [ "$branch" = main ]; then
   echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when, kept on main)"
   exit 0
@@ -75,14 +72,10 @@ keep="$took"
 # shellcheck source=lib/tmp.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
 next="$(tmp_file bin-ci-timeout)"
-if [ -f "$file" ]; then
-  awk -v h="$host" -v n="$company" -v s="$keep" '
-    $1 == h && $2 == n { if (!done) print h " " n " " s; done = 1; next }
-    $1 !~ /^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ { next }
-    { print }
-    END { if (!done) print h " " n " " s }' "$file" >"$next"
-else
-  printf '%s %s %s\n' "$host" "$company" "$keep" >"$next"
-fi
+[ -f "$file" ] || : >"$file"
+awk -v h="$host" -v n="$company" -v s="$keep" '
+  $1 == h && $2 == n { if (!done) print h " " n " " s; done = 1; next }
+  { print }
+  END { if (!done) print h " " n " " s }' "$file" >"$next"
 cat "$next" >"$file"
 echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when)"

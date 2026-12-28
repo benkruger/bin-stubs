@@ -2,9 +2,7 @@
 
 [ -z "${_TMP_SCOPE:-}" ] || return 0
 
-TMP_LINK=/tmp
-TMP_ROOT="$TMP_LINK"
-[ ! -L "$TMP_LINK" ] || [ ! -d /private/tmp ] || TMP_ROOT=/private/tmp
+TMP_ROOT="$(cd /tmp && pwd -P)"
 _TMP_LIB="${BASH_SOURCE[0]%/*}"
 _TMP_OWN=""
 _TMP_EXIT=()

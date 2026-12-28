@@ -17,11 +17,13 @@ STEP_WARNINGS=""
 BUILD_FLAGS=()
 TEST_FLAGS=()
 
-needs_twin() { return 0; }
-is_stray_test() { return 1; }
 setup_files() { return 0; }
 before_steps() { return 0; }
 after_steps() { return 0; }
+
+tally() {
+  awk '$1 == "bin/test:" && $2 ~ /^[0-9]+$/ && $3 == "passed" && NF == 3 { n = $2 } END { if (n != "") print n " passed" }' "$1"
+}
 
 gate_red() {
   echo "bin/ci: gate RED ($BRANCH) — $1 (above)." >&2
@@ -29,8 +31,8 @@ gate_red() {
 }
 
 check_toolchain() {
-  [ -z "${CI:-}" ] && declare -F toolchain_check >/dev/null || return 0
-  toolchain_check "$root" || gate_red "the toolchain does not match its pin"
+  declare -F toolchain_check >/dev/null || return 0
+  toolchain_ready || gate_red "the toolchain does not match its pin"
 }
 
 check_packages() {
@@ -62,11 +64,7 @@ end_steps() {
 }
 
 add_test() {
-  local held
-  for held in ${TESTS[@]+"${TESTS[@]}"}; do
-    [ "$held" != "$1" ] || return 0
-  done
-  TESTS+=("$1")
+  among "$1" ${TESTS[@]+"${TESTS[@]}"} || TESTS+=("$1")
 }
 
 pair_tests() {
@@ -94,8 +92,8 @@ pair_tests() {
 changed_lists() {
   local listing deleted path
   check_packages
-  diff_listing || exit 1
-  listing="$(lang_changed_files)"
+  diff_listing
+  listing="$(changed_files)"
   deleted="$(deleted_paths)"
   [ -n "$listing$deleted" ] || exit 0
   CHANGED=()
@@ -148,27 +146,17 @@ run_steps() {
 }
 
 run_ci() {
-  local arg force=0 changed=0 files_only=0
+  local arg force=0 changed=0
   for arg in "$@"; do
     case "$arg" in
       --force) force=1 ;;
       --changed) changed=1 ;;
-      --files) files_only=1 ;;
       *)
         echo "bin/ci: unknown argument: $arg" >&2
         exit 2
         ;;
     esac
   done
-  if [ "$files_only" -eq 1 ]; then
-    if [ "$changed" -eq 0 ]; then
-      echo "bin/ci: --files requires --changed" >&2
-      exit 2
-    fi
-    lang_changed_files || exit 1
-    return 0
-  fi
-
   BRANCH="$(git branch --show-current)"
   check_toolchain
   run_steps "$force" "$changed"

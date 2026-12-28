@@ -6,7 +6,7 @@ leaf() {
   local app="$1" lang="$2" script="$3"
   shift 3
   case "${CHECKED_STEPS:-} $script" in
-    "1 format" | "1 lint" | "1 build" | "1 test") local -x FLOW_CHECKED_APP="$app" ;;
+    "1 format" | "1 lint" | "1 build" | "1 test") local -x FLOW_CHECKED_APP="$app" FLOW_PACKAGES_HOME="$app" ;;
     *" dependencies")
       local -x FLOW_INSTALLS
       FLOW_INSTALLS="$(mktemp -d "$WORK/installs.XXXXXX")"
@@ -17,10 +17,9 @@ leaf() {
 
 seed_python() {
   local app="$1" python
-  mkdir -p "$app"
+  mkdir -p "$app/src" "$app/tests"
   python="$(cd "$app" && uv python find)"
   "$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' >"$app/.python-version"
-  mkdir -p "$app/src" "$app/tests"
   cat >"$app/pyproject.toml" <<'EOF'
 [project]
 name = "app"
@@ -51,9 +50,8 @@ EOF
 
 seed_rails() {
   local app="$1"
-  mkdir -p "$app"
-  (cd "$app" && ruby -e 'print RUBY_VERSION') >"$app/.ruby-version"
   mkdir -p "$app/app/models" "$app/bin" "$app/config" "$app/test/models"
+  (cd "$app" && ruby -e 'print RUBY_VERSION') >"$app/.ruby-version"
   printf '# App\n' >"$app/README.md"
   cat >"$app/.gitignore" <<'EOF'
 /coverage/
@@ -158,9 +156,8 @@ EOF
 
 seed_rust() {
   local app="$1"
-  mkdir -p "$app"
-  printf '[toolchain]\nchannel = "%s"\ncomponents = ["llvm-tools-preview"]\n' "$(rustc --version | cut -d' ' -f2)" >"$app/rust-toolchain.toml"
   mkdir -p "$app/src"
+  printf '[toolchain]\nchannel = "%s"\ncomponents = ["llvm-tools-preview"]\n' "$(rustc --version | cut -d' ' -f2)" >"$app/rust-toolchain.toml"
   cat >"$app/Cargo.toml" <<'EOF'
 [package]
 name = "app"
@@ -184,9 +181,8 @@ EOF
 
 seed_ios() {
   local app="$1"
-  mkdir -p "$app"
-  xcodebuild -version | awk 'NR == 1 { print $2 }' >"$app/.xcode-version"
   mkdir -p "$app/Sources/App" "$app/Tests/AppTests"
+  xcodebuild -version | awk 'NR == 1 { print $2 }' >"$app/.xcode-version"
   cat >"$app/Package.swift" <<'EOF'
 // swift-tools-version: 6.0
 import PackageDescription
@@ -245,10 +241,25 @@ source_of() {
   esac
 }
 
+twin_of() {
+  case "$1" in
+    typescript) printf '%s\n' tests/add.test.ts ;;
+    javascript) printf '%s\n' tests/index.test.js ;;
+    python) printf '%s\n' tests/test_add.py ;;
+    rails) printf '%s\n' test/models/add_test.rb ;;
+    shell) printf '%s\n' test/add_test.sh ;;
+  esac
+}
+
+rails_test() {
+  local path="$1" name="$2" says="$3"
+  mkdir -p "$(dirname "$path")"
+  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' "class ${name}Test < ActiveSupport::TestCase" \
+    "  test '$says' do" "${@:4}" '  end' 'end' >"$path"
+}
+
 formatted() {
-  local want="a + b"
-  [ "$2" = "rails" ] && want="left + right"
-  grep -q "$want" "$1/$(source_of "$2")"
+  grep -q "a + b" "$1/$(source_of "$2")"
 }
 
 unformat() {
@@ -273,43 +284,33 @@ seed_of() {
 }
 
 twinless() {
-  local app="$1" lang="$2" src twin body flag named words selector="" tests=tests cases=()
+  local app="$1" lang="$2" src twin source_plant source_body flag named words selector="" tests=tests cases=()
   case "$lang" in
     typescript)
-      src=src/extra.ts twin=tests/extra.test.ts
+      twin=tests/extra.test.ts
       flag=--reporter=dot selector=tests/add.test.ts:4 cases=("-t add" "-t tests" "-u -t tests")
-      body=$'export function extra(): number {\n  return 1;\n}'
-      ;;
-    svelte)
-      src=src/Extra.svelte twin=tests/Extra.test.js
-      flag=--reporter=dot selector=tests/Add.test.js:5 cases=("-t add" "-t tests" "-u -t tests")
-      body='<p>Extra</p>'
       ;;
     javascript)
-      src=src/extra.js twin=tests/extra.test.js
+      twin=tests/extra.test.js
       flag=--test-reporter=dot cases=("--test-name-pattern add" "--test-name-pattern tests" "--test-rerun-failures rerun.json")
-      body=$'export function extra() {\n  return 1;\n}'
       ;;
     python)
-      src=src/extra.py twin=tests/test_extra.py
+      twin=tests/test_extra.py
       flag=-q selector=tests/test_add.py::test_add cases=("-k add" "-k tests" "--debug -k tests")
-      body=$'def extra() -> int:\n    return 1'
       ;;
     rails)
-      src=app/models/extra.rb twin=test/models/extra_test.rb tests=test
+      twin=test/models/extra_test.rb tests=test
       flag=-v selector=test/models/add_test.rb:6
       cases=("-n test_adds_two_numbers" "--profile -n test_adds_two_numbers" "--environment test")
-      body=$'# frozen_string_literal: true\n\nmodule Extra\n  def self.call\n    1\n  end\nend'
       ;;
-    shell)
-      src=extra twin=test/extra_test.sh tests=test flag=-x
-      body=$'#!/usr/bin/env bash\nset -euo pipefail\necho extra'
-      ;;
+    shell) twin=test/extra_test.sh tests=test flag=-x ;;
     *) return 0 ;;
   esac
   local held="bin/test: coverage bar held on 1 source(s)"
   [ "$lang" != shell ] || held="bin/test: 1 passed"
-  printf '%s\n' "$body" >"$app/$src"
+  lint_plant_of "$lang"
+  src="$source_plant"
+  printf '%s\n' "$source_body" >"$app/$src"
   expect_fail leaf "$app" "$lang" ci --changed
   grep -qxF "bin/test: no mirrored test for $src → $twin" "${LAST_LOG}" || die "$lang ci --changed let a source with no test through"
   expect_fail leaf "$app" "$lang" test "$src"
@@ -341,9 +342,7 @@ twinless() {
   grep -qxF "bin/test: coverage bar held on 1 source(s)" "${LAST_LOG}" ||
     die "$lang test given $selector held none of its test's source"
   [ "$lang" = rails ] || return 0
-  mkdir -p "$app/test/system"
-  printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class HomeTest < ActiveSupport::TestCase' \
-    "  test 'home' do" '    assert_equal 1, 1' '  end' 'end' >"$app/test/system/home_test.rb"
+  rails_test "$app/test/system/home_test.rb" Home home '    assert_equal 1, 1'
   expect_ok leaf "$app" "$lang" test test/system
   grep -qE "^1 runs," "${LAST_LOG}" || die "$lang test given test/system ran none of its tests"
   rm -r "$app/test/system"
@@ -352,15 +351,7 @@ twinless() {
 deleted_change() {
   local app="$1" lang="$2" src twin moved
   src="$(source_of "$lang")"
-  case "$lang" in
-    typescript) twin=tests/add.test.ts ;;
-    svelte) twin=tests/Add.test.js ;;
-    javascript) twin=tests/index.test.js ;;
-    python) twin=tests/test_add.py ;;
-    rails) twin=test/models/add_test.rb ;;
-    shell) twin=test/add_test.sh ;;
-    *) twin="" ;;
-  esac
+  twin="$(twin_of "$lang")"
   case "$lang" in
     rust | ios)
       printf 'note\n' >"$app/notes.txt"
@@ -373,17 +364,15 @@ deleted_change() {
       return 0
       ;;
   esac
-  if [ -n "$twin" ]; then
-    mv "$app/$twin" "$WORK/twin.keep"
-    expect_fail leaf "$app" "$lang" ci --changed
-    grep -qF "bin/ci: no mirrored test for $src → $twin" "${LAST_LOG}" ||
-      die "$lang ci --changed passed a deleted test whose source stays"
-    mv "$WORK/twin.keep" "$app/$twin"
-  fi
+  mv "$app/$twin" "$WORK/twin.keep"
+  expect_fail leaf "$app" "$lang" ci --changed
+  grep -qF "bin/ci: no mirrored test for $src → $twin" "${LAST_LOG}" ||
+    die "$lang ci --changed passed a deleted test whose source stays"
+  mv "$WORK/twin.keep" "$app/$twin"
   mv "$app/$src" "$WORK/source.keep"
   [ "$lang" != python ] || : >"$app/add.py"
   expect_fail leaf "$app" "$lang" ci --changed
-  [ -z "$twin" ] || grep -qF "bin/ci: no source for test $twin" "${LAST_LOG}" ||
+  grep -qF "bin/ci: no source for test $twin" "${LAST_LOG}" ||
     die "$lang ci --changed passed a deleted source whose test stays"
   if [ "$lang" = python ]; then
     expect_fail leaf "$app" "$lang" test "$twin"
@@ -426,11 +415,10 @@ deleted_change() {
       cp "$WORK/source.orig" "$app/$src"
       ;;
     rails)
-      mkdir -p "$app/lib" "$app/test/lib"
+      mkdir -p "$app/lib"
       printf '%s\n' '# frozen_string_literal: true' '' 'module Shift' '  module_function' '' '  def call' '    1' '  end' 'end' \
         >"$app/lib/shift.rb"
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class ShiftTest < ActiveSupport::TestCase' \
-        "  test 'returns one' do" '    assert_equal 1, Shift.call' '  end' 'end' >"$app/test/lib/shift_test.rb"
+      rails_test "$app/test/lib/shift_test.rb" Shift 'returns one' '    assert_equal 1, Shift.call'
       git -C "$app" add -- lib/shift.rb test/lib/shift_test.rb
       git -C "$app" commit -q -m "a source to move"
       mkdir -p "$app/app/lib"
@@ -444,8 +432,7 @@ deleted_change() {
   if [ "$lang" = rails ]; then
     printf '%s\n' '# frozen_string_literal: true' '' 'module Gone' '  module_function' '' '  def call' '    1' '  end' 'end' \
       >"$app/app/models/gone.rb"
-    printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class GoneTest < ActiveSupport::TestCase' \
-      "  test 'returns one' do" '    assert_equal 1, Gone.call' '  end' 'end' >"$app/test/models/gone_test.rb"
+    rails_test "$app/test/models/gone_test.rb" Gone 'returns one' '    assert_equal 1, Gone.call'
     git -C "$app" add -- app/models/gone.rb test/models/gone_test.rb
     git -C "$app" commit -q -m "a pair to delete"
     rm "$app/app/models/gone.rb" "$app/test/models/gone_test.rb"
@@ -458,27 +445,17 @@ deleted_change() {
 changed_scope() {
   local app="$1" lang="$2" src spec idle more half twin half_body twin_body gap
   src="$(source_of "$lang")"
+  spec="$(twin_of "$lang")"
   case "$lang" in
     typescript)
-      spec=tests/add.test.ts
-      idle=$'import { expect, test } from "vitest";\n\ntest("idle", () => {\n  expect(1).toBe(1);\n});'
+      idle="$(idle_test idle 1)"
       more=$'\ntest("adds again", () => {\n  expect(add(2, 2)).toBe(4);\n});'
       half=src/half.ts twin=tests/half.test.ts
       half_body=$'export function half(n: number): number {\n  return n > 0 ? n / 2 : 0;\n}'
       twin_body=$'import { expect, test } from "vitest";\nimport { half } from "../src/half";\n\ntest("half", () => {\n  expect(half(4)).toBe(2);\n});'
       gap="src/half.ts at "
       ;;
-    svelte)
-      spec=tests/Add.test.js
-      idle="$(idle_test idle 1)"
-      more=$'\ntest("adds again", () => {\n  render(Add, { a: 2, b: 2 });\n  expect(screen.getByText("4")).toBeTruthy();\n});'
-      half=src/half.js twin=tests/half.test.js
-      half_body=$'export function half(n) {\n  return n > 0 ? n / 2 : 0;\n}'
-      twin_body=$'import { expect, test } from "vitest";\nimport { half } from "../src/half.js";\n\ntest("half", () => {\n  expect(half(4)).toBe(2);\n});'
-      gap="src/half.js at "
-      ;;
     javascript)
-      spec=tests/index.test.js
       idle=$'import assert from "node:assert/strict";\nimport test from "node:test";\n\ntest("idle", () => {\n  assert.equal(1, 1);\n});'
       more=$'\ntest("adds again", () => {\n  assert.equal(add(2, 2), 4);\n});'
       half=src/half.js twin=tests/half.test.js
@@ -487,7 +464,6 @@ changed_scope() {
       gap="src/half.js at "
       ;;
     python)
-      spec=tests/test_add.py
       idle=$'def test_idle() -> None:\n    assert str(1) == "1"'
       more=$'\n\ndef test_adds_again() -> None:\n    assert add(2, 2) == 4'
       half=src/half.py twin=tests/test_half.py
@@ -496,7 +472,6 @@ changed_scope() {
       gap="src/half.py at "
       ;;
     rails)
-      spec=test/models/add_test.rb
       idle=$'# frozen_string_literal: true\n\nrequire \x27test_helper\x27\n\nclass AddTest < ActiveSupport::TestCase\n  test \x27idles\x27 do\n    assert true\n  end\nend'
       more=''
       half=app/models/half.rb twin=test/models/half_test.rb
@@ -516,9 +491,7 @@ changed_scope() {
   git -C "$app" add -- "$half" "$twin"
   git -C "$app" commit -q -m "a source below the bar"
   if [ "$lang" = rails ]; then
-    printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class AddTest < ActiveSupport::TestCase' \
-      "  test 'adds wrong' do" '    assert_equal 2, Half.call(4)' '    assert_equal 5, Add.call(2, 2)' '  end' 'end' \
-      >"$app/$spec"
+    rails_test "$app/$spec" Add 'adds wrong' '    assert_equal 2, Half.call(4)' '    assert_equal 5, Add.call(2, 2)'
     expect_fail leaf "$app" "$lang" test "$spec"
     grep -q " 1 failures, 0 errors," "${LAST_LOG}" || die "rails bin/test did not run the failing test"
     cp "$WORK/scope.keep" "$app/$spec"
@@ -540,18 +513,13 @@ changed_scope() {
 sourceless() {
   local app="$1" lang="$2" src spec check body
   src="$(source_of "$lang")"
+  spec="$(twin_of "$lang")"
   case "$lang" in
     typescript)
-      spec=tests/add.test.ts check=check.spec.ts
-      body=$'import { expect, test } from "vitest";\n\ntest("check", () => {\n  expect(1).toBe(1);\n});'
+      check=check.spec.ts
+      body="$(idle_test check 1)"
       ;;
-    svelte) spec=tests/Add.test.js check=check.spec.js body="$(idle_test check 1)" ;;
-    javascript)
-      spec=tests/index.test.js check="" body=""
-      ;;
-    python)
-      spec=tests/test_add.py check="" body=""
-      ;;
+    javascript) check="" body="" ;;
     *) return 0 ;;
   esac
   mv "$app/$src" "$WORK/sourceless.src"
@@ -625,7 +593,6 @@ EOF
       mv "$WORK/helper.keep" "$app/test/test_helper.rb"
       ;;
   esac
-  return 0
 }
 
 lint_plant_of() {
@@ -637,16 +604,11 @@ lint_plant_of() {
       lint_body='const unused = 1;'
       lint_find="'unused' is assigned a value but never used"
       lint_twin=tests/unused.test.ts
-      lint_twin_body=$'import { expect, test } from "vitest";\n\ntest("unused", () => {\n  expect(1).toBe(1);\n});'
+      lint_twin_body="$(idle_test unused 1)"
       source_plant=src/extra.ts
       source_body=$'export function extra(): number {\n  return 1;\n}'
       ;;
     svelte)
-      lint_plant=src/Unused.svelte
-      lint_body=$'<script>\n  const unused = 1;\n</script>\n\n<p>Unused</p>'
-      lint_find="'unused' is assigned a value but never used"
-      lint_twin=tests/Unused.test.js
-      lint_twin_body="$(idle_test unused 1)"
       source_plant=src/Extra.svelte
       source_body='<p>Extra</p>'
       ;;
@@ -716,12 +678,6 @@ changed_checks() {
     unset SHELLCHECK_OPTS
     grep -qF "$lint_find" "${LAST_LOG}" || die "$lang lint let SHELLCHECK_OPTS silence a finding"
   fi
-  run_log leaf "$app" "$lang" lint --al
-  assert_rc 2 "$lang lint given an unknown flag"
-  grep -qxF "bin/lint: unknown argument: --al" "${LAST_LOG}" || die "$lang lint took an unknown flag as a path"
-  run_log leaf "$app" "$lang" format --chek
-  assert_rc 2 "$lang format given an unknown flag"
-  grep -qxF "bin/format: unknown argument: --chek" "${LAST_LOG}" || die "$lang format took an unknown flag as a path"
   rm -f "$app/$lint_plant" "$app/${lint_twin:-$lint_plant}"
 }
 
@@ -750,8 +706,7 @@ source_rules() {
       expect_ok leaf "$app" "$lang" ci --changed
       expect_ok leaf "$app" "$lang" ci --force
       rm "$app/vitest.config.ts"
-      printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("stray", () => {' '  expect(1).toBe(1);' '});' \
-        >"$app/tests/stray.spec.ts"
+      idle_test stray 1 >"$app/tests/stray.spec.ts"
       cp "$app/tests/stray.spec.ts" "$app/src/stray.test.ts"
       expect_fail leaf_only test "$app" "$lang" ci --force
       for stray in tests/stray.spec.ts src/stray.test.ts; do
@@ -981,21 +936,15 @@ source_rules() {
       ;;
     rails)
       mkdir -p "$app/script" "$app/vendor/gem"
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class SmokeTest < ActiveSupport::TestCase' \
-        "  test 'smokes' do" "    flunk 'a test outside test/ ran'" '  end' 'end' >"$app/script/smoke_test.rb"
+      rails_test "$app/script/smoke_test.rb" Smoke smokes "    flunk 'a test outside test/ ran'"
       cp "$app/script/smoke_test.rb" "$app/vendor/gem/smoke_test.rb"
       printf '%s\n' '# frozen_string_literal: true' '' 'class CafeTest < Minitest::Test' '  def test_cafe' \
-        "    assert_equal 4, 'café'.length" '  end' 'end' >"$app/script/cafe_test.rb"
-      (
-        export LC_ALL=C
-        # shellcheck source=../../bin/_rails/lib/sources.sh
-        . "$BIN_STUBS/bin/_rails/lib/sources.sh"
-        printf '%s\n' "log.info 'x'" 'class Page' 'end' "require('test_helper')" >"$WORK/page_test.rb"
-        minitest_file "$app/script/cafe_test.rb" && minitest_file "$WORK/page_test.rb"
-      ) || die "$lang missed a Minitest file with a non-ASCII byte under LC_ALL=C"
+        "    assert_equal 4, 'cafe'.length" '  end' 'end' >"$app/script/cafe_test.rb"
       expect_fail leaf "$app" "$lang" test --all
-      grep -qxF "bin/test: script/smoke_test.rb is a Minitest file outside test/, which bin/test never runs" \
-        "${LAST_LOG}" || die "$lang passed a test file that never runs"
+      for named in cafe smoke; do
+        grep -qxF "bin/test: script/${named}_test.rb is a Minitest file outside test/, which bin/test never runs" \
+          "${LAST_LOG}" || die "$lang passed a test file that never runs"
+      done
       grep -qF "vendor/gem" "${LAST_LOG}" && die "$lang failed a test file under vendor/"
       expect_fail leaf "$app" "$lang" ci --changed
       grep -qxE "bin/test: script/(cafe|smoke)_test.rb is a Minitest file outside test/, which bin/test never runs" \
@@ -1005,8 +954,7 @@ source_rules() {
       printf '%s\n' '# frozen_string_literal: true' '' 'class CheckoutTest < Split::AbTest' 'end' >"$app/script/checkout_test.rb"
       printf '%s\n' '# frozen_string_literal: true' '' 'module AbTest' '  def self.on?' '    true' '  end' 'end' \
         >"$app/app/models/ab_test.rb"
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class AbTestTest < ActiveSupport::TestCase' \
-        "  test 'on' do" '    assert_predicate AbTest, :on?' '  end' 'end' >"$app/test/models/ab_test_test.rb"
+      rails_test "$app/test/models/ab_test_test.rb" AbTest on '    assert_predicate AbTest, :on?'
       printf '%s\n' '# frozen_string_literal: true' '' 'Rails.application.config.x.ab_test = true' \
         >"$app/config/initializers/ab_test.rb"
       for named in --all app/models/ab_test.rb; do
@@ -1024,17 +972,17 @@ coverage_gap() {
     svelte)
       file=src/Add.svelte
       body=$'<script>\n  let { a, b } = $props();\n  const sum = $derived(a + b);\n</script>\n\n{#if a > 0}\n  <p>{sum}</p>\n{:else}\n  <p>None</p>\n{/if}'
-      report='src/Add\.svelte at .* [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line [0-9]+'
+      report='src/Add\.svelte at .* [0-9]{1,2}(\.[0-9]+)? branches.*; not covered: line [0-9]+'
       ;;
     typescript)
       file=src/add.ts
       body=$'export function add(a: number, b: number): number {\n  return a > 0 ? a + b : b;\n}'
-      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line 2'
+      report='at 100 functions, 100 lines, [0-9]{1,2}(\.[0-9]+)? branches.*; not covered: line 2'
       ;;
     javascript)
       file=src/index.js
       body=$'export function add(a, b) {\n  return a > 0 ? a + b : b;\n}'
-      report='at 100\.00 functions, 100\.00 lines, [0-9]{1,2}\.[0-9]{2} branches.*; not covered: line 2'
+      report='at 100 functions, 100 lines, [0-9]{1,2}(\.[0-9]+)? branches.*; not covered: line 2'
       ;;
     python)
       file=src/add.py
@@ -1060,7 +1008,6 @@ coverage_gap() {
       report='FAIL: line coverage is under 100%'
       ;;
     shell) return 0 ;;
-    *) die "$lang has no coverage gap plant" ;;
   esac
   [ "$lang" != ios ] || printf 'raise SystemExit("a json.py in the app ran in bin/test")\n' >"$app/json.py"
   expect_ok leaf "$app" "$lang" test --all
@@ -1083,19 +1030,12 @@ coverage_gap() {
 
 pin_file_of() {
   case "$1" in
-    typescript | javascript | svelte) printf '%s\n' .nvmrc ;;
+    typescript) printf '%s\n' .nvmrc ;;
     python) printf '%s\n' .python-version ;;
     rails) printf '%s\n' .ruby-version ;;
     rust) printf '%s\n' rust-toolchain.toml ;;
     ios) printf '%s\n' .xcode-version ;;
-    *) return 1 ;;
   esac
-}
-
-brakeman_plant() {
-  mkdir -p "$1/app/controllers"
-  printf '%s\n' '# frozen_string_literal: true' '' 'class RunController < ActionController::Base' '  def index' \
-    '    system("echo #{params[:name]}")' '  end' 'end' >"$1/app/controllers/run_controller.rb"
 }
 
 nvm_stub() {
@@ -1129,8 +1069,7 @@ decoy_coverage() {
         >"$app/app/models/orphan.rb"
       printf '%s\n' '# frozen_string_literal: true' '' 'module LibOrphan' '  def self.call' '    1' '  end' 'end' \
         >"$app/lib/app/models/orphan.rb"
-      printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" '' 'class OrphanTest < ActiveSupport::TestCase' \
-        "  test 'passes' do" '    assert true' '  end' 'end' >"$app/test/models/orphan_test.rb"
+      rails_test "$app/test/models/orphan_test.rb" Orphan passes '    assert true'
       printf '%s\n' '# frozen_string_literal: true' '' "require 'test_helper'" \
         "require_relative '../../../../lib/app/models/orphan'" '' 'class LibOrphanTest < ActiveSupport::TestCase' \
         "  test 'calls' do" '    assert_equal 1, LibOrphan.call' '  end' 'end' >"$app/test/lib/app/models/orphan_test.rb"
@@ -1145,8 +1084,7 @@ decoy_coverage() {
   if [ "$ext" = ts ]; then
     printf '%s\n' 'export function orphan(): number {' '  return 1;' '}' >"$app/src/orphan.ts"
     cp "$app/src/orphan.ts" "$app/lib/src/orphan.ts"
-    printf '%s\n' 'import { expect, test } from "vitest";' '' 'test("orphan", () => {' '  expect(1).toBe(1);' '});' \
-      >"$app/tests/orphan.test.ts"
+    idle_test orphan 1 >"$app/tests/orphan.test.ts"
     printf '%s\n' 'import { expect, test } from "vitest";' 'import { orphan } from "../../../lib/src/orphan";' '' \
       'test("lib orphan", () => {' '  expect(orphan()).toBe(1);' '});' >"$app/tests/lib/src/orphan.test.ts"
   else

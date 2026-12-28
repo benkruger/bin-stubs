@@ -205,6 +205,10 @@ pw = %W[#{"]"} a] # flagged after an interpolated word list
 pq = %q(#{"}) # flagged after a plain percent literal
 rest = path.sub(/\A#{Regexp.escape("src/")}/, "")
 # flagged after a slash regex interpolating a slash
+tags = "##{ITEMS.join(" #")}" + %w[
+  a #b
+].first
+# flagged after a string in an interpolation and a word list over lines
 s = <<~`SH`
   echo it's # body
 SH
@@ -377,9 +381,7 @@ EOF
   grep -qx "guards: .claude/settings.json: allows every command: Bash" "${LAST_LOG}" || die "bare Bash allow not caught"
   grep -q "no SessionStart hook runs" "${LAST_LOG}" || die "missing hook not caught"
 
-  sed 's/^MAX_AUTHORED_BYTES=65536$/MAX_AUTHORED_BYTES=99999/' "$repo/tests/guards" >"$repo/tests/guards.raised"
-  mv "$repo/tests/guards.raised" "$repo/tests/guards"
-  chmod +x "$repo/tests/guards"
+  perl -pi -e 's/^MAX_AUTHORED_BYTES=65536$/MAX_AUTHORED_BYTES=99999/' "$repo/tests/guards"
   expect_fail "$repo/tests/run"
   grep -q "does not fail big.txt: 65537 bytes, over the 65536-byte cap" "${LAST_LOG}" || die "raised cap not caught"
 }

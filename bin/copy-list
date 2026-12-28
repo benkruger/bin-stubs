@@ -9,13 +9,7 @@ for dir in bin/_*/; do
   languages+=("${dir#bin/_}")
 done
 
-is_language() {
-  local lang
-  for lang in "${languages[@]}"; do
-    [ "$lang" != "$1" ] || return 0
-  done
-  return 1
-}
+is_language() { [[ " ${languages[*]} " == *" $1 "* ]]; }
 
 output=list
 case "${1:-}" in
@@ -33,18 +27,8 @@ for arg in "$@"; do
   wanted+=("$arg")
 done
 
-selected() {
-  local lang
-  [ "$1" != every ] || return 0
-  [ "${#wanted[@]}" -gt 0 ] || return 0
-  for lang in "${wanted[@]}"; do
-    [ "$lang" != "$1" ] || return 0
-  done
-  return 1
-}
+selected() { [ "$1" = every ] || [ "${#wanted[@]}" -eq 0 ] || [[ " ${wanted[*]} " == *" $1 "* ]]; }
 
-GROUP=""
-TARGET=""
 place() {
   local path="$1" lang
   TARGET="$path"
@@ -120,7 +104,9 @@ case "$output" in
     exit 0
     ;;
   ignore)
-    dirs="$(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' tests/guards)"
+    # shellcheck source=lib/guards.sh
+    . "$ROOT/bin/lib/guards.sh"
+    dirs="$(guard_value OUTPUT_DIRS)"
     for dir in $dirs .worktrees; do
       printf '%s/\n' "$dir"
     done
@@ -128,7 +114,7 @@ case "$output" in
     ;;
 esac
 
-sums="$(sha256sum "${sources[@]}" 2>/dev/null || shasum -a 256 "${sources[@]}")"
+sums="$(shasum -a 256 "${sources[@]}")"
 commit="$(git rev-parse --short=12 HEAD)"
 [ -z "$(git status --porcelain -- "${sources[@]}")" ] || commit+=" changed"
 

@@ -1,14 +1,14 @@
 use strict;
 use warnings;
 
-my %escape = (b => "\b", t => "\t", n => "\n", f => "\f", r => "\r", e => "\e", '"' => '"', '\\' => '\\');
+my %escape = (b => "\b", t => "\t", n => "\n", f => "\f", r => "\r", '"' => '"', '\\' => '\\');
 my $gap = qr/(?:[ \t\r\n]|#[^\n]*+)*+/;
 
 sub toml_basic {
   my ($text, $many) = @_;
   $text =~ s/\A\r?\n// if $many;
-  $text =~ s{\\(?:([ \t]*\r?\n)[ \t\r\n]*|x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))}{
-    defined $1 ? '' : defined $5 ? $escape{$5} // die "bad escape \\$5\n" : chr hex($2 // $3 // $4)
+  $text =~ s{\\(?:([ \t]*\r?\n)[ \t\r\n]*|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))}{
+    defined $1 ? '' : defined $4 ? $escape{$4} // die "bad escape \\$4\n" : chr hex($2 // $3)
   }gsex;
   return $text;
 }
@@ -17,7 +17,7 @@ sub toml_entries {
   my ($text) = @_;
   my (@found, @table);
   my $line = sub { (substr($text, 0, $_[0]) =~ tr/\n//) + 1 };
-  my $stop = sub { die 'line ', $line->(pos($text) // 0), ": $_[0]\n" };
+  my $stop = sub { die 'line ', $line->(pos $text), ": $_[0]\n" };
   my $key = sub {
     my @parts;
     while (1) {
@@ -79,13 +79,11 @@ sub toml_entries {
     }
   };
   pos($text) = 0;
-  $text =~ /\G\x{FEFF}/gc;
   while ($text =~ /\G$gap/gc && pos($text) < length $text) {
     if ($text =~ /\G\[(\[?)/gc) {
-      my ($at, $many) = ($line->(pos $text), $1);
+      my ($at, $end) = ($line->(pos $text), $1 ? ']]' : ']');
       @table = $key->();
-      $text =~ ($many ? qr/\G[ \t]*\]\]/ : qr/\G[ \t]*\]/) or $stop->('a table header that does not end');
-      $many ? $text =~ /\G[ \t]*\]\]/gc : $text =~ /\G[ \t]*\]/gc;
+      $text =~ /\G[ \t]*\Q$end\E/gc or $stop->('a table header that does not end');
       push @found, { path => [@table], line => $at, type => 'table', value => '' };
     } else {
       my @name = $key->();
@@ -101,7 +99,7 @@ sub toml_file {
   my ($path) = @_;
   open my $fh, '<:encoding(UTF-8)', $path or die "$path: $!\n";
   my $text = do { local $/; <$fh> };
-  return toml_entries($text // '');
+  return toml_entries($text);
 }
 
 1;

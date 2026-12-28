@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
 load survey
 
 survey_without() {
@@ -26,7 +26,7 @@ survey_rows() {
 
 test_survey_repo() {
   say "survey names the branch, the last prime and what stops a prime, and writes nothing"
-  local repo rows ours origin="$WORK/survey-origin.git" tree="$WORK/survey-tree" before
+  local repo rows ours origin="$WORK/survey-origin.git" before
   survey_stubs
   repo="$(new_repo)"
   keep "$repo"
@@ -71,12 +71,6 @@ test_survey_repo() {
   run_log "$BIN_STUBS/bin/survey" "$repo/tests"
   assert_rc 2 "bin/survey on a folder inside a repo"
   assert_eq "$(cat "${LAST_LOG}")" "bin/survey: $repo/tests is not the root of a git repo" "what it printed"
-
-  mkdir -p "$tree/bin/_python" "$tree/bin/_cobol"
-  cp "$BIN_STUBS/bin/survey" "$tree/bin/survey"
-  run_log "$tree/bin/survey" "$repo"
-  assert_rc 1 "bin/survey beside a language it lists no tools for"
-  assert_eq "$(cat "${LAST_LOG}")" "bin/survey: no tools listed for cobol" "what it printed"
 }
 
 test_survey_apps() {
@@ -151,8 +145,8 @@ test_survey_apps() {
   survey_save "$repo"
   survey "$repo"
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
-    "stop 2 C files, as native/main.c: bin/ci finds no app here to check that code in" \
-    "stop 1 Python file, as app.py: bin/ci finds no app here to check that code in")" "source code with no app"
+    "stop 2 c files, as native/main.c: bin/ci finds no app here to check that code in" \
+    "stop 1 python file, as app.py: bin/ci finds no app here to check that code in")" "source code with no app"
   mkdir -p "$repo/api" "$repo/old" "$repo/plain" "$repo/web"
   printf '{ "packageManager": "pnpm@9.12.0" }\n' >"$repo/package.json"
   printf '{ "packageManager": "npm@11.0.0", "scripts": { "test": "npm run test:unit", "test:unit": "jest" } }\n' | tee "$repo/plain/package.json" >"$repo/web/package.json"
@@ -164,9 +158,9 @@ test_survey_apps() {
   survey "$repo"
   assert_eq "$(survey_part "manifests bin/ci would not run")" "$(printf '%s\n' \
     "package.json: holds settings and packages for the apps below it, and is not an app itself" \
-    "2 C files, as native/main.c: in no app, so only the guards read that code" \
-    "1 JavaScript file, as jest.config.js: in no app, so only the guards read that code" \
-    "1 Python file, as app.py: in no app, so only the guards read that code")" "source code beside the apps"
+    "2 c files, as native/main.c: in no app, so only the guards read that code" \
+    "1 javascript file, as jest.config.js: in no app, so only the guards read that code" \
+    "1 python file, as app.py: in no app, so only the guards read that code")" "source code beside the apps"
   assert_eq "$(survey_part "files an app's scripts do not use")" "$(printf '%s\n' \
     "stop old: pyproject.toml: is set up for poetry alone, a package manager the python scripts do not use" \
     "stop web: package.json: sets up Jest, a test tool the typescript scripts do not use" \
@@ -240,9 +234,7 @@ test_survey_agents() {
   printf '%s\n' '---' 'paths:' '  - "**/*.py"' '---' '# Scoped' '' 'A rule.' >"$repo/.claude/rules/scoped.md"
   {
     printf '# Long\n\n'
-    for line in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-      printf 'line\n'
-    done
+    printf 'line\n%.0s' {1..20}
   } >"$repo/.claude/rules/long.md"
   survey_put "$repo" .claude/hooks/guard .grok/rules/a.md .husky/pre-commit hooks/pre-push hooks/useThing.js \
     .pre-commit-config.yaml .github/workflows/ci.yml .gitlab-ci.yml

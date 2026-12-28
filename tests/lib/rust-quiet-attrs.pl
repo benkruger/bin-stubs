@@ -1,34 +1,21 @@
 use strict;
 use warnings;
+use FindBin;
+require "$FindBin::Bin/slash-lex.pl";
 
 my $quiet = qr/$ENV{ATTRS}/;
 for my $path (@ARGV) {
-  open my $fh, '<', $path or next;
+  open my $fh, '<', $path or die "$path: $!\n";
   my $text = do { local $/; <$fh> };
   close $fh;
-  while ($text =~ /#!?\s*\[/g) {
-    my ($start, $at, $depth, $quoted, $body) = ($-[0], pos $text, 1, 0, '');
-    while ($depth > 0 && $at < length $text) {
-      my $c = substr($text, $at++, 1);
-      if ($quoted) {
-        $quoted = 0 if $c eq '"';
-        next;
-      }
-      if ($c eq '"') {
-        $quoted = 1;
-        next;
-      }
-      $depth++ if $c eq '[';
-      $depth-- if $c eq ']';
-      $body .= $c;
-    }
+  my (undef, $blank) = slash_scan($text, 0, $path);
+  while ($blank =~ /#!?\s*\[((?:[^\[\]]++|\[(?1)\])*+)\]/g) {
+    my ($start, $body) = ($-[0], $1);
     $body =~ s/\.\s*(?:r#)?(?:allow|expect)\b//g;
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $body =~ $quiet;
-    pos($text) = $at;
+    print "$path:", line_at($text, $start), "\n" if $body =~ $quiet;
   }
-  while ($text =~ /\bcfg!\s*\(([^)]*)/g) {
+  while ($blank =~ /\bcfg!\s*\(([^)]*)/g) {
     my ($start, $args) = ($-[0], $1);
-    $args =~ s/"[^"]*"//g;
-    print "$path:", (substr($text, 0, $start) =~ tr/\n//) + 1, "\n" if $args =~ /\bcoverag[e]\w*|\bclipp[y]\b/;
+    print "$path:", line_at($text, $start), "\n" if $args =~ /\bcoverag[e]\w*|\bclipp[y]\b/;
   }
 }

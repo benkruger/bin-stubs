@@ -5,7 +5,6 @@
 
 toolchain_check() {
   local root="$1" pinned active version
-  [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
   if [ ! -f "$root/.xcode-version" ]; then
     echo "toolchain: .xcode-version is missing; pin Xcode with: xcodebuild -version | awk 'NR == 1 { print \$2 }' > .xcode-version" >&2
     return 1
@@ -29,12 +28,8 @@ toolchain_check() {
 
 pins_fetched() {
   jq -e -n --slurpfile resolved "$1" --slurpfile state "$2" '
-    [$state[0].object.dependencies[]? | {ref: .packageRef, revision: .state.checkoutState.revision}] as $have
-    | ([$have[] | {key: .ref.identity, value: .revision}] | from_entries) as $by_identity
-    | ([$have[] | {key: (.ref.location // ""), value: .revision}] | from_entries) as $by_location
-    | all(($resolved[0].pins // $resolved[0].object.pins // [])[];
-      if .identity then $by_identity[.identity] == .state.revision
-      else $by_location[.repositoryURL // ""] == .state.revision end)' >/dev/null 2>&1
+    ([$state[0].object.dependencies[]? | {key: .packageRef.identity, value: .state.checkoutState.revision}] | from_entries) as $have
+    | all($resolved[0].pins[]; $have[.identity] == .state.revision)' >/dev/null 2>&1
 }
 
 package_identities() {
@@ -54,9 +49,7 @@ package_identities() {
 unpinned() {
   local resolved="$1" pinned id
   shift
-  pinned="$(jq -r '(.pins // .object.pins // [])[]
-    | (.identity // ((.location // .repositoryURL // "") | sub("/+$"; "") | sub("\\.git$"; "") | split("/") | last))
-    | ascii_downcase' "$resolved")" || return 1
+  pinned="$(jq -r '.pins[].identity | ascii_downcase' "$resolved")" || return 1
   while IFS= read -r id; do
     if ! grep -qxF -- "$id" <<<"$pinned"; then
       echo "packages: $id is not in Package.resolved; run bin/dependencies" >&2
@@ -82,18 +75,18 @@ for ref in tree.getroot().findall("FileRef"):
 PY
 }
 
+xcode_resolved() {
+  [[ "$1" == *.xcworkspace ]] || set -- "$1/project.xcworkspace"
+  printf '%s\n' "$1/xcshareddata/swiftpm/Package.resolved"
+}
+
 packages_check() {
-  local root="$1" found resolved top sub projects=()
+  local root="$1" found resolved sub projects=()
   [ "${FLOW_CHECKED_APP:-}" != "$root" ] || return 0
-  top="$(git -C "$root" rev-parse --show-toplevel)"
-  [ "$(cd "$root" && pwd -P)" = "$(cd "$top" && pwd -P)" ] || top=""
   for found in "$root"/*.xcodeproj/project.pbxproj "$root"/*/*.xcodeproj/project.pbxproj; do
     [ -f "$found" ] || continue
     sub="${found#"$root"/}"
-    sub="${sub%%/*}"
-    if [ -n "$top" ] && [[ "$sub" != *.xcodeproj ]] && is_app_dir "$root/$sub"; then
-      continue
-    fi
+    [[ "${sub%%/*}" == *.xcodeproj ]] || ! in_sibling_app "$sub" || continue
     projects+=("$found")
   done
   for found in "$root"/*.xcworkspace; do
@@ -105,10 +98,7 @@ packages_check() {
   done
   for found in "$root"/*.xcworkspace "$root"/*.xcodeproj; do
     [ -e "$found" ] || continue
-    case "$found" in
-      *.xcworkspace) resolved="$found/xcshareddata/swiftpm/Package.resolved" ;;
-      *) resolved="$found/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" ;;
-    esac
+    resolved="$(xcode_resolved "$found")"
     if [ -f "$resolved" ]; then
       [ "${#projects[@]}" -eq 0 ] || unpinned "$resolved" "${projects[@]}" || return 1
       pins_fetched "$resolved" "$root/.build/xcode-packages/workspace-state.json" && return 0
@@ -122,7 +112,7 @@ packages_check() {
     return 0
   done
   if [ ! -f "$root/Package.resolved" ]; then
-    if [ -n "$(package_identities "$root/Package.swift" 2>/dev/null)" ]; then
+    if [ -n "$(package_identities "$root/Package.swift")" ]; then
       echo "packages: Package.swift names remote packages but Package.resolved is missing; run bin/dependencies" >&2
       return 1
     fi

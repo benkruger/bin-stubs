@@ -1,4 +1,7 @@
 needs node npm
 manifest package.json
+manager yarn.lock pnpm-lock.yaml bun.lock bun.lockb
+tester vitest.config.js vitest.config.mjs vitest.config.cjs vitest.config.ts vitest.config.mts vitest.config.cts
+tester vitest.workspace.js vitest.workspace.mjs vitest.workspace.ts vitest.workspace.mts vitest.workspace.json
 config .eslintrc .eslintrc.js .eslintrc.cjs .eslintrc.json .eslintrc.yml .eslintrc.yaml
 config eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts

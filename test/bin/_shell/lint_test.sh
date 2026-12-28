@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # shellcheck source=../../lib/suite.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/suite.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
 load inputs knobs language lint_plants twins
 
 test_shell_lint_batches() {
@@ -10,8 +10,7 @@ test_shell_lint_batches() {
   fresh_app
   fake_cpus "$stub" 2
   for name in aa bb cc dd; do
-    printf '%s\n' '#!/usr/bin/env bash' "echo $name" >"$app/$name"
-    chmod +x "$app/$name"
+    saying "$app/$name" "echo $name"
   done
   cat >"$stub/shellcheck" <<'EOF'
 #!/usr/bin/env bash
@@ -36,14 +35,14 @@ EOF
   export MEET="$WORK/meet"
   mkdir "$MEET"
   run_log on_cpus "$stub" APP_DIR="$app" "$repo/bin/_shell/lint" --all
-  assert_rc 2 "shell bin/lint with one batch that exits 1 and one that exits 2"
+  assert_rc 1 "shell bin/lint with one batch that exits 1 and one that exits 2"
   assert_eq "$(cat "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" "what shell bin/lint printed"
   fake_cpus "$stub" 1
   rm -r "$MEET"
   mkdir "$MEET"
   run_log on_cpus "$stub" BIN_KNOB_BATCHES=2 APP_DIR="$app" "$repo/bin/_shell/lint" --all
   unset MEET
-  assert_rc 2 "shell bin/lint on one core with its batches knob at 2"
+  assert_rc 1 "shell bin/lint on one core with its batches knob at 2"
   assert_eq "$(cat "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" \
     "what shell bin/lint printed with its batches knob at 2"
 }

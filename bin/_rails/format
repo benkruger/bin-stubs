@@ -2,24 +2,20 @@
 set -euo pipefail
 # shellcheck source=../lib/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-packages_check "$root" || exit 1
+packages_check "$root"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 
 read_paths "$@"
-rubocop_files
-rubocop=(bundle exec rubocop --no-parallel --enable-pending-cops --format quiet --display-cop-names)
+rubocop_command
+[ "${#RUBOCOP[@]}" -gt 0 ] || exit 0
 if check_only; then
-  rubocop+=(--only Layout)
+  RUBOCOP+=(--only Layout)
 else
-  rubocop+=(-A)
-fi
-if ! whole_app; then
-  [ "${#FILES[@]}" -gt 0 ] || exit 0
-  rubocop+=(--force-exclusion "${FILES[@]}")
+  RUBOCOP+=(-A)
 fi
 rc=0
-"${rubocop[@]}" || rc=$?
+"${RUBOCOP[@]}" || rc=$?
 if check_only || [ "$rc" -gt 1 ]; then
   exit "$rc"
 fi

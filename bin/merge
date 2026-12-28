@@ -3,20 +3,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-refuse() {
-  echo "bin/merge: $*" >&2
-  exit 1
-}
+# shellcheck source=lib/branch.sh
+. "$ROOT/bin/lib/branch.sh"
 
 if [ "$#" -ne 1 ]; then
   echo "usage: bin/merge <branch>, with the message on standard input" >&2
   exit 2
 fi
 branch="$1"
-case "$branch" in
-  */*) refuse "unsafe branch name: '$branch'; it cannot hold a slash" ;;
-  "" | main) refuse "unsafe branch name: '$branch'" ;;
-esac
+check_branch "$branch"
+[ "$branch" != main ] || refuse "unsafe branch name: 'main'"
 message="$(cat)"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
@@ -29,10 +25,7 @@ if [ "$(git branch --show-current)" = "$branch" ]; then
 fi
 
 push=(--no-push)
-if git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1; then
-  git pull -q --ff-only
-  push=()
-fi
+! pull_upstream || push=()
 git merge-base --is-ancestor main "$branch" ||
   refuse "main has moved on since $branch started; in its worktree run git merge main, and only if that stops on a conflict, fix it and run bin/commit; then land $branch again"
 

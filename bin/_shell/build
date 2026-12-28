@@ -7,32 +7,6 @@ set -euo pipefail
 # shellcheck source=lib/scripts.sh
 . "$here/lib/scripts.sh"
 
-fail=0
-scripts=()
-listing="$(shell_listing --all)"
-while IFS= read -r path; do
-  scripts+=("$path")
-done < <(printf '%s\n' "$listing" | shell_scripts)
-parsed="$(tmp_dir bin-shell-build)"
+list_files shell_script --all
 knob batches
-jobs="$KNOB"
-parse_every() {
-  local i
-  for ((i = $1; i < ${#scripts[@]}; i += jobs)); do
-    bash -n "${scripts[$i]}" 2>"$parsed/$i.err" || : >"$parsed/$i.fail"
-  done
-  echo 0 >"$parsed/job.$1"
-}
-pids=()
-for ((j = 0; j < jobs && j < ${#scripts[@]}; j++)); do
-  parse_every "$j" &
-  pids+=("$!")
-done
-for j in "${!pids[@]}"; do
-  job_passed "$parsed/job.$j" "${pids[$j]}"
-done
-for i in "${!scripts[@]}"; do
-  [ ! -s "$parsed/$i.err" ] || cat "$parsed/$i.err" >&2
-  [ ! -e "$parsed/$i.fail" ] || fail=1
-done
-exit "$fail"
+printf '%s\0' "${FILES[@]}" | xargs -0 -n 1 -P "$KNOB" bash -n

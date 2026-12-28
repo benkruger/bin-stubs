@@ -44,7 +44,7 @@ run_tests() {
 own_advisory_db() {
   local shared="$HOME/.local/share/ruby-advisory-db"
   export BUNDLER_AUDIT_DB="$WORK/ruby-advisory-db"
-  [ ! -d "$shared" ] || copy_dir "$shared" "$BUNDLER_AUDIT_DB"
+  [ ! -d "$shared" ] || clone_dir "$shared" "$BUNDLER_AUDIT_DB"
 }
 
 run_section() {
