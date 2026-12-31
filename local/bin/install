@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+app="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/lib"
-cp "$here"/commands/* "$HOME/.local/bin/"
-cp "$here"/lib/* "$HOME/.local/lib/"
-echo "install: put $(cd "$here/commands" && echo ./* | sed 's|\./||g') in $HOME/.local/bin"
+cp "$app"/commands/* "$HOME/.local/bin/"
+cp "$app"/lib/* "$HOME/.local/lib/"
+echo "install: put $(cd "$app/commands" && echo ./* | sed 's|\./||g') in $HOME/.local/bin"
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *) echo "install: $HOME/.local/bin is not on your PATH; add it in your shell's profile" ;;

@@ -389,7 +389,7 @@ pattern_skips() {
 limit_hits=$'\n'
 limit_found() {
   limit_hits+="$1"$'\n'
-  fail "$1: raises the test time limit or sets one for a whole suite; delete the setting, as only a fixed number on one test is allowed"
+  fail "$1: raises the test time limit or sets one for a whole suite; delete the setting, as only a fixed number on one test is allowed, and none on a Playwright test"
 }
 mark_findings() {
   local kind hit
@@ -412,9 +412,7 @@ fi
 
 TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout)\b|(-o|--override-ini)[[:space:]=]*["'"'"']?timeout[[:space:]]*=|\bPYTEST_TIMEOUT\b|-(default|maximum)-test-execution-time-allowance\b|-test-timeouts-enabled\b'
 TIMEOUT_JS_CONFIG='\b(testTimeout|hookTimeout|teardownTimeout)\b'
-TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|test(\.describe)?\.slow)[[:space:]]*\(|(^|[^.[:alnum:]_$])setDefaultTimeout\b'
-TIMEOUT_PW_SET='\b(test|testInfo)\.setTimeout[[:space:]]*\([^)]*'
-TIMEOUT_PW_CONFIG='^(  |'$'\t'')timeout:|\bglobalTimeout:'
+TIMEOUT_JS_CODE='\b((jest|test|testInfo)\.setTimeout|vi\.setConfig|test(\.describe)?\.slow)[[:space:]]*\(|(^|[^.[:alnum:]_$])setDefaultTimeout\b'
 TIMEOUT_XCTESTPLAN='"(defaultTestExecutionTimeAllowance|maximumTestExecutionTimeAllowance|testTimeoutsEnabled)"'
 
 is_pytest_config() { [[ "/$1" =~ /(pyproject\.toml|\.?pytest\.ini|tox\.ini|setup\.cfg)$ ]]; }
@@ -439,15 +437,6 @@ matching_lines() {
   grep_scan -nE "$1" "$2" | cut -d: -f1
 }
 
-non_number_limits() {
-  local line value
-  while IFS=: read -r line value; do
-    value="${value#*[:(]}"
-    value="$(printf '%s' "$value" | tr -d '[:space:]')"
-    [[ "$value" =~ ^[1-9][0-9_]*$ ]] || printf '%s\n' "$line"
-  done < <(grep_scan -noE "$1" "$2")
-}
-
 runner_flags() { perl "$LIB/timeout-flags.pl" "$1" 2>>"$scan_errors"; }
 
 timeout_lines() {
@@ -464,7 +453,6 @@ timeout_lines() {
     */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*)
       matching_lines "$TIMEOUT_JS_CONFIG" "$1"
       ;;
-    */playwright*.config.*) matching_lines "$TIMEOUT_PW_CONFIG" "$1" ;;
     *.xctestplan) matching_lines "$TIMEOUT_XCTESTPLAN" "$1" ;;
   esac
   if is_pytest_config "$1"; then
@@ -475,12 +463,11 @@ timeout_lines() {
   case "$1" in
     *.[cm][jt]s | *.[jt]s | *.[jt]sx)
       matching_lines "$TIMEOUT_JS_CODE|$TIMEOUT_JS_CONFIG" "$1"
-      non_number_limits "$TIMEOUT_PW_SET" "$1"
       ;;
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|mocha.*[[:space:]]-t|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|mocha.*[[:space:]]-t|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
 
 # shellcheck source=lib/python.sh
 . "$LIB/python.sh"

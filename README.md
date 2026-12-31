@@ -63,7 +63,7 @@ about how you work and not about one repo, so no repo holds them. They are the
 `local` app of bin-stubs. Install them once on each computer:
 
 ```bash
-local/install
+local/bin/install
 ```
 
 It copies them to `~/.local/bin` and what they share to `~/.local/lib`. Each
@@ -148,8 +148,10 @@ same code twice inside one app is.
   or expected to fail. They also fail a setting that leaves tests out of the
   run and a time limit set on a whole suite, higher or lower, in a config or
   with a test command's `--timeout` or Mocha's `-t`; only one test may have
-  its own, as a fixed number. `bin/test` asks Vitest and Mocha themselves
-  which settings they run with and which tests they leave out.
+  its own, as a fixed number. A Playwright test always gets Playwright's 30
+  seconds: no config, project or test may change it. `bin/test` asks Vitest
+  and Mocha themselves which settings they run with and which tests they leave
+  out.
 - **Pinned toolchains and packages.** Each app pins its toolchain:
   `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
   `.xcode-version`. An `.nvmrc` of `26` fits every Node 26. Only
@@ -399,7 +401,8 @@ One more stays in bin-stubs and changes nothing: `bin/copy-list
 
 ## Commands
 
-`local/install` puts these on your PATH, and each works on the repo you are in.
+`local/bin/install` puts these on your PATH, and each works on the repo you are
+in.
 
 - `start <branch>` opens a worktree for a new branch in `.worktrees/`.
 - `commit [--no-push] <branch>` runs `bin/ci` and commits, the message on its
@@ -471,7 +474,7 @@ One more stays in bin-stubs and changes nothing: `bin/copy-list
   `python3` when the repo holds Python files and `ruby` when it holds Ruby
   files, which the guards parse; `ripgrep` for `scan`; and the `claude` CLI
   for `commit`.
-- The commands, from `local/install`.
+- The commands, from `local/bin/install`.
 - Each app's toolchain: Node and npm (TypeScript, JavaScript, Svelte),
   uv (Python), Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` and
   `cargo-audit` (Rust), Xcode (iOS).

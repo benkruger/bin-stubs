@@ -290,7 +290,9 @@ plant_timeouts() {
   printf '%s\n' 'import pytest' 'from pytest import (' '    mark as mk,' ')' '' \
     'marks = [pytest.mark.timeout(600)]' 'pytestmark = marks' '' '' '@mk.timeout(5)' 'def test_b():' \
     '    assert "pytest.mark.timeout(600)"' '' '' '@mk.timeout(0)' 'def test_c():' '    pass' >"$slow/tests/test_marks.py"
-  printf '%s\n' 'export default defineConfig({' '  timeout: 60_000,' '  globalTimeout: 600_000,' '});' >"$slow/playwright.config.ts"
+  printf '%s\n' 'export default defineConfig({' '  timeout: 60_000,' '  globalTimeout: 600_000,' \
+    '  webServer: { command: "npm run dev", timeout: 120_000 },' '  projects: [{ name: "slow", timeout: 60_000 }],' '});' \
+    >"$slow/playwright.config.ts"
   printf '%s\n' 'test("zero",async () => {' '  test.setTimeout(0);' '});' 'test("off", { timeout: 0 }, () => {});' \
     'test("never", () => {}, 0);' >"$slow/e2e/declared.spec.ts"
   printf 'def test_a(:\n    pass\n' >"$slow/tests/test_broken.py"
@@ -309,19 +311,20 @@ check_timeouts() {
     alias.test.ts:3 alias.test.ts:4 e2e/limits.spec.ts:1 e2e/limits.spec.ts:3 \
     e2e/limits.spec.ts:5 e2e/limits.spec.ts:6 e2e/limits.spec.ts:7 tests/test_marks.py:6 \
     tests/test_marks.py:15 e2e/declared.spec.ts:2 e2e/declared.spec.ts:4 e2e/declared.spec.ts:5 \
-    tests/test_float.py:14 tests/test_float.py:19 playwright.config.ts:2 playwright.config.ts:3; do
+    tests/test_float.py:14 tests/test_float.py:19 playwright.config.ts:2 playwright.config.ts:3 \
+    playwright.config.ts:5 e2e/slow.spec.ts:4 e2e/limits.spec.ts:8; do
     grep -qF "timeouts/$msg: raises the test time limit" "${LAST_LOG}" || die "a raised time limit was not caught: $msg"
   done
   grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ \([^)]*\) cannot parse it" "${LAST_LOG}" ||
     die "a Python file the guards cannot parse passed"
   [ "$(grep -cF "timeouts/e2e/slow.spec.ts:3: raises" "${LAST_LOG}")" -eq 1 ] ||
     die "a time limit both scans catch was not reported once"
-  for msg in a.test.ts:1 tests/test_slow.py:4 b.test.ts:2 b.test.ts:3 e2e/slow.spec.ts:4 tests/test_group.py:19 group.test.ts:4 \
+  for msg in a.test.ts:1 tests/test_slow.py:4 b.test.ts:2 b.test.ts:3 tests/test_group.py:19 group.test.ts:4 \
     src/scraper.ts:1 tests/test_alias.py:6 alias.test.ts:1 alias.test.ts:5 e2e/limits.spec.ts:2 \
-    e2e/limits.spec.ts:8 tests/test_marks.py:10 tests/test_marks.py:12 \
+    playwright.config.ts:4 tests/test_marks.py:10 tests/test_marks.py:12 \
     tests/test_float.py:4 tests/test_float.py:9; do
     if grep -qF "timeouts/$msg:" "${LAST_LOG}"; then
-      die "a fixed time limit on one test was flagged: $msg"
+      die "an allowed time limit was flagged: $msg"
     fi
   done
 }

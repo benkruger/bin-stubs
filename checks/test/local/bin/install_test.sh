@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../harness/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
+# shellcheck source=../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../harness/suite.sh"
 
 in_repo() {
   (cd "$repo" && env HOME="$WORK/home" PATH="$WORK/home/.local/bin:$WORK/claude:$PATH" "$@")
@@ -23,7 +23,7 @@ test_installed() {
   base="$(git -C "$repo" rev-parse HEAD)"
   saying "$WORK/claude/claude" 'cat >/dev/null' "echo reviewed >>\"$WORK/reviews\"" \
     "echo '{\"structured_output\": {\"findings\": []}}'"
-  expect_ok env HOME="$WORK/home" "$BIN_STUBS/local/install"
+  expect_ok env HOME="$WORK/home" "$BIN_STUBS/local/bin/install"
 
   expect_ok in_repo start feature
   printf '# Own\n\nA rule this repo wrote.\n' >"$repo/.worktrees/feature/$rule"

@@ -315,10 +315,9 @@ test_guard_gaps() {
   grep -qF "guards: gaps/cargo/Cargo.toml:" "${LAST_LOG}" && missed+=" [a doctest switch failed as a test target]"
   grep -qF "guards: g/bin/test:3: uv run syncs the environment" "${LAST_LOG}" || missed+=" [uv run]"
   grep -qF "guards: y/bin/lib/toolchain.sh:4: installs packages" "${LAST_LOG}" || missed+=" [install in a helper]"
-  for path in gaps/pw/e2e/home.spec.ts:4 gaps/pw/e2e/home.spec.ts:5 gaps/pw/e2e/home.spec.ts:6; do
+  for path in gaps/pw/e2e/home.spec.ts:{4,5,6,7}; do
     grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
   done
-  grep -qF "guards: gaps/pw/e2e/home.spec.ts:7:" "${LAST_LOG}" && missed+=" [a plain-number setTimeout failed]"
   for path in gaps/js/tests/opts.test.ts:2 gaps/js/tests/opts.test.ts:3; do
     grep -qF "guards: $path: raises the test time limit" "${LAST_LOG}" || missed+=" [$path]"
   done

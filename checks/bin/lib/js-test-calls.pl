@@ -8,7 +8,7 @@ my $hooks = qr/beforeEach|afterEach|beforeAll|afterAll|aroundEach|aroundAll|befo
 my $marked = qr/skip|only|todo|skipIf|runIf|fails|failing/;
 my $all_marked = qr/$marked|fixme|fail/;
 my %marks = (first => [$marked, qr/(?!)/], all => [$all_marked, qr/slow|setTimeout/]);
-$marks{shared} = $marks{all};
+my $playwright_config = qr{(?:\A|/)playwright[^/]*\.config\.[cm]?[jt]s\z};
 my $flag = qr/["\x27`]?(?:skip|only|todo|fails)["\x27`]?/;
 my $members = qr/$all_marked|each|for|concurrent|sequential|serial|parallel|shuffle|describe|test|it|suite|step|use|extend|override|scoped|configure|info|slow|setTimeout|$hooks/;
 my $spec_file = qr{\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)\z|/test-[^/]*\.[cm]?js\z|/tests/.*\.(?:[cm]?[jt]s|[jt]sx)\z};
@@ -53,14 +53,9 @@ sub body_end {
   return $close < 0 ? $limit : $close + 1;
 }
 
-my (%seen, @queue, @prefixes, @tests, $blank, $text, $path, @spans, @pending, @calls);
+my (%seen, @queue, @prefixes, @tests, $blank, $text, $path, @calls);
 my $positive = qr/[1-9][0-9_]*/;
 my $generic = qr/(<(?:[^<>=]++|=>?|(?-1))*+>)/;
-
-sub in_test {
-  my ($at) = @_;
-  return grep { $_->[0] <= $at && $at < $_->[1] } @spans;
-}
 
 sub report {
   my ($kind, $at) = @_;
@@ -113,11 +108,8 @@ sub run_subject {
   while ($code =~ /$ref\s*\??\.\s*(?:$member)(?![\w\$])/g) {
     report(skip => $from + $-[0]);
   }
-  while ($code =~ /$ref\s*\??\.\s*($limits)(?![\w\$])(\s*\()?/g) {
-    my ($start, $name, $open) = ($from + $-[0], $1, defined $2 ? $from + $+[0] - 1 : -1);
-    my ($arg) = $name eq 'setTimeout' && $open >= 0 ? split_args($blank, $open + 1) : ();
-    next if $kind ne 'shared' && $arg && substr($text, $arg->[0], $arg->[1]) =~ /\A\s*$positive\s*\z/ && in_test($start);
-    report(limit => $start);
+  while ($code =~ /$ref\s*\??\.\s*(?:$limits)(?![\w\$])/g) {
+    report(limit => $from + $-[0]);
   }
   my $target = qr/(?:this|$ident)(?:\s*\.\s*$ident)*/;
   while ($code =~ /(?<![\w\$.])($target)\s*(?::[^=;{},\n]*?)?=(?![=>])\s*$ref(?:\s+as\s+[\w\$.<>\[\]]+)?\s*(?=[;\n,)}]|\z)/g) {
@@ -163,7 +155,22 @@ sub fixtures {
     my ($at, $size) = @$entry;
     next unless substr($blank, $at, $size) =~ /\A\s*["\x27`]?[\w\$]+["\x27`]?\s*:\s*/;
     my ($from, $to, $params) = callback($at + $+[0], $size - $+[0]);
-    param_subjects($params, $from, $to, 'first', undef, 'shared') if $params;
+    param_subjects($params, $from, $to, 'first', undef, 'all') if $params;
+  }
+}
+
+sub config_limits {
+  my ($open) = @_;
+  for my $entry (split_args($blank, $open + 1)) {
+    my ($at, $size) = @$entry;
+    my $body = substr($blank, $at, $size);
+    if ($body =~ /\A(\s*)(?:timeout|globalTimeout)\s*:/) {
+      report(limit => $at + length $1);
+    } elsif ($body =~ /\A\s*projects\s*:\s*\[/) {
+      for my $project (split_args($blank, $at + $+[0])) {
+        config_limits($project->[0] + $+[0] - 1) if substr($blank, $project->[0], $project->[1]) =~ /\A\s*\{/;
+      }
+    }
   }
 }
 
@@ -210,12 +217,7 @@ sub calls {
     my ($chain, $tagged, $open, $start) = ($1, defined $3, $+[0] - 1, $-[0]);
     report(skip => $start) if $chain =~ /\.\s*$all_marked\s*(?:\.|\z)/;
     my ($last) = $chain =~ /(\w+)\s*\z/;
-    if ($chain =~ /\.\s*slow\s*\z/) {
-      report(limit => $start);
-    } elsif ($chain =~ /\.\s*setTimeout\s*\z/) {
-      my ($arg) = split_args($blank, $open + 1);
-      push @pending, [$start, ($arg && substr($text, $arg->[0], $arg->[1]) =~ /\A\s*$positive\s*\z/) ? 1 : 0];
-    }
+    report(limit => $start) if $chain =~ /\.\s*(?:slow|setTimeout)\s*\z/;
     my $kind = $tagged ? 'each' : '';
     if (!$tagged && $last =~ /\A(?:for|each)\z/) {
       my $close = close_of($blank, $open);
@@ -235,7 +237,7 @@ sub calls {
       $fn //= $i;
       next unless $i == $fn;
       @span = ($from, $to);
-      my @kinds = $kind eq 'for' ? (undef, 'all') : $kind eq 'each' ? () : ($hook ? ('first', 'shared') : ('first', 'all'));
+      my @kinds = $kind eq 'for' ? (undef, 'all') : $kind eq 'each' ? () : ('first', 'all');
       param_subjects($params, $from, $to, @kinds);
       my $first = $params->[0];
       if (!$kind && $first && substr($blank, $first->[0], $first->[1]) =~ /\A\s*($ident)\s*(?::|\z)/) {
@@ -266,7 +268,6 @@ sub calls {
     }
     report(skip => $start) if !$group && @bodies == 1 && "/$path" =~ $spec_file
       && $bodies[0] =~ /\A\s*(["\x27`])(?:[^\\]|\\.)*?\1\s*\z/s;
-    push @spans, [@span] if @span && !$group;
     my $lone = qr/\A(\s*)[\w\$.]+\s*\z/;
     if (defined $fn) {
       for my $i (1 .. $fn - 1) {
@@ -289,7 +290,7 @@ sub calls {
         fixtures($arg->[0] + $+[0] - 1);
       } elsif ($member ne 'use') {
         my ($from, $to, $params) = callback(@$arg);
-        param_subjects($params, $from, $to, 'first', undef, 'shared') if $params;
+        param_subjects($params, $from, $to, 'first', undef, 'all') if $params;
       }
     }
   }
@@ -304,8 +305,6 @@ for my $file (@ARGV) {
   (undef, $blank) = slash_scan($text, 0, $path);
   %seen = ();
   @queue = ();
-  @spans = ();
-  @pending = ();
   @calls = ();
   @prefixes = qw(t c ctx context);
   @tests = qw(test it specify describe suite);
@@ -330,9 +329,8 @@ for my $file (@ARGV) {
   }
   lone_marks();
   own_marks();
-  for my $check (@pending) {
-    my ($start, $plain) = @$check;
-    report(limit => $start) unless $plain && in_test($start);
+  while ($path =~ $playwright_config && $blank =~ /(?:\bdefineConfig\s*\(|\bexport\s+default|\bPlaywrightTestConfig\b[^={;]*=|\bmodule\.exports\s*=)\s*\{/g) {
+    config_limits($+[0] - 1);
   }
   my $names_re = join '|', map { quotemeta } @tests;
   subject(qr/(?:$names_re)\s*\.\s*info\s*\(\s*\)/, 'all', 0, length $blank);
