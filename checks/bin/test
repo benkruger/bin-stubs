@@ -16,7 +16,4 @@ if [ "$#" -eq 0 ] || [ "$1" = --changed ]; then
   done
   checks/bin/guards || status=1
 fi
-if [ -x checks/test/run ]; then
-  checks/test/run "$@" || status=1
-fi
 exit "$status"

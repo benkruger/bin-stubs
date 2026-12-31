@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/harness.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/harness.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
+load commands
 
 tune_gate() {
   cat >"$1" <<'EOF'
@@ -145,7 +146,7 @@ test_stopped() {
   local repo
   tune_repo svc:NO_KNOB
   slow_to_stop "$repo/bin/ci"
-  stopped_clean tune "$repo" 3
+  command_stopped tune "$repo" 3
 }
 
 run_tests test_tune test_one_knob test_refuses test_stopped

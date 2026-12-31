@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/harness.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/harness.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
+load commands
 
 test_finish() {
   say "finish lands a branch from inside its worktree and deletes it, and leaves another alone"

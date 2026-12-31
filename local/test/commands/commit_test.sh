@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/harness.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/harness.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
+load commands
 
 commit_json() { jq -r "$1" "$LAST_LOG"; }
 
@@ -241,7 +242,7 @@ test_gate() {
   rm "$repo/b/.ci-timeout"
   slow_to_stop "$repo/checks/slow"
   printf 'this-computer %s\n' "$((watch * 5))" >"$repo/a/.ci-timeout"
-  stopped_clean commit "$repo" 3 main <<<"$(message "Add notes.")"
+  command_stopped commit "$repo" 3 main <<<"$(message "Add notes.")"
   ! pgrep -f "sleep $((305 + watch * 6))\$" >/dev/null || die "a stopped commit left its timeout watcher running"
 }
 

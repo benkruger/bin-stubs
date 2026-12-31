@@ -28,14 +28,3 @@ toolchain_check() {
       ;;
   esac
 }
-
-packages_check() {
-  if ! (cd "$1" && cargo fetch --offline --locked >/dev/null 2>&1); then
-    echo "packages: crates are missing or Cargo.lock is out of date; run bin/dependencies" >&2
-    return 1
-  fi
-}
-
-audit_packages() {
-  cargo audit
-}

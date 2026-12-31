@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/harness.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/harness.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
 
 test_scan() {
   say "scan searches the repo it is run in"

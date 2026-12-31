@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
-load knobs stopping twins
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
+load knobs stopping
 
 shell_repo() {
   repo="$(work_repo)"
@@ -149,7 +149,7 @@ test_knob_apps() {
   expect_ok env BIN_KNOB_APPS=1 "$repo/bin/ci"
   assert_eq "$(most_at_once)" 1 "the most apps at once with 2 saved and 1 set in the environment"
   rm "$repo/.ci-knobs" "$RUNNING.counts"
-  fake_cpus "$WORK/two-cpus" 2
+  answering "$WORK/two-cpus" getconf _NPROCESSORS_ONLN "echo 2"
   expect_ok on_cpus "$WORK/two-cpus" "$repo/bin/ci"
   assert_eq "$(most_at_once)" 1 "the most apps at once on two cores with nothing saved"
   unset RUNNING

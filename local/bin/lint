@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=lib/app.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
-# shellcheck source=lib/sources.sh
-. "$here/lib/sources.sh"
+# shellcheck source=../lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/app.sh"
+# shellcheck source=../lib/sources.sh
+. "$here/../lib/sources.sh"
 
 list_files shell_script "$@"
 [ "${#FILES[@]}" -gt 0 ] || exit 0

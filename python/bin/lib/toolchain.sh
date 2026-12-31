@@ -18,16 +18,3 @@ toolchain_check() {
   TOOLCHAIN_VERSION="$("$found" --version)"
   export TOOLCHAIN_VERSION
 }
-
-packages_match() { uv sync --locked --offline --check >/dev/null 2>&1; }
-
-packages_check() {
-  if ! (cd "$1" && packages_match); then
-    echo "packages: .venv or uv.lock does not match pyproject.toml; run bin/dependencies" >&2
-    return 1
-  fi
-}
-
-audit_packages() {
-  UV_HTTP_TIMEOUT=20 uv audit --frozen --preview-features audit-command
-}

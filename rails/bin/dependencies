@@ -2,9 +2,33 @@
 set -euo pipefail
 # shellcheck source=lib/app.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
-toolchain_ready
-# shellcheck source=lib/newest.sh
-. "$here/lib/newest.sh"
+
+check() {
+  if ! BUNDLE_FROZEN=true bundle check >/dev/null 2>&1; then
+    echo "packages: gems are missing or Gemfile.lock does not match the Gemfile; run bin/dependencies" >&2
+    return 1
+  fi
+}
+
+audit() {
+  local log config=()
+  log="$(tmp_file)"
+  [ ! -f config/bundler-audit.yml ] || config=(--config config/bundler-audit.yml)
+  ! GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=20 perl -MFcntl=:flock -e '
+    $^F = 255;
+    open my $home, "<", $ENV{HOME} or die "$ENV{HOME}: $!\n";
+    flock $home, LOCK_EX or die "$ENV{HOME}: $!\n";
+    exec @ARGV or die "$ARGV[0]: $!\n"' bundle exec bundler-audit check --update ${config[@]+"${config[@]}"} >"$log" 2>&1 || return 0
+  cat "$log" >&2
+  if grep -q '^Vulnerabilities found' "$log"; then
+    echo "bin/dependencies: bundler-audit found an unsafe package (above)" >&2
+  elif grep -qF 'Could not resolve host' "$log"; then
+    echo "bin/dependencies: the network did not answer bundler-audit (above)" >&2
+  else
+    echo "bin/dependencies: bundler-audit could not run (above)" >&2
+  fi
+  return 1
+}
 
 change_ranges() {
   ruby -W0 -rbundler -rripper - "$@" <<'RB'
@@ -44,5 +68,41 @@ print source
 RB
 }
 
-echo "  → updating gems (bundle update --all)"
-newest Gemfile.lock Gemfile bundle update --all
+put_back() {
+  cp "$tmp/Gemfile" Gemfile
+  if [ -f "$tmp/Gemfile.lock" ]; then
+    cp "$tmp/Gemfile.lock" Gemfile.lock
+  else
+    rm -f Gemfile.lock
+  fi
+}
+
+move_ranges() {
+  change_ranges "$tmp/Gemfile" "$@" >"$tmp/new" || return 1
+  cp "$tmp/new" Gemfile
+}
+
+install() { bundle update --all; }
+
+update() {
+  echo "  → updating gems (bundle update --all)"
+  cp Gemfile "$tmp/"
+  [ ! -f Gemfile.lock ] || cp Gemfile.lock "$tmp/"
+  trap 'put_back; rm -rf "$tmp"' EXIT
+  if move_ranges && install && { cmp -s "$tmp/Gemfile" Gemfile || { move_ranges Gemfile.lock && install; }; }; then
+    trap 'rm -rf "$tmp"' EXIT
+    return 0
+  fi
+  echo "bin/dependencies: the newest versions do not install together (above), so Gemfile is as it was;" \
+    "hold a package back with a file in checks/ that has a pins=<name> line" >&2
+  return 1
+}
+
+case "${1:-}" in
+  --check) check ;;
+  --audit) audit ;;
+  *)
+    toolchain_ready
+    update
+    ;;
+esac

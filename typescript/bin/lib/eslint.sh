@@ -18,29 +18,15 @@ eslint_files() {
       { name: "@eslint/json", exts: ["json", "jsonc", "json5"], configs: (json) => [{ ...json.configs.recommended, language: "json/json" }] },
       { name: "@eslint/css", exts: ["css"], configs: (css) => [{ ...css.configs.recommended, language: "css/css" }] },
     ];
-    const component = [
-      kinds[0],
-      { name: "eslint-plugin-svelte", configs: (svelte) => svelte.configs.recommended },
-    ].map((kind) => ({ ...kind, exts: ["svelte"] }));
-    const offOnly = (config) => ({ ...config, rules: Object.fromEntries(Object.entries(config.rules ?? {}).filter(([, level]) => level === "off")) });
-    const typed = [component[0], {
-      ...kinds[1],
-      exts: ["svelte"],
-      configs: (ts) => ts.configs.recommended.map((config) => (config.files ? offOnly(config) : config)),
-    }, component[1]];
-    const kindsOf = (file) => {
-      if (extname(file) !== ".svelte") return kinds;
-      return /<script\b[^>]*\blang=["\x27]?ts\b/.test(readFileSync(file, "utf8")) ? typed : component;
-    };
-    for (const kind of [...kinds, ...typed]) {
+    for (const kind of kinds) {
       kind.plugin = (await import(kind.name).catch(() => ({}))).default;
     }
-    const baselines = new Map([kinds, component, typed].map((set) => [set, new ESLint({
+    const baseline = new ESLint({
       overrideConfigFile: true,
-      overrideConfig: set
+      overrideConfig: kinds
         .filter((kind) => kind.plugin)
         .flatMap((kind) => kind.configs(kind.plugin).map((config) => ({ ...config, files: kind.exts.map((ext) => "**/*." + ext) }))),
-    })]));
+    });
     const linted = new Set(files);
     const formatted = new Set(["html", "yaml", "scss", "less", "graphql", "glimmer", "mdx", "json"]);
     const generated = new Set(process.env.GENERATED.split("\n"));
@@ -80,15 +66,14 @@ eslint_files() {
         }
         const ignored = info.inferredParser === "html" || await eslint.isPathIgnored(file);
         const config = ignored ? undefined : await eslint.calculateConfigForFile(file);
-        const set = kindsOf(file);
+        const needs = kinds.filter((kind) => kind.exts.includes(extname(file).slice(1)));
         if (Object.keys(config?.rules ?? {}).length === 0) {
-          if (formatted.has(info.inferredParser) && !set.some((kind) => kind.exts.includes(extname(file).slice(1)))) {
+          if (formatted.has(info.inferredParser) && needs.length === 0) {
             linted.delete(file);
             continue;
           }
           report(file + ": no linter (no ESLint rules apply)");
         }
-        const needs = set.filter((kind) => kind.exts.includes(extname(file).slice(1)));
         for (const kind of needs.filter((need) => !need.plugin)) {
           report(file + ": ESLint needs " + kind.name + " for its recommended rules");
         }
@@ -98,7 +83,7 @@ eslint_files() {
           }
         }
         if (config && needs.length > 0 && needs.every((need) => need.plugin)) {
-          const base = await baselines.get(set).calculateConfigForFile(file);
+          const base = await baseline.calculateConfigForFile(file);
           const rules = config.rules ?? {};
           const off = Object.entries(base?.rules ?? {})
             .filter(([id, [level]]) => level > 0 && !(rules[id]?.[0] > 0) && !(rules["@typescript-eslint/" + id]?.[0] > 0))

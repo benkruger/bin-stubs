@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd -P)"
+# shellcheck source=lib/coverage.sh
+. "$HARNESS/coverage.sh"
+
+tests="${BASH_SOURCE[0]%/harness/run}"
+cd "$tests/.."
+app="${PWD##*/}"
+tests="$app/${tests##*/}"
+twins="$tests/bin"
+prefix="$app/"
+TWINNED=("$app/bin")
+SCRIPTS=("$app/bin")
+HOLDS=("$app" local/lib/app.sh local/lib/gate.sh .gitattributes)
+cd ..
+if [ "$app" = checks ]; then
+  twins="$tests"
+  prefix=""
+  TWINNED=(bin ':(glob)*/bin/**' checks ':!checks/test' .claude/hooks .claude/skills)
+  HOLDS=(.)
+  for moved in */[Tt]est*/bin; do
+    TWINNED+=(":!${moved%%/*}")
+  done
+  SCRIPTS=("${TWINNED[@]}")
+elif [ "$app" = local ]; then
+  SCRIPTS=(local ':!local/test')
+fi
+
+listed() { git ls-files --cached --others --exclude-standard -- "$@" | LC_ALL=C sort -u; }
+
+is_script() {
+  local shebang
+  [ -f "$1" ] && [ ! -L "$1" ] && IFS= read -r shebang <"$1" && [ "$shebang" = '#!/usr/bin/env bash' ]
+}
+
+source_of() {
+  local base="$prefix${1#"$tests/"}"
+  base="${base%_test.sh}"
+  [ ! -f "$base.sh" ] || base+=.sh
+  printf '%s\n' "$base"
+}
+
+test_of() {
+  local path
+  while IFS= read -r path; do
+    path="$tests/${path#"$prefix"}"
+    path="${path%.sh}_test.sh"
+    if [ -f "$path" ] && cmp -s "$1" "$(source_of "$path")"; then
+      printf '%s\n' "$path"
+      return
+    fi
+  done < <(printf '%s\n' "$1" && [ "$app" = checks ] && listed "*/bin/${1#*/bin/}")
+}
+
+status=0
+every_test=()
+while IFS= read -r path; do
+  [ -f "$path" ] || continue
+  every_test+=("$path")
+  if [ ! -f "$(source_of "$path")" ]; then
+    echo "bin/test: $path tests $(source_of "$path"), which is gone" >&2
+    status=1
+  fi
+done < <(listed "$twins/*_test.sh")
+scripts=()
+while IFS= read -r path; do
+  is_script "$path" || continue
+  scripts+=("$path")
+  if [ -z "$(test_of "$path")" ]; then
+    path="${path#"$prefix"}"
+    echo "bin/test: $prefix$path has no test at $tests/${path%.sh}_test.sh" >&2
+    status=1
+  fi
+done < <(listed "${TWINNED[@]}")
+[ "$status" -eq 0 ] || exit 1
+
+run=()
+wanted=""
+whole=0
+if [ "$#" -eq 0 ]; then
+  run=("${every_test[@]}")
+  wanted=--all
+  whole=1
+elif [ "$1" = --changed ]; then
+  whole=1
+  shift
+fi
+named="$([ "$#" -eq 0 ] || listed "${@/#/$prefix}")"
+for path in "${every_test[@]}"; do
+  if [[ $'\n'"$named"$'\n' == *$'\n'"$path"$'\n'* ]]; then
+    run+=("$path")
+    wanted+="$(source_of "$path")"$'\n'
+  fi
+done
+for path in "${scripts[@]}"; do
+  if [[ $'\n'"$named"$'\n' == *$'\n'"$path"$'\n'* ]]; then
+    run+=("$(test_of "$path")")
+    wanted+="$path"$'\n'
+  fi
+done
+
+dir="$(mktemp -d "${TMPDIR:-/tmp}/tests.XXXXXX")"
+trap 'rm -rf "$dir"' EXIT
+export BIN_TEST_SHARED="$dir/shared"
+mkdir "$BIN_TEST_SHARED"
+if [ "$whole" -eq 1 ] && [ -n "$wanted" ]; then
+  if ! marked_repo "$dir/marked" "${wanted%$'\n'}" >"$dir/marked.log" 2>&1; then
+    cat "$dir/marked.log"
+    echo "bin/test: the scripts could not be marked for coverage" >&2
+    exit 1
+  fi
+  export HITS="$dir/marked/hits" MARKED="$dir/marked/bin-stubs"
+fi
+if [ -f "$tests/shared" ] && [[ "$whole" -eq 1 || $'\n'"$named"$'\n' == *$'\n'"$tests/shared"$'\n'* ]]; then
+  run+=("$tests/shared")
+fi
+[ "${#run[@]}" -gt 0 ] || exit 0
+
+times="$(git rev-parse --path-format=absolute --git-common-dir)/$app-test-times"
+longest_first() {
+  printf '%s\n' "$@" | sort -u | awk 'FILENAME == ARGV[1] { took[$2] = $1; next }
+    { print (($1 in took) ? took[$1] : 99999), $1 }' "$times" - | sort -k 1,1nr | cut -d ' ' -f 2
+}
+
+: >>"$times"
+while IFS= read -r path; do
+  while [ "$(jobs -rp | wc -l)" -ge "${BIN_KNOB_FILES:-$(getconf _NPROCESSORS_ONLN)}" ]; do
+    sleep 0.1
+  done
+  (
+    rc=0
+    began="$SECONDS"
+    log="$dir/${path//\//_}"
+    "./$path" >"$log" 2>&1 </dev/null || rc=$?
+    printf '%s %s\n' "$((SECONDS - began))" "$path" >"$log.took"
+    if [ "$rc" -ne 0 ]; then
+      cat "$log"
+      echo "bin/test: $path failed"
+      : >"$dir/failed"
+    fi
+  ) &
+done < <(longest_first "${run[@]}")
+wait
+[ "$wanted" != --all ] || cat "$dir"/*.took >"$times"
+[ ! -e "$dir/failed" ] || exit 1
+if [ -n "${MARKED:-}" ]; then
+  coverage_findings "$dir/marked" >"$dir/findings"
+  if [ -s "$dir/findings" ]; then
+    cat "$dir/findings"
+    echo "bin/test: test each with a normal case, or delete it if no normal repo runs it"
+    exit 1
+  fi
+fi
+echo "bin/test: ${#run[@]} script test files passed"

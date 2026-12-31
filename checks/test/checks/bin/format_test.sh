@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+# shellcheck source=../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../harness/suite.sh"
 
 test_checks_format() {
   say "checks/bin/format reports unformatted bash, and with --fix rewrites the bash and Markdown of every app"

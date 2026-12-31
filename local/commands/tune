@@ -27,7 +27,7 @@ while IFS= read -r name; do
   SCRIPTS+=("$(scripts_of "$ROOT" "$name")/")
 done <"$ROOT/.apps"
 
-reads_knob() { grep -rqsw "$1" "${SCRIPTS[@]}" "$ROOT/checks/test/run"; }
+reads_knob() { grep -rqsw "$1" "${SCRIPTS[@]}" "$ROOT/local/test/harness/run"; }
 
 half=$((CORES / 2))
 most="${#SCRIPTS[@]}"

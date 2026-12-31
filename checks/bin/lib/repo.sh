@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
+top="$(git -C "${BASH_SOURCE[0]%/*}" rev-parse --show-toplevel)"
 # shellcheck source=checks/bin/lib/app.sh
 . "${BASH_SOURCE[0]%/*}/app.sh"
-root="$(git rev-parse --show-toplevel)"
+root="$top"
 cd "$root" || exit 1
 OTHER_APPS=()
 

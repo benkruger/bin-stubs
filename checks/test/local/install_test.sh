@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
 
 in_repo() {
   (cd "$repo" && env HOME="$WORK/home" PATH="$WORK/home/.local/bin:$WORK/claude:$PATH" "$@")

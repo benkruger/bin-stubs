@@ -1,5 +1,22 @@
 #!/usr/bin/env bash
 
+workspace_projects() {
+  python3 -I - "$1" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+space = sys.argv[1]
+folder = os.path.dirname(os.path.abspath(space))
+tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
+for ref in tree.getroot().findall("FileRef"):
+    path = ref.get("location").partition(":")[2]
+    project = os.path.join(folder, path, "project.pbxproj")
+    if path.endswith(".xcodeproj") and os.path.isfile(project):
+        print(os.path.normpath(project))
+PY
+}
+
 xcode_projects() {
   local project
   if [[ "$1" == *.xcodeproj ]]; then

@@ -23,39 +23,10 @@ unignored() {
   sed -n 's/^guards: \.gitignore does not ignore \([^ ]*\).*/\1/p' "${LAST_LOG}" | tr '\n' ' '
 }
 
-jsx_forms() {
-  sed -e "s,@,/,g" >"$1/Page.js" <<'EOF'
-export const Page = () => <p>See https://example.com and it's fine</p>;
-export const less = (a, b) => a < b && b / 2 > 1;
-export const Link = () => <a href="https://example.com">home</a>;
-export const slash = (ok, x) => (/\/\/ it's/.test(x) ? half(ok) / 2 / 1 : 0);
-@@ flagged
-EOF
-  cp "$1/Page.js" "$1/Page.jsx"
-  cp "$1/Page.js" "$1/Page.mjs"
-  cp "$1/Page.js" "$1/Page.tsx"
-  sed -e "s,@,/,g" >"$1/Pick.tsx" <<'EOF'
-const same = <T,>(v: T) => v;
-export const Pair = () => (
-  <Select
-    @@ flagged
-    options={o}
-    link="https://example.com"
-    @* flagged *@
-  >
-    It's https://example.com
-  </Select>
-);
-export const Icon = () => (
-  <path
-    d="M0 0
-      L1 1"
-    fill="none"
-    @@ flagged
-    stroke={same(1)}
-  />
-);
-EOF
+notebook() {
+  jq -n '{cells: [{cell_type: "code", execution_count: null, metadata: {}, outputs: [],
+    source: ["import os\n", "x=1\n"]}], metadata: {language_info: {name: "python"}}, nbformat: 4,
+    nbformat_minor: 5}' >"$1/notes.ipynb"
 }
 
 plant() {

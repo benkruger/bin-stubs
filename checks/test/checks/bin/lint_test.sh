@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+# shellcheck source=../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../harness/suite.sh"
 
 test_checks_lint() {
   say "checks/bin/lint runs shellcheck and markdownlint on the files of every app, or on those it is given"

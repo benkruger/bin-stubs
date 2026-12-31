@@ -3,8 +3,9 @@
 ## Running Things
 
 - `bin/ci` is this repo's gate. It runs a tiny real app in each language's
-  folder, the tests of the commands in `local`, and the `checks` app: the
-  guards and the tests under `checks/test/`.
+  folder with the tests of that app's scripts, the tests of the commands in
+  `local`, and the `checks` app: the guards and the tests under
+  `checks/test/`.
 - `local/install` puts the commands in `~/.local/bin`; run it again after a
   change to `local/commands/` or `local/lib/` lands.
 - They need node, uv, ruby with bundler, cargo, cargo-llvm-cov with LLVM's

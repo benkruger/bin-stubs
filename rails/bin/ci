@@ -5,8 +5,6 @@ set -euo pipefail
 # shellcheck source=lib/gate.sh
 . "$here/lib/gate.sh"
 
-AUDIT_TOOL=bundler-audit
-
 tally() {
   awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$1"
 }

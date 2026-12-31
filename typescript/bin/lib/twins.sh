@@ -19,8 +19,6 @@ short() {
   SHORT=1
 }
 
-has_test_call() { grep -qE "$2" "$1"; }
-
 add_source() {
   [[ "$SEEN" != *$'\n'"$1"$'\n'* ]] || return 0
   SEEN+="$1"$'\n'

@@ -12,14 +12,16 @@ is_shell() {
   [[ "$first" =~ $shebang ]]
 }
 
-shell_script() { is_shell "$1" && [[ $'\n'"$VENDORED"$'\n' != *$'\n'"$1"$'\n'* ]]; }
+is_vendored() { [[ $'\n'"$VENDORED"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+
+shell_script() { is_shell "$1" && ! is_vendored "$1"; }
 
 is_source() {
   [[ "$1" != test/* ]] && shell_script "$1"
 }
 
 is_test() {
-  [[ "$1" == test/*_test.sh ]]
+  [[ "$1" == test/*_test.sh ]] && ! is_vendored "$(source_for_test "$1")"
 }
 
 test_for_source() {

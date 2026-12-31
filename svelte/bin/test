@@ -7,15 +7,9 @@ ready
 . "$here/lib/twins.sh"
 # shellcheck source=lib/c8.sh
 . "$here/lib/c8.sh"
-# shellcheck source=lib/playwright.sh
-. "$here/lib/playwright.sh"
 # shellcheck source=lib/sources.sh
 . "$here/lib/sources.sh"
 vitest=node_modules/.bin/vitest
-
-stray() {
-  short "$1 is not a twin test (tests/<path>.test.<ext>)"
-}
 
 runner_setup_files() {
   compgen -G './vite*.config.*' >/dev/null || return 0
@@ -55,10 +49,7 @@ left_out=(--exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**' --ex
 for app in ${OTHER_APPS[@]+"${OTHER_APPS[@]#:(exclude)}"}; do
   left_out+=(--exclude "$app/**")
 done
-if checks_settings; then
-  every_test_runs
-  playwright_held
-fi
+! checks_settings || every_test_runs
 if [ "$ALL_FILES${#SOURCES[@]}${#TWINS[@]}" = 000 ]; then
   exit "$SHORT"
 fi

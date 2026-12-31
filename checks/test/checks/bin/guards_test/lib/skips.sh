@@ -90,6 +90,8 @@ test('a', () => {
 test('b', ({ @S@ }) => {});
 EOF
   mkdir -p "$skips/rust" "$skips/ios/App.xcodeproj/xcshareddata/xcschemes"
+  printf '%s\n' 'export default defineConfig({' '  testIgnore: "old.spec.ts",' '  grepInvert: /@slow/,' \
+    '  projects: [{ name: "home", grep: /home/ }],' '});' >"$skips/playwright.config.ts"
   printf '%s\n' '[package]' 'name = "app"' 'autotests = false' '' '[lib]' 'test = false' '' '[[test]]' 'name = "it"' \
     'harness = false' '' '[[bench]]' 'name = "speed"' 'harness = false' >"$skips/rust/Cargo.toml"
   printf '%s\n' '<TestableReference skipped = "YES">' '<SkippedTests>' '<Test Identifier = "ATests/testA()"/>' \
@@ -217,7 +219,7 @@ check_skips() {
     fi
   done
   for msg in rust/Cargo.toml:3 rust/Cargo.toml:6 rust/Cargo.toml:10 ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:1 \
-    ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:2; do
+    ios/App.xcodeproj/xcshareddata/xcschemes/App.xcscheme:2 playwright.config.ts:{2,3,4}; do
     grep -qF "skips/$msg: leaves tests out of the run" "${LAST_LOG}" || die "a test left out of the run was not caught: $msg"
   done
   assert_eq "$(sed -n 's/^guards: skips\/ios\/App.xctestplan: test target \(.*\), which leaves tests out.*/\1/p' "${LAST_LOG}" |
@@ -288,6 +290,7 @@ plant_timeouts() {
   printf '%s\n' 'import pytest' 'from pytest import (' '    mark as mk,' ')' '' \
     'marks = [pytest.mark.timeout(600)]' 'pytestmark = marks' '' '' '@mk.timeout(5)' 'def test_b():' \
     '    assert "pytest.mark.timeout(600)"' '' '' '@mk.timeout(0)' 'def test_c():' '    pass' >"$slow/tests/test_marks.py"
+  printf '%s\n' 'export default defineConfig({' '  timeout: 60_000,' '  globalTimeout: 600_000,' '});' >"$slow/playwright.config.ts"
   printf '%s\n' 'test("zero",async () => {' '  test.setTimeout(0);' '});' 'test("off", { timeout: 0 }, () => {});' \
     'test("never", () => {}, 0);' >"$slow/e2e/declared.spec.ts"
   printf 'def test_a(:\n    pass\n' >"$slow/tests/test_broken.py"
@@ -306,7 +309,7 @@ check_timeouts() {
     alias.test.ts:3 alias.test.ts:4 e2e/limits.spec.ts:1 e2e/limits.spec.ts:3 \
     e2e/limits.spec.ts:5 e2e/limits.spec.ts:6 e2e/limits.spec.ts:7 tests/test_marks.py:6 \
     tests/test_marks.py:15 e2e/declared.spec.ts:2 e2e/declared.spec.ts:4 e2e/declared.spec.ts:5 \
-    tests/test_float.py:14 tests/test_float.py:19; do
+    tests/test_float.py:14 tests/test_float.py:19 playwright.config.ts:2 playwright.config.ts:3; do
     grep -qF "timeouts/$msg: raises the test time limit" "${LAST_LOG}" || die "a raised time limit was not caught: $msg"
   done
   grep -qE "timeouts/tests/test_broken.py:1: Python [0-9.]+ \([^)]*\) cannot parse it" "${LAST_LOG}" ||

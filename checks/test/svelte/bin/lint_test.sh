@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
-load inputs lint_plants
-
-language_sections svelte lint_plants refusals

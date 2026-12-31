@@ -255,8 +255,6 @@ packages_check() {
 }
 
 check_only() {
-  uv sync --locked --offline --check
-  cargo fetch --offline --locked
   echo "install it with: npm install -g npm@1"
 }
 EOF
@@ -343,8 +341,7 @@ test_guard_gaps() {
     gaps/js/tests/name.test.ts:1: gaps/js/tests/name.test.ts:2:; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as a test limit]"
   done
-  for path in g/bin/test:4 y/bin/lib/toolchain.sh:8 y/bin/lib/toolchain.sh:9 \
-    y/bin/lib/toolchain.sh:10; do
+  for path in g/bin/test:4 y/bin/lib/toolchain.sh:8; do
     grep -qF "guards: $path" "${LAST_LOG}" && missed+=" [$path failed as an install]"
   done
   grep -qE "^guards: h/bin/test:[0-9]" "${LAST_LOG}" && missed+=" [h/bin/test failed as an install]"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/suite.sh"
-load hook_forms language seeds
+# shellcheck source=harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/harness/suite.sh"
+load apps coverage hook_forms
 
 script_findings() {
   local root="$1" list="$WORK/script-files" path first hit bare own
@@ -26,8 +26,8 @@ script_findings() {
       *) continue ;;
     esac
     case "$path" in
-      bin/_dispatch | .claude/skills/full-audit/items | local/lib/tmp.sh | */bin/lib/app.sh | */bin/lib/newest.sh | */bin/lib/npm.sh) ;;
-      checks/test/* | local/test/*)
+      bin/_dispatch | .claude/skills/full-audit/items | local/lib/tmp.sh | local/lib/app.sh | */bin/dependencies) ;;
+      checks/test/* | local/test/* | */[Tt]est*/bin/*)
         hit="$(grep -nE "$bare" "$root/$path" | grep -v XXXXXX | head -n 1 | cut -d: -f1)" || true
         [ -z "$hit" ] || echo "$path:$hit: a temp file made with no template lands outside the run folder on macOS"
         ;;
@@ -72,7 +72,7 @@ test_script_rules() {
     "cache=\"\$PWD/tmp/cache\"" "trap 'exit 130' INT TERM" "echo \"\$log \$cache\"" >"$repo/bin/scratch"
   assert_eq "$(script_findings "$repo")" "" "a script that takes its temp files from the helper"
   rm "$repo/bin/scratch"
-  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
+  printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' ". \"$HARNESS/harness.sh\"" 'start_work' \
     "mktemp \"\${TMPDIR:?}/tool.XXXXXX\" >/dev/null" >"$WORK/leaves-tmp"
   chmod +x "$WORK/leaves-tmp"
   in_run "$WORK/work-tmp" expect_ok "$WORK/leaves-tmp"
@@ -89,7 +89,7 @@ commit_findings() {
       | select(($words | index("--no-verify"))
         or ($path != "local/commands/commit" and $git != null and ($words[$git:] | index("commit"))))
       | "\($path): commits past commit: \($words | join(" "))"'
-  done < <(git -C "$root" grep --untracked -lE '^#!/usr/bin/env bash' -- . ':!checks/test' ':!local/test')
+  done < <(git -C "$root" grep --untracked -lE '^#!/usr/bin/env bash' -- . ':!checks/test' ':!local/test' ':!*/[Tt]est*/bin/*')
 }
 
 test_only_commit_commits() {
@@ -268,7 +268,7 @@ fake_uname() {
 mac_only_case() {
   local fake script="$WORK/mac-only-$1"
   fake="$(fake_uname "$1")"
-  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'mac_only test_named'
+  saying "$script" 'set -euo pipefail' ". \"$HARNESS/harness.sh\"" 'mac_only test_named'
   run_log env PATH="$fake:$PATH" "$script"
 }
 
@@ -289,7 +289,7 @@ test_mac_only_off_mac() {
 test_die_fixture() {
   say "a failed test keeps its fixture"
   local script="$WORK/dies" kept
-  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
+  saying "$script" 'set -euo pipefail' ". \"$HARNESS/harness.sh\"" 'start_work' "repo=\"\$(new_repo)\"" \
     "keep \"\$repo\"" "echo kept >\"\$repo/marker\"" 'die "on purpose"'
   run_log "$script"
   assert_rc 1 "a test that dies"
@@ -302,7 +302,7 @@ test_die_fixture() {
 test_helper_failure() {
   say "a helper that fails inside a command substitution stops the test"
   local script="$WORK/helper"
-  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/harness.sh\"" 'start_work' \
+  saying "$script" 'set -euo pipefail' ". \"$HARNESS/harness.sh\"" 'start_work' \
     'helper() { false; echo partial; }' "got=\"\$(helper)\"" "echo \"reached \$got\""
   run_log "$script"
   assert_rc 1 "a test whose helper failed"
@@ -314,33 +314,6 @@ test_runs_in_work() {
   assert_eq "$(pwd -P)" "$(cd "$WORK" && pwd -P)" "the folder a test runs in"
 }
 
-PER_LANGUAGE=(smoke same_checks root toolchain testbar changed_plants ci_plants unsafe
-  format_plants lint_plants build_plants test_plants source_rules node_warnings named refusals strays docs)
-
-repeated_sections() {
-  local tests="$1" section langs
-  while read -r section langs; do
-    case " ${PER_LANGUAGE[*]} " in
-      *" $section "*) ;;
-      *) echo "section_$section runs for $langs; PER_LANGUAGE does not list it, so test it in one language" ;;
-    esac
-  done < <(find "$tests" -name '*_test.sh' -type f -exec sed -n 's/^language_sections //p' {} + |
-    awk '{ for (i = 2; i <= NF; i++) print $i, $1 }' | sort -u |
-    awk '{ langs[$1] = langs[$1] " " $2; n[$1]++ } END { for (s in n) if (n[s] > 1) print s langs[s] }' | sort)
-}
-
-test_sections_once() {
-  say "a section two languages run is one PER_LANGUAGE lists"
-  local plant="$WORK/tests"
-  assert_eq "$(repeated_sections "$BIN_STUBS/checks/test")" "" "the sections this repo repeats"
-  mkdir -p "$plant"
-  printf 'language_sections typescript smoke audit\n' >"$plant/one_test.sh"
-  printf 'language_sections python smoke audit\n' >"$plant/two_test.sh"
-  assert_eq "$(repeated_sections "$plant")" \
-    "section_audit runs for python typescript; PER_LANGUAGE does not list it, so test it in one language" \
-    "a planted second copy"
-}
-
 test_leaf_only() {
   say "a test of one step runs the real bin/ci with that step alone, then puts the others back"
   local app="$WORK/alone" bin="$WORK/alone/bin" step
@@ -350,114 +323,66 @@ test_leaf_only() {
   done
   saying "$bin/ci" 'rc=0' 'for step in format lint build test; do' "  \"\${BASH_SOURCE[0]%/*}/\$step\" || rc=1" 'done' "exit \"\$rc\""
   cp -R "$bin" "$WORK/before"
-  expect_ok leaf_only test "$app" shell ci --force
+  expect_ok leaf_only test ci --force
   assert_eq "$(cat "${LAST_LOG}")" "test" "the step that ran when only test was named"
-  expect_fail leaf_only lint "$app" shell ci --force
+  expect_fail leaf_only lint ci --force
   assert_eq "$(cat "${LAST_LOG}")" "lint" "the step that ran when only lint was named"
   diff -r "$WORK/before" "$bin" || die "running one step left the others changed"
 }
 
-misplaced_tests() {
-  local files
-  cd "$1/checks" || return
-  mapfile -t files < <(find test \( -name '*.sh' -o -path test/shared \) -type f | LC_ALL=C sort)
-  awk '
-    function ran(name) { runners[name] = runners[name] " " FILENAME; runs[name]++; busy[FILENAME] = 1 }
+idle_tests() {
+  local path files=()
+  while IFS= read -r path; do
+    [ ! -f "$1/$path" ] || files+=("$path")
+  done < <(git -C "$1" ls-files --cached --others --exclude-standard -- '*/[Tt]est*/*.sh' '*/test/shared' | LC_ALL=C sort)
+  (cd "$1" && awk '
     FNR == 1 {
       tag = ""
+      on = 0
       home = FILENAME
       sub(/_test\/lib\/[^\/]*$/, "_test.sh", home)
-      if (FILENAME == home && FILENAME ~ /_test\.sh$/) mirrors[FILENAME] = 1
+      if (home !~ /_test\.sh$|\/shared$/) home = "any"
     }
     tag != "" { if ($0 == tag) tag = ""; next }
     /^(test|section)_[a-z0-9_]+\(\) / {
       name = $1
       sub(/\(\)$/, "", name)
-      if (name in homes) print "two tests are named " name ": in " homes[name] " and " home
-      homes[name] = home
-      if (name ~ /^test_/ && home ~ /^test\/lib\//) print home ": " name " sits outside a mirror"
+      found[home, name] = FILENAME ": nothing runs " name
     }
-    /^run_tests |tests\+?=\(/ {
+    /^ *run_tests / || /tests\+?=\(/ { on = "test" }
+    /^ *run_sections / { on = "section" }
+    on {
       for (i = 1; i <= NF; i++) {
         name = $i
         gsub(/^.*\(|\)$/, "", name)
-        if (name ~ /^test_/) ran(name)
+        if (on == "section") name = "section_" name
+        ran[home, name] = ran["any", name] = 1
       }
-    }
-    /^language_sections / {
-      for (i = 3; i <= NF; i++) {
-        if (($2, $i) in taken) print FILENAME ": " taken[$2, $i] " already runs section_" $i " for " $2
-        taken[$2, $i] = FILENAME
-        ran("section_" $i)
-      }
+      if (!/\\$/) on = 0
     }
     match($0, /(^|[^<])<<-?[\\"\047]?[A-Z][A-Z]+["\047]?([ )]|$)/) {
       tag = substr($0, RSTART, RLENGTH)
       gsub(/[^A-Z]/, "", tag)
     }
-    END {
-      for (name in homes) {
-        if (!runs[name]) print homes[name] ": nothing runs " name
-        if (runs[name] == 1 && name ~ /^section_/ && homes[name] ~ /^test\/lib\//) print homes[name] ": only" runners[name] " runs " name "; move it there"
-      }
-      for (path in mirrors) if (!busy[path]) print path ": runs no test"
-    }' "${files[@]}" | LC_ALL=C sort
+    END { for (test in found) if (!(test in ran)) print found[test] }' "${files[@]}") | LC_ALL=C sort
 }
 
-test_sections_run() {
-  say "every test sits in the one mirror that runs it, and every mirror runs a test"
-  local plant="$WORK/misplaced" repo="$WORK/misplaced/checks"
-  assert_eq "$(misplaced_tests "$BIN_STUBS")" "" "the misplaced tests of this repo"
-  mkdir -p "$repo/test/bin/one_test/lib" "$repo/test/lib"
-  printf '%s\n' 'section_shared() { :; }' >"$repo/test/lib/shared.sh"
-  printf '%s\n' 'test_part() { :; }' >"$repo/test/bin/one_test/lib/part.sh"
-  printf '%s\n' 'test_one() { :; }' 'run_tests test_one test_part' 'language_sections rust shared' >"$repo/test/bin/one_test.sh"
-  printf '%s\n' "cat <<'EOF'" 'test_quoted() { :; }' 'EOF' 'language_sections python shared' >"$repo/test/bin/two_test.sh"
-  assert_eq "$(misplaced_tests "$plant")" "" "tests that each sit in their mirror"
-  printf '%s\n' 'section_lone() { :; }' 'test_astray() { :; }' >"$repo/test/lib/astray.sh"
-  printf '%s\n' 'test_one() { :; }' 'tests=(test_one test_astray)' 'language_sections rust shared lone' >"$repo/test/bin/twice_test.sh"
-  printf '%s\n' 'test_idle() { :; }' >"$repo/test/bin/idle_test.sh"
-  assert_eq "$(misplaced_tests "$plant")" "test/bin/idle_test.sh: nothing runs test_idle
-test/bin/idle_test.sh: runs no test
-test/bin/twice_test.sh: test/bin/one_test.sh already runs section_shared for rust
-test/lib/astray.sh: only test/bin/twice_test.sh runs section_lone; move it there
-test/lib/astray.sh: test_astray sits outside a mirror
-two tests are named test_one: in test/bin/one_test.sh and test/bin/twice_test.sh" "the planted misplaced tests"
-}
-
-sections_case() {
-  local fake script="$WORK/sections-$1-$2"
-  fake="$(fake_uname "$1")"
-  saying "$script" 'set -euo pipefail' ". \"$HERE/lib/suite.sh\"" 'section_probe() { echo "probe ran"; }' \
-    'section_other() { echo "other ran"; }' "language_sections $2 probe other"
-  run_log env PATH="$fake:$PATH" "$script"
-}
-
-test_sections_ios_on_mac() {
-  say "on a Mac the ios sections run and print no skip line"
-  sections_case Darwin ios
-  assert_rc 0 "ios sections on a Mac"
-  grep -qx "probe ran" "${LAST_LOG}" || die "the ios probe section did not run on a Mac"
-  grep -qx "other ran" "${LAST_LOG}" || die "the other ios section did not run on a Mac"
-  ! grep -q "not a Mac" "${LAST_LOG}" || die "ios sections printed a skip line on a Mac"
-}
-
-test_sections_ios_off_mac() {
-  say "off a Mac the ios sections skip, one line each, and pass"
-  sections_case Linux ios
-  assert_rc 0 "ios sections on Linux"
-  ! grep -q " ran$" "${LAST_LOG}" || die "an ios section ran on Linux"
-  grep -qx "ios: probe: skipped, the computer is not a Mac" "${LAST_LOG}" || die "no skip line for the probe section"
-  grep -qx "ios: other: skipped, the computer is not a Mac" "${LAST_LOG}" || die "no skip line for the other section"
-  assert_eq "$(grep -c "not a Mac" "${LAST_LOG}")" 2 "skip lines for two ios sections"
-}
-
-test_sections_shell_off_mac() {
-  say "off a Mac the shell sections still run"
-  sections_case Linux shell
-  assert_rc 0 "shell sections on Linux"
-  grep -qx "probe ran" "${LAST_LOG}" || die "the shell probe section did not run on Linux"
-  grep -qx "other ran" "${LAST_LOG}" || die "the other shell section did not run on Linux"
+test_tests_run() {
+  say "every test this repo holds is run"
+  local repo
+  assert_eq "$(idle_tests "$BIN_STUBS")" "" "the tests of this repo nothing runs"
+  repo="$(new_repo)"
+  keep "$repo"
+  mkdir -p "$repo/web/tests/bin/one_test/lib" "$repo/web/tests/bin/lib"
+  printf '%s\n' 'section_shared() { :; }' >"$repo/web/tests/bin/lib/shared.sh"
+  printf '%s\n' 'test_part() { :; }' >"$repo/web/tests/bin/one_test/lib/part.sh"
+  printf '%s\n' 'test_one() { :; }' 'run_tests test_one test_part' >"$repo/web/tests/bin/one_test.sh"
+  printf '%s\n' "cat <<'EOF'" 'test_quoted() { :; }' 'EOF' 'section_own() { :; }' "run_sections own \\" '  shared' >"$repo/web/tests/bin/two_test.sh"
+  assert_eq "$(idle_tests "$repo")" "" "a repo that runs every test"
+  printf '%s\n' 'section_lone() { :; }' >>"$repo/web/tests/bin/lib/shared.sh"
+  printf '%s\n' 'section_own() { :; }' 'run_sections shared' >"$repo/web/tests/bin/idle_test.sh"
+  assert_eq "$(idle_tests "$repo")" "web/tests/bin/idle_test.sh: nothing runs section_own
+web/tests/bin/lib/shared.sh: nothing runs section_lone" "the planted tests nothing runs"
 }
 
 swept_copy() {
@@ -482,8 +407,8 @@ test_checked_steps() {
   git init -q "$app"
   for script in format lint build test ci dependencies; do
     saying "$app/bin/$script" "echo \"$script \${FLOW_CHECKED_APP:-checks}\""
-    CHECKED_STEPS="" leaf "$app" javascript "$script" >>"$WORK/plain"
-    CHECKED_STEPS=1 leaf "$app" javascript "$script" >>"$WORK/checked"
+    CHECKED_STEPS="" leaf "$script" >>"$WORK/plain"
+    CHECKED_STEPS=1 leaf "$script" >>"$WORK/checked"
   done
   assert_eq "$(cut -d' ' -f2 "$WORK/plain" | sort -u)" "checks" "the steps that make their own checks"
   assert_eq "$(tr '\n' ' ' <"$WORK/checked")" \
@@ -545,21 +470,25 @@ del(.attribution)|let Claude Code add itself to a commit
 EOF
 }
 
-copies_findings() {
+ships_findings() {
   local root="$1" lang script
   for lang in "${LANGUAGES[@]}"; do
-    for script in ci format lint build test dependencies; do
+    for script in ci format lint build test; do
       [ -x "$root/$lang/bin/$script" ] || echo "$lang bin/$script is not executable"
     done
     grep -q '^run_ci "\$@"$' "$root/$lang/bin/ci" || echo "$lang ci does not end in run_ci"
   done
-  (cd "$root" && cksum -- */bin/lib/*) | awk '{
-    name = $3
-    sub(/.*\//, "", name)
-    if (name ~ /^(toolchain\.sh|sources\.sh|ranges\.pl)$/) next
-    if (!(name in first)) { first[name] = $3; sum[name] = $1 }
-    else if (sum[name] != $1) print $3 " differs from " first[name]
-  }'
+  for lang in "${LANGUAGES[@]}" checks local; do
+    [ -x "$root/$lang/bin/dependencies" ] || echo "$lang bin/dependencies is not executable"
+  done
+  for lang in "${LANGUAGES[@]}" checks; do
+    for script in app.sh gate.sh; do
+      [ "$(readlink "$root/$lang/bin/lib/$script")" = "../../../local/lib/$script" ] ||
+        echo "$lang/bin/lib/$script is not a symlink to local/lib/$script"
+    done
+    [ "$(readlink "$root/$lang"/[Tt]est*/harness)" = ../../local/test/harness ] ||
+      echo "$lang has no symlink to local/test/harness in its tests folder"
+  done
   for lang in typescript svelte javascript rails; do
     [ -x "$root/$lang/bin/open" ] || echo "$lang bin/open is not executable"
     [ -x "$root/$lang/bin/qa" ] || echo "$lang bin/qa is not executable"
@@ -570,42 +499,28 @@ copies_findings() {
   done
 }
 
-test_copies_match() {
-  say "every language ships its scripts, and a helper two apps hold is the same in both"
+test_scripts_ship() {
+  say "every language ships its scripts, and the scripts every app uses live once, in local"
   local found want lang plant="$WORK/apps"
-  found="$(copies_findings "$BIN_STUBS")"
+  found="$(ships_findings "$BIN_STUBS")"
   [ -z "$found" ] || die "$found"
-  for lang in "${LANGUAGES[@]}"; do
+  for lang in "${LANGUAGES[@]}" checks local; do
     mkdir -p "$plant/$lang"
     clone_dir "$BIN_STUBS/$lang/bin" "$plant/$lang/bin"
+    mkdir "$plant/$lang/test"
+    [ "$lang" = rust ] || ln -s ../../local/test/harness "$plant/$lang/test/harness"
   done
-  chmod -x "$plant/rust/bin/lint" "$plant/rails/bin/qa" "$plant/typescript/bin/open"
+  chmod -x "$plant/rust/bin/lint" "$plant/rails/bin/qa" "$plant/typescript/bin/open" "$plant/local/bin/dependencies"
   grep -v '^run_ci ' "$BIN_STUBS/shell/bin/ci" >"$plant/shell/bin/ci"
   grep -v '/lib/sources\.sh"$' "$BIN_STUBS/python/bin/test" >"$plant/python/bin/test"
-  printf 'true\n' >>"$plant/svelte/bin/lib/npm.sh"
+  rm "$plant/svelte/bin/lib/gate.sh"
+  cp "$BIN_STUBS/local/lib/gate.sh" "$plant/svelte/bin/lib/gate.sh"
   want=$(printf '%s\n' "rust bin/lint is not executable" "shell ci does not end in run_ci" \
-    "svelte/bin/lib/npm.sh differs from javascript/bin/lib/npm.sh" "typescript bin/open is not executable" "rails bin/qa is not executable" \
+    "local bin/dependencies is not executable" \
+    "svelte/bin/lib/gate.sh is not a symlink to local/lib/gate.sh" \
+    "rust has no symlink to local/test/harness in its tests folder" "typescript bin/open is not executable" "rails bin/qa is not executable" \
     "python test does not source lib/sources.sh")
-  assert_eq "$(copies_findings "$plant")" "$want" "planted copies"
-}
-
-coverage_findings() {
-  local dir="$1"
-  LC_ALL=C sort -u "$dir/hits" >"$dir/reached"
-  find "$dir/points" -name '*.tsv' -exec cat {} + | awk -F '\t' 'FILENAME == ARGV[1] { hit[$1] = 1; next }
-    !($1 in hit) { print $2 ":" $3 ": no test runs this " $4 ": " $5 }' "$dir/reached" - | LC_ALL=C sort
-}
-
-scripts_covered() {
-  local dir="${BIN_TEST_SHARED:-}/marked" findings
-  [ -f "$dir/done" ] || return 0
-  say "the tests run every function, branch, case and loop of the scripts"
-  findings="$(coverage_findings "$dir")"
-  if [ -n "$findings" ]; then
-    printf '%s\n' "$findings" >&2
-    die "test each with a normal case, or delete it if no normal repo runs it"
-  fi
-  stop_spin "✓"
+  assert_eq "$(ships_findings "$plant")" "$want" "planted scripts"
 }
 
 test_coverage() {
@@ -669,10 +584,10 @@ SCRIPT
   chmod +x "$repo/bin/tool" "$repo/bin/twin"
   git -C "$repo" add bin
   cp -R "$repo" "$WORK/one"
-  mark_repo "$WORK/one" "$WORK/one-marked/points" bin/part.pl
+  mark_repo "$WORK/one" "$WORK/one-marked/points" bin/part.pl bin
   [ "$(cut -f 2 "$WORK/one-marked/points"/*.tsv | sort -u)" = bin/part.pl ] || die "a script the run was not given was marked"
   cmp "$repo/bin/tool" "$WORK/one/bin/tool" || die "a script the run was not given was changed"
-  mark_repo "$repo" "$dir/points" --all
+  mark_repo "$repo" "$dir/points" --all bin
   cmp "$repo/bin/tool" "$repo/bin/twin" || die "two scripts that were the same are not"
   export HITS="$dir/hits"
   assert_eq "$("$repo/bin/tool" a)" $'left 3\ncase a\nsaw a\npart\nawk a\njq a\nheredoc a\nnode a\nnode a\nruby a\npython a\nchild a' "what a marked script prints"
@@ -701,5 +616,4 @@ bin/tool:7: no test runs this branch: echo never either" "the planted gaps"
     "what a program in no named language says"
 }
 
-run_tests test_settings test_only_commit_commits test_script_rules test_launch_rules test_copies_match test_language_alone test_die_fixture test_helper_failure test_runs_in_work test_copy_swept test_skills test_prime_hooks_path test_sections_run test_sections_once test_clone_dir test_shipped_shellcheck test_coverage test_checked_steps test_leaf_only test_mac_only_on_mac test_mac_only_off_mac test_sections_ios_on_mac test_sections_ios_off_mac test_sections_shell_off_mac
-scripts_covered
+run_tests test_settings test_only_commit_commits test_script_rules test_launch_rules test_scripts_ship test_language_alone test_die_fixture test_helper_failure test_runs_in_work test_copy_swept test_skills test_prime_hooks_path test_tests_run test_clone_dir test_shipped_shellcheck test_coverage test_checked_steps test_leaf_only test_mac_only_on_mac test_mac_only_off_mac

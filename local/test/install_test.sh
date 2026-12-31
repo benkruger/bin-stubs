@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=lib/harness.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/harness.sh"
+# shellcheck source=harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/harness/suite.sh"
 
 test_install() {
   say "install puts every command and what it needs in ~/.local, and says when that is not on your PATH"

@@ -2,19 +2,153 @@
 set -euo pipefail
 # shellcheck source=lib/app.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
-toolchain_ready
-# shellcheck source=lib/newest.sh
-. "$here/lib/newest.sh"
 # shellcheck source=lib/xcode.sh
 . "$here/lib/xcode.sh"
-change_ranges() { perl "$here/lib/ranges.pl" "$@"; }
-manifests="$(files_in '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift')"
-if xcode_container; then
-  resolved="$(xcode_resolved "${XCODE_ARGS[1]}")"
-  XCODE_ASIDE="$(tmp_dir)"
-  trap 'xcode_put_back; exit 130' INT TERM HUP
-  newest "$resolved" "$manifests" xcode_pins_aside \
-    xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"
-  exit 0
-fi
-newest Package.resolved "$manifests" swift package update
+
+pins_fetched() {
+  jq -e -n --slurpfile resolved "$1" --slurpfile state "$2" '
+    ([$state[0].object.dependencies[]? | {key: .packageRef.identity, value: .state.checkoutState.revision}] | from_entries) as $have
+    | all($resolved[0].pins[]; $have[.identity] == .state.revision)' >/dev/null 2>&1
+}
+
+package_identities() {
+  perl -0777 -ne '
+    my $pattern = $ARGV =~ /\.pbxproj\z/
+      ? qr/repositoryURL\s*=\s*"([^"]+)"/
+      : qr/\.package\s*\(\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?url\s*:\s*"([^"]+)"/;
+    while (/$pattern/g) {
+      my $id = $1;
+      $id =~ s{/+\z}{};
+      $id =~ s{\.git\z}{};
+      $id =~ s{.*/}{};
+      print lc($id), "\n";
+    }' "$@"
+}
+
+unpinned() {
+  local resolved="$1" pinned id
+  shift
+  pinned="$(jq -r '.pins[].identity | ascii_downcase' "$resolved")" || return 1
+  while IFS= read -r id; do
+    if ! grep -qxF -- "$id" <<<"$pinned"; then
+      echo "packages: $id is not in Package.resolved; run bin/dependencies" >&2
+      return 1
+    fi
+  done < <(package_identities "$@")
+}
+
+xcode_resolved() {
+  [[ "$1" == *.xcworkspace ]] || set -- "$1/project.xcworkspace"
+  printf '%s\n' "$1/xcshareddata/swiftpm/Package.resolved"
+}
+
+check() {
+  local found resolved path projects=()
+  for found in *.xcodeproj/project.pbxproj */*.xcodeproj/project.pbxproj; do
+    [ -f "$found" ] || continue
+    [[ " ${OTHER_APPS[*]-} " != *" :(exclude)${found%%/*} "* ]] || continue
+    projects+=("$found")
+  done
+  for found in *.xcworkspace; do
+    [ -d "$found" ] || continue
+    while IFS= read -r path; do
+      projects+=("$path")
+    done < <(workspace_projects "$found")
+    break
+  done
+  for found in *.xcworkspace *.xcodeproj; do
+    [ -e "$found" ] || continue
+    resolved="$(xcode_resolved "$found")"
+    if [ -f "$resolved" ]; then
+      [ "${#projects[@]}" -eq 0 ] || unpinned "$resolved" "${projects[@]}" || return 1
+      ! pins_fetched "$resolved" .build/xcode-packages/workspace-state.json || return 0
+      echo "packages: Swift packages are not fetched at the versions Package.resolved pins; run bin/dependencies" >&2
+      return 1
+    fi
+    if [ "${#projects[@]}" -gt 0 ] && grep -qs XCRemoteSwiftPackageReference "${projects[@]}"; then
+      echo "packages: Swift packages are not fetched; run bin/dependencies" >&2
+      return 1
+    fi
+    return 0
+  done
+  if [ ! -f Package.resolved ]; then
+    if [ -n "$(package_identities Package.swift)" ]; then
+      echo "packages: Package.swift names remote packages but Package.resolved is missing; run bin/dependencies" >&2
+      return 1
+    fi
+    return 0
+  fi
+  unpinned Package.resolved Package.swift || return 1
+  if ! pins_fetched Package.resolved .build/workspace-state.json; then
+    echo "packages: Swift packages are not fetched at the versions Package.resolved pins; run bin/dependencies" >&2
+    return 1
+  fi
+}
+
+put_back() {
+  local at
+  for at in ${MANIFESTS[@]+"${!MANIFESTS[@]}"}; do
+    cp "$tmp/$at/${MANIFESTS[$at]##*/}" "${MANIFESTS[$at]}"
+  done
+  if [ -f "$tmp/lock" ]; then
+    cp "$tmp/lock" "$LOCK"
+  else
+    rm -f "$LOCK"
+  fi
+}
+
+move_ranges() {
+  local at
+  for at in ${MANIFESTS[@]+"${!MANIFESTS[@]}"}; do
+    perl "$here/lib/ranges.pl" "$tmp/$at/${MANIFESTS[$at]##*/}" "$@" >"$tmp/new" || return 1
+    cp "$tmp/new" "${MANIFESTS[$at]}"
+  done
+}
+
+unmoved() {
+  local at
+  for at in ${MANIFESTS[@]+"${!MANIFESTS[@]}"}; do
+    cmp -s "$tmp/$at/${MANIFESTS[$at]##*/}" "${MANIFESTS[$at]}" || return 1
+  done
+}
+
+install() { swift package update; }
+
+update() {
+  local listing path
+  LOCK=Package.resolved
+  MANIFESTS=()
+  if xcode_container; then
+    LOCK="$(xcode_resolved "${XCODE_ARGS[1]}")"
+    XCODE_ASIDE="$(tmp_dir)"
+    trap 'xcode_put_back; exit 130' INT TERM HUP
+    install() {
+      xcode_pins_aside xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"
+    }
+  fi
+  listing="$(files_in '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift')"
+  while IFS= read -r path; do
+    [ -f "$path" ] || continue
+    mkdir "$tmp/${#MANIFESTS[@]}"
+    cp "$path" "$tmp/${#MANIFESTS[@]}/"
+    MANIFESTS+=("$path")
+  done <<<"$listing"
+  [ ! -f "$LOCK" ] || cp "$LOCK" "$tmp/lock"
+  trap 'put_back; rm -rf "$tmp"' EXIT
+  if move_ranges && install && { unmoved || { move_ranges "$LOCK" && install; }; }; then
+    trap 'rm -rf "$tmp"' EXIT
+    return 0
+  fi
+  echo "bin/dependencies: the newest versions do not install together (above), so the packages are as they were;" \
+    "hold a package back with a file in checks/ that has a pins=<name> line" >&2
+  return 1
+}
+
+case "${1:-}" in
+  --check) check ;;
+  --audit) echo "bin/dependencies: no tool audits Swift packages" ;;
+  *)
+    toolchain_ready
+    update
+    ;;
+esac

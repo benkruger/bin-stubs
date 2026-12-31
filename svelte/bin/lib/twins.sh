@@ -11,15 +11,12 @@ TWINS=()
 
 needs_twin() { return 0; }
 needs_source() { return 0; }
-is_stray_test() { return 1; }
 holds_test() { return 0; }
 
 short() {
   echo "bin/test: $*" >&2
   SHORT=1
 }
-
-has_test_call() { grep -qE "$2" "$1"; }
 
 add_source() {
   [[ "$SEEN" != *$'\n'"$1"$'\n'* ]] || return 0
@@ -52,8 +49,6 @@ pair_file() {
     elif needs_source "$path" "$other"; then
       short "no source for test $path${other:+ → $other}"
     fi
-  elif is_stray_test "$path"; then
-    stray "$path"
   fi
 }
 

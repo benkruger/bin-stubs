@@ -63,7 +63,7 @@ is_exempt() {
 
 files=()
 while IFS= read -r -d '' path; do
-  [ ! -f "$path" ] || files+=("$path")
+  [ ! -f "$path" ] || [ -L "$path" ] || files+=("$path")
 done < <(git ls-files -z --cached --others --exclude-standard)
 
 text_files=()
@@ -414,6 +414,7 @@ TIMEOUT_FLAGS='(--(test|hook|teardown)-?[tT]imeout)\b|(-o|--override-ini)[[:spac
 TIMEOUT_JS_CONFIG='\b(testTimeout|hookTimeout|teardownTimeout)\b'
 TIMEOUT_JS_CODE='\b(jest\.setTimeout|vi\.setConfig|test(\.describe)?\.slow)[[:space:]]*\(|(^|[^.[:alnum:]_$])setDefaultTimeout\b'
 TIMEOUT_PW_SET='\b(test|testInfo)\.setTimeout[[:space:]]*\([^)]*'
+TIMEOUT_PW_CONFIG='^(  |'$'\t'')timeout:|\bglobalTimeout:'
 TIMEOUT_XCTESTPLAN='"(defaultTestExecutionTimeAllowance|maximumTestExecutionTimeAllowance|testTimeoutsEnabled)"'
 
 is_pytest_config() { [[ "/$1" =~ /(pyproject\.toml|\.?pytest\.ini|tox\.ini|setup\.cfg)$ ]]; }
@@ -463,6 +464,7 @@ timeout_lines() {
     */vitest.config.* | */vite.config.* | */vitest.workspace.* | */jest.config.*)
       matching_lines "$TIMEOUT_JS_CONFIG" "$1"
       ;;
+    */playwright*.config.*) matching_lines "$TIMEOUT_PW_CONFIG" "$1" ;;
     *.xctestplan) matching_lines "$TIMEOUT_XCTESTPLAN" "$1" ;;
   esac
   if is_pytest_config "$1"; then
@@ -478,7 +480,7 @@ timeout_lines() {
   esac
 }
 
-TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|mocha.*[[:space:]]-t|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
+TIMEOUT_ANY="$TIMEOUT_FLAGS|--timeout\\b|mocha.*[[:space:]]-t|$TIMEOUT_JS_CONFIG|$TIMEOUT_JS_CODE|$TIMEOUT_PW_SET|$TIMEOUT_PW_CONFIG|$TIMEOUT_XCTESTPLAN|(^|[^[:alnum:]_])[\"']?timeout[\"']?[[:space:]]*[:=]"
 
 # shellcheck source=lib/python.sh
 . "$LIB/python.sh"
@@ -538,11 +540,13 @@ plan_selection() {
     | "\($name) sets \(.key)\(if .key == "enabled" then " to false" else "" end)"' "$1" 2>>"$scan_errors"
 }
 
+TEST_SELECTION_PLAYWRIGHT='(^|[^[:alnum:]_.])(testIgnore|grep|grepInvert):'
 CARGO_TESTS_OFF='^(?:package\.autotests|(?:lib|bin|test)\.test|test\.harness)\tbool\tfalse$'
 
 for path in "${files[@]}"; do
   case "/$path" in
     */Cargo.toml) lines="$(toml_lines "$path" "$CARGO_TESTS_OFF")" ;;
+    */playwright*.config.*) lines="$(matching_lines "$TEST_SELECTION_PLAYWRIGHT" "$path")" ;;
     *.xctestplan)
       while IFS= read -r line; do
         fail "$path: test target $line, which leaves tests out of the run; remove the setting"
@@ -632,7 +636,6 @@ if [ "${#helper_scripts[@]}" -gt 0 ]; then
       while (my $line = <$in>) {
         (my $code = $line) =~ s/"(?:[^"\\]|\\.)*"|\x27[^\x27]*\x27//g;
         next unless $code =~ /$install/;
-        next if $code =~ /\buv\b.*\bsync\b.*\s--check\b/ || $code =~ /\bcargo\b.*\bfetch\b.*\s--offline\b/;
         print "$file:$.\n";
       }
     }

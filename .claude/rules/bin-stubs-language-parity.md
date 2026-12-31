@@ -9,9 +9,10 @@ Every language ships the same gate and contract.
   `<language>-standards.md` updated with what its gate demands;
   `checks/test/shared` fails a missing or non-executable script.
 - Each `bin/ci` ends in `run_ci` from `bin/lib/gate.sh`.
-- Copy an edit to a file in `*/bin/lib/` over every other of its name there,
-  all but `toolchain.sh`, `sources.sh` and `ranges.pl`; `copies_findings` in
-  `checks/test/shared` fails a missed copy.
+- Give each language and `checks` these symlinks, the only exceptions to
+  `self-contained-apps.md`: `app.sh` and `gate.sh` in `bin/lib/`, to those in
+  `local/lib/`, and `harness` in the tests folder, to `local/test/harness/`.
+  `ships_findings` in `checks/test/shared` fails a copy.
 - A behavior added to one language lands in every language it applies to,
   in the same change; the twins fail a language that breaks this contract.
-<!-- audited: 47bdc53fc1ba -->
+<!-- audited: 53cbc142d147 -->

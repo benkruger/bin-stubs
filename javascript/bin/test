@@ -7,8 +7,6 @@ ready
 . "$here/lib/twins.sh"
 # shellcheck source=lib/c8.sh
 . "$here/lib/c8.sh"
-# shellcheck source=lib/playwright.sh
-. "$here/lib/playwright.sh"
 # shellcheck source=lib/mocha.sh
 . "$here/lib/mocha.sh"
 # shellcheck source=lib/sources.sh
@@ -58,7 +56,6 @@ settings="$(mocha_settings)"
 while IFS= read -r msg; do
   [ -z "$msg" ] || short "$msg"
 done <<<"$settings"
-! checks_settings || playwright_held
 
 if [ "${#SOURCES[@]}" -gt 0 ] && [ ! -f "$COVERAGE_DIR/coverage-summary.json" ]; then
   echo "bin/test: missing coverage-summary.json" >&2

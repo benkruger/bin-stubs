@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
 
 test_time_line() {
   mac_only test_time_line || return 0
@@ -42,6 +42,11 @@ test_ci_time() {
   [ ! -e "$repo/a/.ci-timeout" ] || die "a run of one app was timed"
   expect_ok "$repo/bin/ci"
   [ ! -e "$repo/b/.ci-timeout" ] || die "a run that skipped an app was timed"
+  mv "$repo/b/bin/ci" "$WORK/ci.keep"
+  saying "$repo/b/bin/ci" 'echo "bin/ci: not timed: its packages had to be built first"'
+  expect_ok "$repo/bin/ci" --force
+  [ ! -e "$repo/a/.ci-timeout" ] || die "a run in which an app built its packages was timed"
+  mv "$WORK/ci.keep" "$repo/b/bin/ci"
   expect_ok "$repo/bin/ci" --force
   grep -qE "^$host [0-9]+$" "$repo/a/.ci-timeout" || die "a full run did not record an app's time"
   expect_ok "$repo/bin/ci"

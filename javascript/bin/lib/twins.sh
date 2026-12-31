@@ -11,7 +11,6 @@ TWINS=()
 
 needs_twin() { return 0; }
 needs_source() { return 0; }
-is_stray_test() { return 1; }
 holds_test() { return 0; }
 
 short() {
@@ -52,8 +51,6 @@ pair_file() {
     elif needs_source "$path" "$other"; then
       short "no source for test $path${other:+ → $other}"
     fi
-  elif is_stray_test "$path"; then
-    stray "$path"
   fi
 }
 

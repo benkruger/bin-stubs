@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../../lib/suite.sh"
+# shellcheck source=../../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../../harness/suite.sh"
 
 test_repo() {
   say "the checks scripts start at the repo's top, read every app's files and name a missing tool"

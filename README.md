@@ -74,15 +74,22 @@ records that, as [below](#fast-so-there-is-never-a-reason-to-skip-it).
 
 ### Duplicated on purpose
 
-An app stands alone. It has its own lockfile, toolchain pin and copy of every
-script it needs, and uses nothing outside its folder. Each app's `bin/lib/`
-holds its own small copy of the code that reads the flags, finds the changed
-files, keeps the sentinel, runs the steps and handles temp files.
+An app stands alone. It has its own lockfile, toolchain pin and scripts, the
+tests of its scripts, and uses nothing outside its folder.
 
 - **Why:** nothing outside an app's folder can break it, and an app can be
   read, moved or deleted alone.
-- **The cost:** a fix goes into every copy. That work is bin-stubs's alone,
-  and its tests fail a missed copy. Every other repo gets the copies locked.
+- **The cost:** a fix to code three apps have is made three times.
+
+Each app's `bin/lib/` also holds `app.sh` and `gate.sh`. They read the flags,
+find the changed files, keep the sentinel, run the steps and handle temp files.
+Every app uses these two, so in bin-stubs they live once, in `local/lib/`, and
+the other apps have symlinks to them. The code that runs the script tests is
+shared the same way, from `local/test/harness/`. Every other repo gets copies
+of `app.sh` and `gate.sh`, locked, and none of the script tests.
+
+A script's test sits in its app at the same path: `rails/test/bin/lint_test.sh`
+tests `rails/bin/lint`.
 
 For an audit or a review: the same code in two apps is not a finding. The
 same code twice inside one app is.
@@ -141,8 +148,8 @@ same code twice inside one app is.
   or expected to fail. They also fail a setting that leaves tests out of the
   run and a time limit set on a whole suite, higher or lower, in a config or
   with a test command's `--timeout` or Mocha's `-t`; only one test may have
-  its own, as a fixed number. `bin/test` asks Vitest, Mocha and Playwright
-  themselves which settings they run with and which tests they leave out.
+  its own, as a fixed number. `bin/test` asks Vitest and Mocha themselves
+  which settings they run with and which tests they leave out.
 - **Pinned toolchains and packages.** Each app pins its toolchain:
   `.nvmrc`, `.python-version`, `.ruby-version`, `rust-toolchain.toml` or
   `.xcode-version`. An `.nvmrc` of `26` fits every Node 26. Only
@@ -159,10 +166,11 @@ same code twice inside one app is.
   the files in its folder, as git sees them, new files included, and its
   toolchain's version.
 
-  An app uses nothing outside its folder, so a change there does not run it
-  again. A root app leaves out `README.md`, `CLAUDE.md`, the pages in
-  `.claude/` and the other apps' folders. The hash of `checks` covers the
-  whole repo.
+  The hash also covers the files the app's symlinks point to, so in bin-stubs an
+  edit to `local/lib/gate.sh` runs every app. Any other change outside its
+  folder does not run an app again. A root app leaves out `README.md`,
+  `CLAUDE.md`, the pages in `.claude/` and the other apps' folders. The hash of
+  `checks` covers the whole repo.
 
   The hash is made again when the steps end: if it changed while they ran, as
   when a file is edited, the run says so and writes no sentinel.

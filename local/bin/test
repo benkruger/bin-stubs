@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=lib/app.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
-# shellcheck source=lib/twins.sh
-. "$here/lib/twins.sh"
-# shellcheck source=lib/sources.sh
-. "$here/lib/sources.sh"
+# shellcheck source=../lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/app.sh"
+# shellcheck source=../lib/twins.sh
+. "$here/../lib/twins.sh"
+# shellcheck source=../lib/sources.sh
+. "$here/../lib/sources.sh"
 
 pair_files "$@"
 [ "$SHORT" -eq 0 ] || exit 1

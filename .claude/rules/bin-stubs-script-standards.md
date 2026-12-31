@@ -9,9 +9,10 @@ any other shebang.
 - Give each script in `local/commands/` and `local/lib/`, and
   `local/install`, its twin in `local/test/`; `local/bin/test` fails one
   with none.
-- Give any other script outside a `test/` folder, except `shell/add`, its
-  twin in `checks/test/`, as `checks/test/bin/ci_test.sh` for `bin/ci`;
-  `checks/test/run` fails one with none.
+- Give each script in a language's or `local`'s `bin/` its twin at the same
+  path in that app's tests folder, and each in the root `bin/`, `checks/`,
+  `.claude/hooks/` and `.claude/skills/` its twin in `checks/test/`;
+  `local/test/harness/run` fails one with none.
 - Keep checks no one script owns in `checks/test/shared`.
 - Take the user's go on a plan as the yes `new-bin-scripts.md` waits for.
-<!-- audited: 8f8d4a384bed -->
+<!-- audited: 1df3b12af561 -->

@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 
-setup_files() {
-  SETUP_FILES="$(
-    runner_setup_files
-    playwright_setup_files
-  )"
-}
+setup_files() { SETUP_FILES="$(runner_setup_files)"; }
 
 is_setup_file() {
   [[ $'\n'"${SETUP_FILES:-}"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 is_node_setting() {
+  case "/$1" in
+    */global-setup.* | */global-teardown.*) return 0 ;;
+  esac
   case "$1" in
     .storybook/* | src/setupTests.* | config/*.config.js | config/*.config.[cm]js | config/*.config.ts) return 0 ;;
     src/* | lib/* | app/*) return 1 ;;

@@ -2,20 +2,83 @@
 set -euo pipefail
 # shellcheck source=lib/app.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
-toolchain_ready
-if [ "${1:-}" = --locked ]; then
-  ! packages_match || exit 0
+
+matches() { uv sync --locked --offline --check >/dev/null 2>&1; }
+
+check() {
+  if ! matches; then
+    echo "packages: .venv or uv.lock does not match pyproject.toml; run bin/dependencies" >&2
+    return 1
+  fi
+}
+
+audit() {
+  local log
+  log="$(tmp_file)"
+  ! UV_HTTP_TIMEOUT=20 uv audit --frozen --preview-features audit-command >"$log" 2>&1 || return 0
+  cat "$log" >&2
+  if grep -qE '[0-9]+ known vulnerabilit' "$log"; then
+    echo "bin/dependencies: uv audit found an unsafe package (above)" >&2
+  elif grep -qF 'error sending request for url' "$log"; then
+    echo "bin/dependencies: the network did not answer uv audit (above)" >&2
+  else
+    echo "bin/dependencies: uv audit could not run (above)" >&2
+  fi
+  return 1
+}
+
+locked() {
+  local linked
+  ! matches || return 0
   linked="$(readlink .venv || true)"
   [ -z "$linked" ] || rm .venv
-  ! uv sync --locked --offline || exit 0
+  ! uv sync --locked --offline || return 0
   if [ -n "$linked" ]; then
     rm -rf .venv
     ln -s "$linked" .venv
   fi
-  exit 1
-fi
-[ ! -L .venv ] || rm -f .venv
-# shellcheck source=lib/newest.sh
-. "$here/lib/newest.sh"
-change_ranges() { perl "$here/lib/ranges.pl" "$@"; }
-newest uv.lock pyproject.toml uv sync --upgrade --compile-bytecode
+  return 1
+}
+
+put_back() {
+  cp "$tmp/pyproject.toml" pyproject.toml
+  if [ -f "$tmp/uv.lock" ]; then
+    cp "$tmp/uv.lock" uv.lock
+  else
+    rm -f uv.lock
+  fi
+}
+
+move_ranges() {
+  perl "$here/lib/ranges.pl" "$tmp/pyproject.toml" "$@" >"$tmp/new" || return 1
+  cp "$tmp/new" pyproject.toml
+}
+
+install() { uv sync --upgrade --compile-bytecode; }
+
+update() {
+  [ ! -L .venv ] || rm -f .venv
+  cp pyproject.toml "$tmp/"
+  [ ! -f uv.lock ] || cp uv.lock "$tmp/"
+  trap 'put_back; rm -rf "$tmp"' EXIT
+  if move_ranges && install && { cmp -s "$tmp/pyproject.toml" pyproject.toml || { move_ranges uv.lock && install; }; }; then
+    trap 'rm -rf "$tmp"' EXIT
+    return 0
+  fi
+  echo "bin/dependencies: the newest versions do not install together (above), so pyproject.toml is as it was;" \
+    "hold a package back with a file in checks/ that has a pins=<name> line" >&2
+  return 1
+}
+
+case "${1:-}" in
+  --check) check ;;
+  --audit) audit ;;
+  --locked)
+    toolchain_ready
+    locked
+    ;;
+  *)
+    toolchain_ready
+    update
+    ;;
+esac

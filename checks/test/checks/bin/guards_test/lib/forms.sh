@@ -318,7 +318,8 @@ export default defineConfig({
   test: { globals: true },
 });
 EOF
-  printf '%s\n' 'export default {' '  webServer: { command: "serve", timeout: 120 * 1000 },' '  expect: { timeout: 10_000 },' '};' \
+  printf '%s\n' 'export default {' '  testDir: "./e2e",' '  webServer: {' '    command: "serve",' '    timeout: 120 * 1000,' '  },' \
+    '  expect: { timeout: 10_000 },' '  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],' '};' \
     >"$repo/web/playwright.config.ts"
   cat >"$repo/app/vitest.config.ts" <<'EOF'
 export default mergeConfig(shared, defineConfig(() => ({

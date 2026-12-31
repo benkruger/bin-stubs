@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/suite.sh"
+# shellcheck source=../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../harness/suite.sh"
 load copy_list
 
 copy_list_tree() {
   local repo="$1" dir
-  for dir in bin python/bin rust/bin local/bin checks/bin checks/test python/.claude/rules .claude/rules .claude/hooks \
+  for dir in bin python/bin python/tests/bin rust/bin local/bin checks/bin checks/test python/.claude/rules .claude/rules .claude/hooks \
     .claude/skills/tune-ci/notes .claude/skills/prime; do
     mkdir -p "$repo/$dir"
   done
   printf '# Prime\n' >"$repo/.claude/skills/prime/SKILL.md"
   cp "$BIN_STUBS/bin/copy-list" "$repo/bin/copy-list"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/ci"
-  for dir in python/bin/ci python/bin/lint rust/bin/ci rust/bin/lint local/bin/ci checks/bin/ci checks/test/run \
+  for dir in python/bin/ci python/bin/lint python/tests/bin/ci_test.sh rust/bin/ci rust/bin/lint local/bin/ci checks/bin/ci checks/test/run \
     .claude/hooks/require-bin; do
     cp "$repo/bin/ci" "$repo/$dir"
   done

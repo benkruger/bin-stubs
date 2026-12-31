@@ -7,9 +7,6 @@ set -euo pipefail
 # shellcheck source=lib/warnings.sh
 . "$here/lib/warnings.sh"
 
-AUDIT_TOOL="npm audit"
-AUDIT_FINDS="a moderate or worse advisory"
-
 warned() { printed_warning "$1"; }
 
 tally() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+# shellcheck source=../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../harness/suite.sh"
 load copy_list guards
 
 # shellcheck source=guards_test/lib/planted.sh

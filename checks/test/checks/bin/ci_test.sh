@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# shellcheck source=../../lib/suite.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
-load seeds
+# shellcheck source=../../harness/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../harness/suite.sh"
+load apps
 
 checks_row() { row_of checks "$(summary)"; }
 
@@ -15,7 +15,7 @@ test_whole_repo() {
   printf 'checks\n' >"$repo/.apps"
   shell_app "$repo/tool"
   saying "$repo/checks/bin/guards" 'echo "guards ran"'
-  saying "$repo/checks/test/run" "echo \"asked: \$*\""
+  saying "$repo/checks/test/harness/run" "echo \"asked: \$*\" >\"$WORK/asked\""
   mkdir -p "$repo/.claude/rules"
   git -C "$repo" add -A
   git -C "$repo" commit -q -m repo
@@ -36,9 +36,11 @@ test_whole_repo() {
   answering "$WORK/later" date +%F "echo 9999-01-01"
   PATH="$WORK/later:$PATH" expect_fail "$repo/bin/ci"
   assert_eq "$(checks_row)" FAIL "a run after a pin's revisit date, with nothing edited"
+  git -C "$repo" add -A
+  git -C "$repo" commit -q -m files
+  printf 'more\n' | tee -a "$repo/README.md" >>"$repo/tool/notes.txt"
   expect_ok "$repo/checks/bin/ci" --changed --test
-  expect_ok "$repo/checks/bin/test" --changed README.md tool/notes.txt
-  assert_eq "$(tr '\n' ' ' <"${LAST_LOG}")" "guards ran asked: --changed README.md tool/notes.txt " "what a changed run's test step runs"
+  assert_eq "$(cat "$WORK/asked")" "asked: --changed README.md tool/notes.txt" "the files a changed run's tests are given"
   printf '%s\n' '#!/usr/bin/env bash' "echo \$1" >"$repo/tool/loose"
   expect_fail "$repo/checks/bin/ci" --changed
   grep -q "^In tool/loose line 2:" "${LAST_LOG}" || die "the checks app missed a changed script inside an app"
@@ -53,7 +55,7 @@ test_one_language() {
   for other in "$repo"/*/bin/; do
     [[ "${other#"$repo"/}" =~ ^(checks|shell)/bin/$ ]] || die "a shell repo holds ${other#"$repo"/}"
   done
-  seed_of shell "$repo/tool"
+  lang=shell seed_of "$repo/tool"
   assert_eq "$(cut -s -f 3 "$repo/checks/copy-list" | LC_ALL=C sort -u | tr '\n' ' ')" "every shell " "who the list's files are for"
   [ -f "$repo/.claude/rules/shell-standards.md" ] || die "a shell repo got no shell rule"
   [ ! -e "$repo/.claude/rules/python-standards.md" ] || die "a shell repo got a Python rule"
