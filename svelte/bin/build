@@ -8,7 +8,7 @@ ready
 # shellcheck source=lib/warnings.sh
 . "$here/lib/warnings.sh"
 scratch="$(tmp_dir)"
-check=node_modules/.bin/svelte-check
+check=(node_modules/.bin/svelte-check --output human-verbose --fail-on-warnings)
 tsc=node_modules/.bin/tsc
 
 status=0
@@ -19,7 +19,7 @@ if [ ! -f tsconfig.json ]; then
   for app in ${OTHER_APPS[@]+"${OTHER_APPS[@]#:(exclude)}"}; do
     ignored+=",$app"
   done
-  "$check" --no-tsconfig --fail-on-warnings --ignore "$ignored" || status=1
+  "${check[@]}" --no-tsconfig --ignore "$ignored" || status=1
   exit "$status"
 fi
 
@@ -74,6 +74,6 @@ for ((i = ${#projects[@]} - 1; i >= 0; i--)); do
     files: [$ARGS.positional[] | "\($root)/\(.)"]}' --args "${files[@]}" >"$own/tsconfig.json"
   tsconfig_loose "$config" "$tsc" || status=1
   skipped_declarations "$config" "${files[@]}" || status=1
-  "$check" --tsconfig "$own/tsconfig.json" --fail-on-warnings || status=1
+  "${check[@]}" --tsconfig "$own/tsconfig.json" || status=1
 done
 exit "$status"

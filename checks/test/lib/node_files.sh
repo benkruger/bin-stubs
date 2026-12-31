@@ -29,6 +29,8 @@ jsx_scripts() {
   done
 }
 
+build_named() { grep -A 1 "$1" "${LAST_LOG}" | grep -q "$2"; }
+
 incremental_configs() {
   local app="$1" lang="$2" settings left
   cp "$app/tsconfig.json" "$WORK/incremental.keep"
@@ -40,7 +42,7 @@ incremental_configs() {
     [ -z "$left" ] || die "$lang build with $settings left $left in the app"
     printf 'export const typed: number = "text";\n' >"$app/src/typed.ts"
     expect_fail leaf "$app" "$lang" build
-    grep -q "src/typed.ts.*not assignable to type 'number'" "${LAST_LOG}" || die "$lang build with $settings let a type error through"
+    build_named src/typed.ts "not assignable to type 'number'" || die "$lang build with $settings let a type error through"
     rm "$app/src/typed.ts"
   done
   [ "$lang" != typescript ] || composite_configs "$app"

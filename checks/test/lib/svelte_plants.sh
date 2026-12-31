@@ -16,7 +16,7 @@ svelte_build_plants() {
   component "" '<img src="a.png" />' >"$app/src/Picture.svelte"
   expect_fail leaf "$app" svelte build
   grep -qx "the-build-script-ran" "${LAST_LOG}" || die "svelte build skipped the package's build script"
-  grep -q "src/Picture.svelte.*a11y_missing_attribute" "${LAST_LOG}" || die "svelte build let a Svelte warning through"
+  build_named src/Picture.svelte "should have an alt attribute" || die "svelte build let a Svelte warning through"
   rm "$app/src/Picture.svelte"
   expect_fail leaf "$app" svelte build
   mv "$WORK/package.keep" "$app/package.json"
@@ -26,12 +26,12 @@ svelte_build_plants() {
   printf 'export const typed: number = "text";\n' >"$app/src/typed.ts"
   expect_fail leaf "$app" svelte build
   for msg in src/Typed.svelte src/typed.ts; do
-    grep -q "$msg.*not assignable to type 'number'" "${LAST_LOG}" || die "svelte build let a type error in $msg through"
+    build_named "$msg" "not assignable to type 'number'" || die "svelte build let a type error in $msg through"
   done
   cp "$app/tsconfig.json" "$WORK/tsconfig.keep"
   jq '.exclude = ["src/Typed.svelte"]' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
   expect_fail leaf "$app" svelte build
-  grep -q "src/Typed.svelte.*not assignable to type 'number'" "${LAST_LOG}" || die "svelte let tsconfig leave a component unchecked"
+  build_named src/Typed.svelte "not assignable to type 'number'" || die "svelte let tsconfig leave a component unchecked"
   rm "$app/src/Typed.svelte" "$app/src/typed.ts"
   jq '.compilerOptions += { strict: false, noImplicitAny: false }' "$WORK/tsconfig.keep" >"$app/tsconfig.json"
   expect_fail leaf "$app" svelte build
@@ -64,7 +64,7 @@ svelte_split_config() {
   expect_ok leaf "$app" svelte build
   printf 'const n = 1;\nexport const shout = () => n.toUpperCase();\n' >"$app/src/shout.js"
   expect_fail leaf "$app" svelte build
-  grep -q "src/shout.js.*'toUpperCase' does not exist" "${LAST_LOG}" ||
+  build_named src/shout.js "'toUpperCase' does not exist" ||
     die "svelte build let a type error through in a script checkJs covers and nothing imports"
   rm -r "$app/node" "$app/tsconfig.app.json" "$app/src/shout.js" "$app/src/env.d.ts" "$app/src/Built.svelte"
 }
@@ -155,5 +155,5 @@ svelte_root_types() {
   sed 's/plantGlobal/missingGlobal/' "$app/src/Uses.svelte" >"$WORK/uses.plant"
   mv "$WORK/uses.plant" "$app/src/Uses.svelte"
   expect_fail leaf "$app" svelte build
-  grep -q "src/Uses.svelte.*missingGlobal" "${LAST_LOG}" || die "a root svelte app's build passed a name no type package declares"
+  build_named src/Uses.svelte missingGlobal || die "a root svelte app's build passed a name no type package declares"
 }
