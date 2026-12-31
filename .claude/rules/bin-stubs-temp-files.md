@@ -1,10 +1,6 @@
 # Temp Files
 
-All temp work lives in the branch's folder under `/tmp`.
-
-## The Rule
-
-- Outside `test/`, get every temp file and folder from `bin/lib/tmp.sh`;
-  `test/run` fails the rest.
-- Leave deleting them to `bin/lib/tmp.sh`, `bin/start` and `bin/cleanup`.
-<!-- audited: 2bff67bae8d4 -->
+Outside `checks/test/` and `local/test/`, get every temp file and folder from
+the app's `bin/lib/app.sh`, or in `local/commands/` from `local/lib/tmp.sh`;
+`checks/test/shared` fails the rest.
+<!-- audited: 2bbbf44fd130 -->

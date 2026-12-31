@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+export CARGO_NET_OFFLINE=true
+ready
+read_paths "$@"
+cargo clippy --workspace --all-targets -- -D warnings

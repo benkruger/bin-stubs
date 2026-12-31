@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/branch.sh
+. "$HERE/../lib/branch.sh"
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: merge <branch>, with the message on standard input" >&2
+  exit 2
+fi
+branch="$1"
+enter_main
+check_branch "$branch"
+[ "$branch" != main ] || refuse "unsafe branch name: 'main'"
+message="$(cat)"
+git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
+[ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
+if [ -d ".worktrees/$branch" ]; then
+  dirty="$(git -C ".worktrees/$branch" status --porcelain)"
+  [ -z "$dirty" ] || refuse "$branch's worktree has uncommitted changes; commit them with commit, then land $branch again"
+fi
+if [ "$(git branch --show-current)" = "$branch" ]; then
+  git switch -q main
+fi
+
+push=(--no-push)
+! pull_upstream || push=()
+git merge-base --is-ancestor main "$branch" ||
+  refuse "main has moved on since $branch started; in its worktree run git merge main, and only if that stops on a conflict, fix it and run commit; then land $branch again"
+
+interrupted=0
+trap 'interrupted=1' INT TERM HUP
+
+before="$(git rev-parse HEAD)"
+if [ "$interrupted" -eq 0 ] && git merge -q --squash "$branch" >/dev/null && [ "$interrupted" -eq 0 ] &&
+  "$HERE/commit" ${push[@]+"${push[@]}"} main <<<"$message"; then
+  exit 0
+fi
+git reset -q --hard "$before"
+if [ "$interrupted" -eq 1 ]; then
+  echo "merge: interrupted; $branch did not land and main is back where it was" >&2
+  exit 130
+fi
+refuse "$branch did not land; main is back where it was"

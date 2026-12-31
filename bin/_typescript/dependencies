@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=../lib/start.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-toolchain_ready
-# shellcheck source=../lib/newest.sh
-. "$here/../lib/newest.sh"
-newest_packages "$root"

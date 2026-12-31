@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+script="$1"
+shift
+app=.
+if [ "$#" -gt 0 ] && grep -qxF -- "${1%/}" .apps; then
+  app="${1%/}"
+  shift
+elif ! grep -qxF . .apps; then
+  echo "usage: bin/$script [app] [args...]; .apps lists $(paste -sd ' ' .apps)" >&2
+  exit 2
+fi
+own="$app/bin/$script"
+[ "$app" != . ] || own="bin/_root/$script"
+if [ ! -x "$own" ]; then
+  echo "bin/$script: $own does not exist" >&2
+  exit 2
+fi
+own="$PWD/$own"
+cd "$app"
+exec "$own" "$@"

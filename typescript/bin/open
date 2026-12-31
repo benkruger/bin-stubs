@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/open.sh
+. "$here/lib/open.sh"
+open_dev_server "$@"

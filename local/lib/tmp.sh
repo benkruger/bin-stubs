@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+
+[ -z "${_TMP_SCOPE:-}" ] || return 0
+
+TMP_ROOT="$(cd /tmp && pwd -P)"
+_TMP_OWN=""
+
+_tmp_refuse() {
+  echo "${0##*/}: $*" >&2
+  exit 1
+}
+
+tmp_home() {
+  local out common gitdir top branch=main sum
+  out="$(git -C "${1:-.}" rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel)" || exit 1
+  {
+    IFS= read -r common
+    IFS= read -r gitdir
+    IFS= read -r top
+  } <<<"$out"
+  [ "$gitdir" = "$common" ] || branch="${top##*/}"
+  common="${common%/.git}"
+  sum="$(printf '%s:%s' "$UID" "$common" | cksum)"
+  printf '%s/%s-%08x/%s\n' "$TMP_ROOT" "${common##*/}" "${sum%% *}" "$branch"
+}
+
+_tmp_live() {
+  [ -n "${BIN_TMP_HOME:-}" ] && [ -n "${BIN_TMP_RUN:-}" ] && [ -n "${BIN_TMP_OWNER:-}" ] || return 1
+  [[ "$BIN_TMP_RUN:$BIN_TMP_HOME" == "$TMP_ROOT"/*:"$TMP_ROOT"/* ]] || return 1
+  [ -d "$BIN_TMP_RUN" ] || return 1
+  kill -0 "$BIN_TMP_OWNER" 2>/dev/null
+}
+
+_tmp_open() {
+  local home="$1" tries=0
+  until (umask 077 && mkdir -p "$home/$$/$$") 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 5 ] || _tmp_refuse "could not make $home/$$"
+  done
+}
+
+_tmp_sweep() {
+  local home="$1" dir
+  for dir in "$home"/[0-9]*; do
+    [ -d "$dir" ] || continue
+    kill -0 "${dir##*/}" 2>/dev/null || rm -rf "$dir"
+  done
+  [ ! -d "$home/kept" ] || find "$home/kept" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
+}
+
+_tmp_exit() {
+  [ ! -d "$_TMP_SCOPE" ] || rm -rf "$_TMP_SCOPE"
+  [ -n "$_TMP_OWN" ] || return 0
+  rm -rf "$_TMP_OWN"
+  rmdir "$BIN_TMP_HOME/kept" "$BIN_TMP_HOME" "${BIN_TMP_HOME%/*}" 2>/dev/null || true
+}
+
+_tmp_start() {
+  local home
+  if ! _tmp_live; then
+    home="$(tmp_home)"
+    _tmp_open "$home"
+    _tmp_sweep "$home"
+    BIN_TMP_HOME="$home"
+    BIN_TMP_RUN="$home/$$"
+    BIN_TMP_OWNER="$$"
+    export BIN_TMP_HOME BIN_TMP_RUN BIN_TMP_OWNER
+  fi
+  [ "$BIN_TMP_OWNER" != "$$" ] || _TMP_OWN="$BIN_TMP_RUN"
+  _TMP_SCOPE="$BIN_TMP_RUN/$$"
+  export TMPDIR="$BIN_TMP_RUN"
+  trap _tmp_exit EXIT
+}
+
+short_tmp() { TMPDIR=/tmp "$@"; }
+
+tmp_file() {
+  [ -d "$_TMP_SCOPE" ] || mkdir -p "$_TMP_SCOPE"
+  mktemp "$_TMP_SCOPE/${1:-tmp}.XXXXXX"
+}
+
+tmp_dir() {
+  [ -d "$_TMP_SCOPE" ] || mkdir -p "$_TMP_SCOPE"
+  mktemp -d "$_TMP_SCOPE/${1:-tmp}.XXXXXX"
+}
+
+tmp_keep() {
+  local tries=0
+  while :; do
+    (umask 077 && mkdir -p "$BIN_TMP_HOME/kept") 2>/dev/null || true
+    if mktemp -d "$BIN_TMP_HOME/kept/${1:-kept}.XXXXXX" 2>/dev/null; then return 0; fi
+    tries=$((tries + 1))
+    [ "$tries" -lt 5 ] || _tmp_refuse "could not make a folder in $BIN_TMP_HOME/kept"
+  done
+}
+
+_tmp_started() {
+  ps -A -o pid=,ppid=,pgid= 2>/dev/null | awk -v me="$$" '
+    { parent[$1] = $2; group[$1] = $3; order[NR] = $1 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        pid = order[i]
+        at = pid
+        while (at != "" && at > 1 && at != me) at = parent[at]
+        if (at != me || pid == me) continue
+        print pid
+        if (group[pid] == pid) print "-" pid
+      }
+    }'
+}
+
+tmp_stop() {
+  local grace="$(($1 * 10))" target targets=() left tries=0
+  while IFS= read -r target; do
+    [ -z "$target" ] || targets+=("$target")
+  done <<<"$(_tmp_started)"
+  for target in ${targets[@]+"${targets[@]}"}; do
+    kill -TERM -- "$target" 2>/dev/null || true
+  done
+  while :; do
+    left=0
+    for target in ${targets[@]+"${targets[@]}"}; do
+      kill -0 -- "$target" 2>/dev/null || continue
+      left=1
+      [ "$tries" -ne "$grace" ] || kill -KILL -- "$target" 2>/dev/null || true
+    done
+    [ "$left" -eq 1 ] && [ "$tries" -lt "$((grace + 20))" ] || return 0
+    tries=$((tries + 1))
+    sleep 0.1
+  done
+}
+
+_tmp_remove() {
+  local rest="${1#"$TMP_ROOT"/}"
+  case "$rest" in
+    "$1" | */*/* | */. | */..) _tmp_refuse "refused to delete $1" ;;
+    ?*-????????/?*) ;;
+    *) _tmp_refuse "refused to delete $1" ;;
+  esac
+  rm -rf "$1"
+}
+
+tmp_wipe() {
+  local home
+  home="$(tmp_home "$@")"
+  _tmp_remove "$home"
+  rmdir "${home%/*}" 2>/dev/null || true
+}
+
+tmp_drop() {
+  local home
+  home="$(tmp_home)"
+  _tmp_remove "${home%/*}/$1"
+  rmdir "${home%/*}" 2>/dev/null || true
+}
+
+_tmp_start

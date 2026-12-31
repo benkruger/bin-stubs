@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+run_quiet() {
+  local label="$1" log rc=0
+  shift
+  log="$(tmp_file)"
+  "$@" >"$log" 2>&1 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    echo "  ✓ $label"
+  else
+    echo "  ✗ $label"
+    cat "$log"
+  fi
+  return "$rc"
+}

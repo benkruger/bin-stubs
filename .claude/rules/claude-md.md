@@ -9,6 +9,6 @@ paths:
 ## The Rule
 
 - It leads with one H1, stays within 400 lines and 12,000 characters, and
-  never names `.claude/rules/` or a rule in it; `tests/guards` fails the
-  rest.
-<!-- audited: 308f02718669 -->
+  never names `.claude/rules/` or a rule in it; `checks/bin/guards` fails
+  the rest.
+<!-- audited: deb90dfebdc9 -->

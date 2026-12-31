@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+# shellcheck source=lib/built.sh
+. "$here/lib/built.sh"
+
+before_steps() {
+  local pins=(.xcode-version) path
+  while IFS= read -r -d '' path; do
+    pins+=("$path")
+  done < <(git ls-files -z --cached --others --exclude-standard -- '*Package.resolved')
+  built_check "$root/.build" "${pins[@]}"
+}
+
+after_steps() {
+  built_save
+}
+
+tally() {
+  awk '$1 == "Executed" { xc = $2; seen = 1 }
+    /Test run with [0-9]+ tests? .*passed/ { for (i = 1; i < NF; i++) if ($i == "with") st = $(i + 1); seen = 1 }
+    END { if (seen) print xc + st " passed" }' "$1"
+}
+
+run_ci "$@"

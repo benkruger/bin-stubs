@@ -1,3 +1,0 @@
-needs xcodebuild xcrun swift
-manager Podfile Podfile.lock
-config .swiftlint.yml .swiftformat

@@ -1,0 +1,17 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "latest",
+    "c8": "latest"
+  },
+  "overrides": {
+    "glob": "latest",
+    "minimatch": "latest"
+  },
+  "packageManager": "npm@11.21.3"
+}

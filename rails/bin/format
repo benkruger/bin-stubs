@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+read_paths "$@"
+rubocop_command
+[ "${#RUBOCOP[@]}" -gt 0 ] || exit 0
+if check_only; then
+  "${RUBOCOP[@]}" --only Layout
+  exit
+fi
+rc=0
+"${RUBOCOP[@]}" -A || rc=$?
+[ "$rc" -le 1 ] || exit "$rc"

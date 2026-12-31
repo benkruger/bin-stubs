@@ -1,3 +1,0 @@
-needs cargo rustc cargo-llvm-cov cargo-audit
-manifest Cargo.toml
-tester .config/nextest.toml

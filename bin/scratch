@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=lib/tmp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
-tmp_keep scratch

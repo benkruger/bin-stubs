@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/repo.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+
+TOOLCHAIN_VERSION="$(find checks -maxdepth 1 -type f -exec \
+  awk -F = -v today="$(date +%F)" '$1 == "revisit" && $2 <= today { print "due", FILENAME }' {} +)"
+run_ci "$@"

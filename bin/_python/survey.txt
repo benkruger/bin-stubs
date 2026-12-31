@@ -1,4 +1,0 @@
-needs uv
-manifest pyproject.toml
-manager poetry.lock
-config .flake8

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export UV_NO_SYNC=1
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/twins.sh
+. "$here/lib/twins.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+needs_source() {
+  ! django_migration "$2"
+}
+
+holds_test() {
+  has_test_call "$1" '^[[:space:]]*(async )?def test|^class [[:alnum:]_]+\('
+}
+
+stray() {
+  short "$1 is a pytest file outside tests/, which bin/test never runs"
+}
+
+file_covs() {
+  jq -r '.files as $files | $ARGS.positional[] as $want
+    | $files[$want]
+    | if . == null then "missing"
+      else .summary | "\(.covered_lines)/\(.num_statements) stmts \(.covered_branches)/\(.num_branches) branches"
+      end' "$covjson" --args "$@"
+}
+
+pair_files "$@"
+[ "$ALL_FILES$SHORT${#SOURCES[@]}${#TWINS[@]}" != 0000 ] || exit 0
+if [ "$ALL_FILES" -eq 1 ] || [ "${#SOURCES[@]}" -gt "${#TWINS[@]}" ]; then
+  TWINS=(tests)
+fi
+
+code=.
+[ ! -d src ] || code=src
+export PYTHONPATH="$root/$code${PYTHONPATH:+:$PYTHONPATH}"
+covjson="$(tmp_file)"
+covrc="$(tmp_file)"
+export COVERAGE_FILE="$tmp/.coverage" PYTHONDONTWRITEBYTECODE=1
+cat >"$covrc" <<'EOF'
+[run]
+omit =
+    .venv/*
+    tests/*
+EOF
+
+rc=0
+uv run python -m pytest -o addopts= -W error --cov-branch --cov-report=term-missing:skip-covered \
+  "--cov-report=json:$covjson" "--cov-config=$covrc" "--cov=$code" ${TWINS[@]+"${TWINS[@]}"} || rc=$?
+if [ "${#SOURCES[@]}" -gt 0 ] && ! jq -e '.files | type == "object"' "$covjson" >/dev/null 2>&1; then
+  echo "bin/test: pytest wrote no coverage report, so it measured nothing" >&2
+  exit 1
+fi
+hold_rows
+end_run "$rc"

@@ -10,72 +10,29 @@ machine_id() {
 }
 
 host="$(machine_id)"
-
 if [ "${1:-}" = --machine ]; then
-  [ -z "$host" ] || printf '%s\n' "$host"
+  printf '%s\n' "$host"
   exit 0
 fi
+
+limit_in() {
+  [ ! -f "$1" ] || awk -v h="$host" '$1 == h { print $2; exit }' "$1"
+}
 
 if [ "${1:-}" = --limit ]; then
-  [ -n "$host" ] || exit 0
-  awk -v h="$host" '$1 == h && $3 > max { max = $3 } END { if (max != "") print max }' \
-    "${2:?time file required}"
+  limit_in "$2"
   exit 0
 fi
 
-app="${1:?app name required}"
-file="${2:?time file required}"
-took="${3:?seconds required}"
-company="${4:?company required}"
-
-if [ -z "$host" ]; then
-  echo "bin/ci: $app took ${took}s (this machine has no id, so the time is neither judged nor recorded)"
-  exit 0
-fi
-
-case "$company" in
-  alone) when="when it runs alone" ;;
-  *) when="beside $company" ;;
-esac
-
-line=""
-if [ -f "$file" ]; then
-  line="$(awk -v h="$host" -v c="$company" '
-    function wider(names,   i, count, own) {
-      if (names c ~ /@/) return 0
-      count = c == "alone" ? 0 : split(c, own, "+")
-      for (i = 1; i <= count; i++) if (!index("+" names "+", "+" own[i] "+")) return 0
-      return 1
-    }
-    $1 != h { next }
-    $2 == c && own == "" { own = "@" $3 }
-    wider($2) && (low == "" || $3 + 0 < low) { low = $3 + 0 }
-    END { print (own != "" ? own : low != "" ? "+" low : "") }' "$file")"
-fi
-limit="${line#[@+]}"
-[ "${line:0:1}" != + ] || when="$when, or with more beside it,"
-
+app="$1" file="$2" took="$3"
+limit="$(limit_in "$file")"
 if [ -n "$limit" ] && [ $((took * 5)) -gt $((limit * 6)) ] && [ $((took - limit)) -ge 5 ]; then
-  echo "bin/ci: $app took ${took}s, more than 20% and at least 5s over its ${limit}s for $host $when in $file" >&2
+  echo "bin/ci: $app took ${took}s, more than 20% and at least 5s over the ${limit}s in $file" >&2
   exit 1
 fi
-
-branch="$(git -C "$(dirname "$file")" branch --show-current)"
-if [ "$branch" = main ]; then
-  echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when, kept on main)"
+if [ -z "$host" ] || [ "${limit:-0}" -ge "$took" ] || [ "$(git branch --show-current)" = main ]; then
   exit 0
 fi
 
-keep="$took"
-[ "${line:0:1}" = + ] || [ "${limit:-0}" -le "$keep" ] || keep="$limit"
-
-# shellcheck source=lib/tmp.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/tmp.sh"
-next="$(tmp_file bin-ci-timeout)"
-[ -f "$file" ] || : >"$file"
-awk -v h="$host" -v n="$company" -v s="$keep" '
-  $1 == h && $2 == n { if (!done) print h " " n " " s; done = 1; next }
-  { print }
-  END { if (!done) print h " " n " " s }' "$file" >"$next"
-cat "$next" >"$file"
-echo "bin/ci: $app took ${took}s (limit ${limit:-none} for $host $when)"
+others="$([ ! -f "$file" ] || awk -v h="$host" '$1 != h' "$file")"
+printf '%s%s %s\n' "${others:+$others$'\n'}" "$host" "$took" >"$file"

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+
+AUDIT_TOOL="uv audit"
+
+tally() {
+  grep -oE '[0-9]+ passed' "$1" | tail -n1 || true
+}
+
+run_ci "$@"

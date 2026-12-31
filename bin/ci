@@ -1,3 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+for arg in "$@"; do
+  case "$arg" in
+    --format | --lint | --build | --test | --changed | --force) ;;
+    --fix)
+      if [[ " $* " != *" --format "* ]]; then
+        echo "bin/ci: --fix goes with --format" >&2
+        exit 2
+      fi
+      ;;
+    --help)
+      cat <<'EOF'
+usage: bin/ci [flags] [app or file...]
+
+  bin/ci                  checks format, lints, builds and tests every app
+  bin/ci --format         checks formatting
+  bin/ci --format --fix   rewrites the files instead
+  bin/ci --lint           lints
+  bin/ci --build          builds
+  bin/ci --test           runs tests and coverage
+  bin/ci --changed        checks only the files changed since the last commit
+  bin/ci --force          runs again what already passed
+  bin/ci --help           prints this
+
+  bin/ci --test web       tests one app; .apps lists them
+  bin/ci --lint web/a.ts  lints one file
+EOF
+      exit 0
+      ;;
+    -*)
+      echo "bin/ci: unknown flag: $arg; bin/ci --help lists them" >&2
+      exit 2
+      ;;
+  esac
+done
+
 exec "$(dirname "${BASH_SOURCE[0]}")/_dispatch" ci "$@"

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+read_paths "$@"
+if check_only; then
+  cargo fmt --check
+else
+  cargo fmt
+fi

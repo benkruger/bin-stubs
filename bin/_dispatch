@@ -1,692 +1,180 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+tmp="${TMPDIR:-/tmp}"
+tmp="$(mktemp -d "${tmp/#\/var\/folders\/*//tmp}/bin.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+export TMPDIR="$tmp"
 
-PHASE="${1:?phase required (ci|format|lint|build|test|dependencies)}"
-shift
+stop_apps() {
+  local pid
+  trap '' INT TERM HUP
+  for pid in $(jobs -p); do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait
+  exit 130
+}
+trap stop_apps INT TERM HUP
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_ROOT"
-
-changed_mode=0
-jobs=""
-rest=()
-while [ "$#" -gt 0 ]; do
+scripts_of() {
   case "$1" in
-    --changed) changed_mode=1 ;;
-    --jobs)
-      if [ "$#" -lt 2 ] || ! [[ "$2" =~ ^[1-9][0-9]*$ ]]; then
-        echo "bin/$PHASE: --jobs takes a whole number of at least 1" >&2
-        exit 2
-      fi
-      jobs="$2"
-      shift
-      ;;
-    --)
-      rest+=("$@")
-      break
-      ;;
-    *) rest+=("$1") ;;
+    .) echo bin/_root ;;
+    *) echo "$1/bin" ;;
   esac
-  shift
-done
-if [ "$changed_mode" -eq 1 ] && [ "$PHASE" != "ci" ]; then
-  echo "bin/$PHASE: --changed is only for bin/ci" >&2
-  exit 2
-fi
-# shellcheck source=lib/cpus.sh
-. "$REPO_ROOT/bin/lib/cpus.sh"
-if [ -z "$jobs" ]; then
-  knob apps
-  jobs="$KNOB"
-fi
-
-edits_on_main() {
-  local squash
-  [ "$(git branch --show-current 2>/dev/null)" = main ] || return 1
-  git cat-file -e HEAD:bin/start 2>/dev/null || return 1
-  squash="$(git rev-parse --git-path SQUASH_MSG)"
-  [ ! -f "$squash" ] || return 1
-  [ -n "$(git status --porcelain)" ]
 }
 
-if edits_on_main; then
-  echo "bin/$PHASE: main has uncommitted changes, and every change is made on a branch; run bin/start <branch>, move them into its folder and leave main clean:" >&2
-  git status --short >&2
+script="$1"
+shift
+flags=()
+names=()
+for arg in "$@"; do
+  case "$arg" in
+    -*) flags+=("$arg") ;;
+    *) names+=("${arg%/}") ;;
+  esac
+done
+for name in ${names[@]+"${names[@]}"}; do
+  if [ ! -e "$name" ]; then
+    echo "bin/$script: no such app or file: $name" >&2
+    exit 1
+  fi
+done
+apps=()
+while IFS= read -r app; do
+  own="$(scripts_of "$app")/$script"
+  if [ -x "$own" ]; then
+    apps+=("$app")
+  elif [ "$script" = ci ]; then
+    echo "bin/ci: .apps lists $app, and $own is missing or not executable" >&2
+    exit 1
+  fi
+done <.apps
+
+owner_of() {
+  local app best=""
+  while IFS= read -r app; do
+    if [[ "$1" == "$app"/* ]] && [ "${#app}" -gt "${#best}" ]; then
+      best="$app"
+    fi
+  done <.apps
+  printf '%s\n' "${best:-.}"
+}
+
+files_for() {
+  local app="$1" name
+  FILES=()
+  [ "${#names[@]}" -gt 0 ] || return 0
+  for name in "${names[@]}"; do
+    if [ "$name" = "$app" ]; then
+      FILES=()
+      return 0
+    elif grep -qxF -- "$name" .apps; then
+      continue
+    elif [ "$app" = checks ]; then
+      FILES+=("$name")
+    elif [ "$(owner_of "$name")" = "$app" ]; then
+      FILES+=("${name#"$app"/}")
+    fi
+  done
+  [ "${#FILES[@]}" -gt 0 ]
+}
+
+read_knobs() {
+  local setting name
+  [ -f .ci-knobs ] || return 0
+  while IFS= read -r setting; do
+    name="BIN_KNOB_$(tr '[:lower:]' '[:upper:]' <<<"${setting%%=*}")"
+    [ -n "${!name:-}" ] || export "$name=${setting#*=}"
+  done < <(awk -v id="$(bin/_ci-timeout --machine)" '$1 == id { for (i = 2; i <= NF; i++) print $i }' .ci-knobs)
+}
+
+open_slots() {
+  local slots="${BIN_KNOB_APPS:-$(($(getconf _NPROCESSORS_ONLN) / 2))}"
+  [ -n "${BIN_KNOB_APPS:-}" ] || [ "$slots" -le 4 ] || slots=4
+  [ "$slots" -ge 1 ] || slots=1
+  mkfifo "$tmp/slots"
+  exec 9<>"$tmp/slots"
+  printf '%*s' "$slots" '' >&9
+}
+
+run_app() {
+  local folder="$1" log="$2" rc=0 began
+  shift 2
+  IFS= read -r -n 1 -u 9 _
+  trap : TERM
+  began="$(date +%s)"
+  (cd "$folder" && exec "$@") >"$log" 2>&1 9>&- || rc=$?
+  printf '%s %s\n' "$rc" "$(($(date +%s) - began))" >"$log.rc"
+  printf ' ' >&9
+}
+
+clock() { printf '%dm%02ds\n' "$(($1 / 60))" "$(($1 % 60))"; }
+
+began="$(date +%s)"
+ran=()
+logs=()
+read_knobs
+open_slots
+for app in ${apps[@]+"${apps[@]}"}; do
+  files_for "$app" || continue
+  log="$tmp/app.${#ran[@]}"
+  set -m
+  run_app "$app" "$log" "$ROOT/$(scripts_of "$app")/$script" \
+    ${flags[@]+"${flags[@]}"} ${FILES[@]+"${FILES[@]}"} </dev/null &
+  set +m
+  ran+=("$app")
+  logs+=("$log")
+done
+if [ "${#ran[@]}" -eq 0 ]; then
+  echo "bin/$script: .apps lists no app to run" >&2
   exit 1
 fi
 
-# shellcheck source=lib/deletions.sh
-. "$REPO_ROOT/bin/lib/deletions.sh"
-# shellcheck source=lib/tmp.sh
-. "$REPO_ROOT/bin/lib/tmp.sh"
-trap 'tmp_stop 10; exit 130' INT TERM HUP
-
-unprimed=0
-leaf_of() {
-  local lang lost
-  lang="$(app_language "$1")" || return 1
-  if [ ! -x "$REPO_ROOT/bin/_$lang/$PHASE" ]; then
-    lost="bin/_$lang is missing"
-    [ ! -d "$REPO_ROOT/bin/_$lang" ] || lost="bin/_$lang/$PHASE is missing"
-    [ ! -e "$REPO_ROOT/bin/_$lang/$PHASE" ] || lost="bin/_$lang/$PHASE is not executable"
-    echo "bin/$PHASE: ${2:-the root} is a $lang app and $lost; prime this repo again" >&2
-    unprimed=1
-    return 0
-  fi
-  printf '%s\n' "$REPO_ROOT/bin/_$lang/$PHASE"
-}
-
-targets=()
-while IFS= read -r name; do
-  if leaf_of "$REPO_ROOT/$name" "$name" >/dev/null; then
-    targets+=("$name")
-  fi
-done < <(app_folders "$REPO_ROOT")
-
-has_root_app=0
-if leaf_of "$REPO_ROOT" >/dev/null; then
-  has_root_app=1
-fi
-[ "$unprimed" -eq 0 ] || exit 1
-
-suite_leaf=""
-case "$PHASE" in
-  ci | test) suite_leaf="bin/_root-tests" ;;
-  format) suite_leaf="bin/_root-format" ;;
-esac
-
-is_selector() {
-  local flag="$1" t
-  for t in "${targets[@]+"${targets[@]}"}"; do
-    [ "$flag" = "--${t//_/-}" ] && return 0
+while [ -t 1 ] && [ -n "$(jobs -r)" ]; do
+  finished=0
+  for log in "${logs[@]}"; do
+    [ ! -s "$log.rc" ] || finished=$((finished + 1))
   done
-  return 1
-}
-
-repo_path() {
-  local a="$1"
-  while [[ "$a" == ./* ]]; do
-    a="${a#./}"
-  done
-  while [[ "$a" == ?*/ ]]; do
-    a="${a%/}"
-  done
-  printf '%s\n' "${a:-.}"
-}
-
-arg_langs=""
-[ "$has_root_app" -eq 0 ] || arg_langs="$(app_language "$REPO_ROOT")"
-for t in "${targets[@]+"${targets[@]}"}"; do
-  arg_langs+=" $(app_language "$REPO_ROOT/$t")"
+  printf '\rbin/%s: %d of %d apps done, %s\033[K' "$script" "$finished" "${#ran[@]}" "$(clock "$(($(date +%s) - began))")"
+  sleep 1
 done
+[ ! -t 1 ] || printf '\r\033[K'
+wait
 
-owner_of() {
-  local path="$1" t best=""
-  for t in "${targets[@]+"${targets[@]}"}"; do
-    case "$path" in
-      "$t" | "$t"/*) best="$t" ;;
-    esac
-  done
-  [ -n "$best" ] || return 1
-  printf '%s\n' "$best"
-}
-
-owner_refuses_value() {
-  local option="$1" path t lang
-  path="$(repo_path "$2")"
-  [[ "$path" == */* ]] || return 1
-  [ -e "$REPO_ROOT/$(selected_path "$path")" ] || return 1
-  t="$(owner_of "$path")" || [ "$has_root_app" -eq 1 ] || return 1
-  lang="$(app_language "$REPO_ROOT${t:+/$t}")"
-  ! value_follows "$option" "$lang"
-}
-
-VALUE_MARK=$'\x1f'
-picks=()
-leaf_args=()
-value=0
-option=""
-tool_only=0
-for arg in "${rest[@]+"${rest[@]}"}"; do
-  if [ "$tool_only" -eq 1 ]; then
-    leaf_args+=("$VALUE_MARK$arg")
-    continue
-  fi
-  if [ "$PHASE" = test ] && [ "$arg" = -- ]; then
-    leaf_args+=("$arg")
-    tool_only=1
-    continue
-  fi
-  if [ "$value" -eq 1 ]; then
-    value=0
-    if is_value "$arg" && ! owner_refuses_value "$option" "$arg"; then
-      leaf_args+=("$VALUE_MARK$arg")
-      continue
-    fi
-  fi
-  if is_selector "$arg"; then
-    picks+=("${arg#--}")
-  elif [[ "$arg" == -* ]]; then
-    leaf_args+=("$arg")
-    option="$arg"
-    if opens_value "$arg" "$arg_langs"; then
-      value=1
-    fi
-  else
-    leaf_args+=("$(repo_path "$arg")")
-  fi
-done
-
-if [[ " format lint build " == *" $PHASE "* ]]; then
-  for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
-    case "$a" in
-      -* | "$VALUE_MARK"* | .) continue ;;
-    esac
-    if [ ! -e "$REPO_ROOT/$(selected_path "$a")" ]; then
-      echo "bin/$PHASE: no such file or folder: $a" >&2
-      exit 1
-    fi
-  done
-fi
-
-named_paths() {
-  local a
-  for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
-    case "$a" in
-      -* | "$VALUE_MARK"*) ;;
-      *)
-        { [ "$a" = . ] || owner_of "$a" >/dev/null || [ -e "$REPO_ROOT/$(selected_path "$a")" ] ||
-          [ -n "$(git -C "$REPO_ROOT" ls-files -- ":(literal)$a")" ] ||
-          git -C "$REPO_ROOT" cat-file -e "HEAD:$a" 2>/dev/null; } && return 0
-        ;;
-    esac
-  done
-  return 1
-}
-
-suite_formats() {
-  local a="$1" owner="$2" first="" path found=1 own
-  [ "$PHASE" = format ] || return 1
-  own="$REPO_ROOT/bin/_$(app_language "$REPO_ROOT/$owner")/lib/markdown.sh"
-  if [ -f "$own" ]; then
-    # shellcheck source=/dev/null
-    . "$own"
-    while IFS= read -r path; do
-      suite_paths+=("$path")
-      found=0
-    done < <(markdown_in "$a")
-    return "$found"
-  elif [ ! -d "$a" ] && [[ "$a" != *.md && "$a" != *.sh ]]; then
-    [ -f "$a" ] && IFS= read -r first <"$a" && [[ "$first" =~ ^#!.*bash ]] || return 1
-  fi
-  suite_paths+=("$a")
-}
-
-is_corpus() {
-  case "$1" in
-    CLAUDE.md | README.md | .claude | .claude/* | tests | tests/* | checks | checks/*) return 0 ;;
-  esac
-  return 1
-}
-
-suite_alone() {
-  case "$1" in
-    tests | tests/*) return 1 ;;
-  esac
-  [ "$PHASE" != format ] || ! root_reads "$1"
-}
-
-root_reads() {
-  [ "$has_root_app" -eq 1 ] || return 1
-  case "$1" in
-    tests | tests/*) return 0 ;;
-    *.md) return 1 ;;
-    .claude | .claude/* | checks | checks/*) return 0 ;;
-  esac
-  return 1
-}
-
-select_all=0
-selected=()
-run_root_app=0
-run_suite=0
-from_paths=0
-pins_only=0
-suite_paths=()
-suite_only=()
-
-git_config_count="${GIT_CONFIG_COUNT:-0}"
-export "GIT_CONFIG_KEY_$git_config_count=core.quotePath" "GIT_CONFIG_VALUE_$git_config_count=false"
-export GIT_CONFIG_COUNT=$((git_config_count + 1))
-
-if [ "$PHASE" = ci ] && [[ " ${leaf_args[*]-} " == *" --files "* ]]; then
-  if [ "$changed_mode" -eq 0 ]; then
-    echo "bin/ci: --files requires --changed" >&2
-    exit 2
-  fi
-  while IFS= read -r path; do
-    [ ! -f "$path" ] || printf '%s\n' "$path"
-  done <<<"$(changed_listing)"
-  exit 0
-fi
-
-if [ "${#picks[@]}" -gt 0 ]; then
-  for t in "${targets[@]+"${targets[@]}"}"; do
-    ! among "${t//_/-}" "${picks[@]}" || selected+=("$t")
-  done
-elif [ "$PHASE" = "dependencies" ]; then
-  select_all=1
-elif [ "$changed_mode" -eq 0 ] && named_paths; then
-  from_paths=1
-  for a in "${leaf_args[@]}"; do
-    case "$a" in
-      -* | "$VALUE_MARK"*) continue ;;
-      .)
-        select_all=1
-        continue
-        ;;
-    esac
-    owner="$(owner_of "$a" || true)"
-    if [ -n "$owner" ]; then
-      among "$owner" ${selected[@]+"${selected[@]}"} || selected+=("$owner")
-      ! suite_formats "$a" "$owner" || run_suite=1
-    elif [ -n "$suite_leaf" ] && { [ "$has_root_app" -eq 0 ] || { is_corpus "$a" && suite_alone "$a"; }; }; then
-      run_suite=1
-      suite_paths+=("$a")
-      suite_only+=("$a")
-    elif [ "$has_root_app" -eq 1 ]; then
-      run_root_app=1
-      ! suite_formats "$a" . || run_suite=1
-    else
-      echo "bin/$PHASE: no app owns $a" >&2
-      exit 1
-    fi
-  done
-  [ "$select_all" -eq 0 ] || suite_paths=()
-  if [ "$PHASE" = ci ] && [ "$select_all" -eq 0 ] && [ "$run_suite" -eq 0 ]; then
-    for check in "$REPO_ROOT"/checks/*; do
-      [ -f "$check" ] || continue
-      suite_paths+=("checks/${check##*/}")
-    done
-    if [ "${#suite_paths[@]}" -gt 0 ]; then
-      run_suite=1
-      pins_only=1
-    fi
-  fi
-elif { [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; } ||
-  [[ " format lint build test " == *" $PHASE "* && " ${leaf_args[*]-} " == *" --all "* ]]; then
-  select_all=1
-else
-  changed=()
-  while IFS= read -r path; do
-    [ -z "$path" ] || changed+=("$path")
-  done <<<"$(changed_listing)"
-  if [ "${#changed[@]}" -eq 0 ]; then
-    if [ "$changed_mode" -eq 1 ]; then
-      echo "bin/ci: nothing dirty"
-      exit 0
-    fi
-    select_all=1
-  else
-    for path in "${changed[@]}"; do
-      if is_corpus "$path"; then
-        [ -z "$suite_leaf" ] || run_suite=1
-        ! root_reads "$path" || run_root_app=1
-        continue
-      fi
-      if [[ "$path" == bin/* ]]; then
-        select_all=1
-        break
-      fi
-      owner="$(owner_of "$path" || true)"
-      if [ -n "$owner" ]; then
-        among "$owner" ${selected[@]+"${selected[@]}"} || selected+=("$owner")
-      elif [ "$has_root_app" -eq 1 ]; then
-        run_root_app=1
-      else
-        select_all=1
-        break
-      fi
-    done
-  fi
-fi
-
-if [ "$select_all" -eq 1 ]; then
-  selected=("${targets[@]+"${targets[@]}"}")
-  run_root_app="$has_root_app"
-  if [ -n "$suite_leaf" ]; then
-    run_suite=1
-  fi
-fi
-
-if [ "${#picks[@]}" -eq 0 ] && [ "$from_paths" -eq 0 ]; then
-  if [ "$PHASE" = "ci" ] || [ "$PHASE" = "test" ]; then
-    if [ "${#selected[@]}" -gt 0 ] || [ "$run_root_app" -eq 1 ]; then
-      run_suite=1
-    fi
-  fi
-  if [ "$PHASE" = "format" ] || [ "$changed_mode" -eq 1 ]; then
-    run_suite=1
-  fi
-fi
-
-if [ "${#selected[@]}" -eq 0 ] && [ "$run_root_app" -eq 0 ] && [ "$run_suite" -eq 0 ]; then
-  echo "bin/$PHASE: nothing it checks changed"
-  exit 0
-fi
-
-STEPS_PER_APP=4
-reports=0
-if [ "$PHASE" = ci ] && [ "$changed_mode" -eq 0 ]; then
-  reports=1
-fi
-
-EXIT=0
-NAMES=()
-RESULTS=()
-TIMES=()
-STARTED="$(date +%s)"
-
-consider_paths() {
-  local name="$1"
-  local a paths=0 mine=0
-  FILTERED=()
-  for a in "${leaf_args[@]+"${leaf_args[@]}"}"; do
-    case "$a" in
-      -*)
-        FILTERED+=("$a")
-        ;;
-      "$VALUE_MARK"*)
-        FILTERED+=("${a#"$VALUE_MARK"}")
-        ;;
-      . | "$name")
-        case "$PHASE" in
-          format | lint | build | test) FILTERED+=(--all) ;;
-        esac
-        paths=$((paths + 1))
-        mine=$((mine + 1))
-        ;;
-      "$name"/*)
-        [ "$PHASE" = ci ] || FILTERED+=("${a#"$name"/}")
-        paths=$((paths + 1))
-        mine=$((mine + 1))
-        ;;
-      *)
-        local t known=0
-        for t in "${targets[@]+"${targets[@]}"}"; do
-          case "$a" in
-            "$t" | "$t"/*)
-              known=1
-              paths=$((paths + 1))
-              ;;
-          esac
-        done
-        if [ "$known" -eq 0 ]; then
-          paths=$((paths + 1))
-          if { [ "$name" = __root__ ] && ! among "$a" ${suite_only[@]+"${suite_only[@]}"}; } ||
-            { [ "$name" != __root__ ] && [ ! -e "$REPO_ROOT/$(selected_path "$a")" ]; }; then
-            [ "$PHASE" = ci ] || FILTERED+=("$a")
-            mine=$((mine + 1))
-          fi
-        fi
-        ;;
-    esac
-  done
-  if [ "$paths" -gt 0 ] && [ "$mine" -eq 0 ]; then
-    return 1
-  fi
-  return 0
-}
-
-RAN_STEPS=0
-HELD_STEPS=0
-REBUILT=0
-judge() {
-  local rc="$1" report="$2" kind
-  RAN_STEPS=0
-  HELD_STEPS=0
-  REBUILT=0
-  if [ -f "$report" ]; then
-    while read -r kind _; do
-      case "$kind" in
-        rebuilt) REBUILT=1 ;;
-        saved | unsaved) RAN_STEPS=$((RAN_STEPS + 1)) ;;
-        held) HELD_STEPS=$((HELD_STEPS + 1)) ;;
-      esac
-    done <"$report"
-  fi
-  RESULT=PASS
+timed=1
+[ "$script ${flags[*]-}" = "ci --force" ] || [ "$script $#" = "ci 0" ] || timed=0
+results=()
+times=()
+for i in "${!ran[@]}"; do
+  read -r rc secs <"${logs[$i]}.rc"
+  times+=("$secs")
+  results+=(PASS)
   if [ "$rc" -ne 0 ]; then
-    RESULT=FAIL
-    EXIT=1
-  elif [ "$RAN_STEPS" -eq 0 ] && [ "$HELD_STEPS" -gt 0 ]; then
-    RESULT=SKIP
-  fi
-}
-
-SUITE_REPORT=""
-SUITE_RAN=0
-UNEVEN=0
-run_suite_leaf() {
-  local rc=0 args=() began only_checks
-  if [ "$changed_mode" -eq 1 ]; then
-    args+=(--changed)
-  fi
-  if [ "$PHASE" = "test" ]; then
-    args+=(--force)
-  fi
-  if [ "$PHASE" = format ]; then
-    [[ " ${leaf_args[*]-} " != *" --check "* ]] || args+=(--check)
-    args+=(${suite_paths[@]+"${suite_paths[@]}"})
-  elif [ "$pins_only" -eq 1 ]; then
-    args+=("${suite_paths[@]}")
-  elif [ "$PHASE" = test ] && [ "${#suite_paths[@]}" -gt 0 ]; then
-    only_checks=1
-    for a in "${suite_paths[@]}"; do
-      [[ "$a" == checks/?* ]] || only_checks=0
-    done
-    [ "$only_checks" -eq 0 ] || args+=("${suite_paths[@]}")
-  fi
-  if [ "$reports" -eq 1 ] && [ "$pins_only" -eq 0 ]; then
-    SUITE_REPORT="$(tmp_file report)"
-  fi
-  began="$(date +%s)"
-  PASSES_REPORT="$SUITE_REPORT" "$REPO_ROOT/$suite_leaf" ${args[@]+"${args[@]}"} 9>&- &
-  wait "$!" || rc=$?
-  SUITE_RAN=$((1 - pins_only))
-  judge "$rc" "$SUITE_REPORT"
-  case "$RESULT" in
-    FAIL) UNEVEN="$SUITE_RAN" ;;
-    SKIP) SUITE_RAN=0 ;;
-  esac
-  NAMES+=(suite)
-  RESULTS+=("$RESULT")
-  TIMES+=("$(($(date +%s) - began))")
-}
-
-BG_DISPLAY=()
-BG_FOLDER=()
-BG_PID=()
-BG_LOG=()
-BG_REPORT=()
-
-if [ "$run_suite" -eq 1 ] && [ "$PHASE" = format ]; then
-  run_suite_leaf
-fi
-
-queue_one() {
-  local display="$1" folder="$2" leaf="$3" name="$1"
-  local report="" args=() log
-  [ "$name" != root ] || name=__root__
-  if ! consider_paths "$name"; then
-    NAMES+=("$display")
-    RESULTS+=(SKIP)
-    TIMES+=("")
-    return
-  fi
-  if [ "$changed_mode" -eq 1 ]; then
-    args+=(--changed)
-  fi
-  args+=("${FILTERED[@]+"${FILTERED[@]}"}")
-  log="$(tmp_file app)"
-  [ "$reports" -eq 0 ] || report="$log.report"
-  set -m
-  PASSES_REPORT="$report" pooled run_app "$folder" "$log" "$leaf" ${args[@]+"${args[@]}"} </dev/null &
-  set +m
-  BG_DISPLAY+=("$display")
-  BG_FOLDER+=("$folder")
-  BG_PID+=("$!")
-  BG_LOG+=("$log")
-  BG_REPORT+=("$report")
-}
-
-if [ "$PHASE" = dependencies ]; then
-  FLOW_INSTALLS="$(tmp_dir installs)"
-  export FLOW_INSTALLS
-  export npm_config_fetch_timeout="${npm_config_fetch_timeout:-120000}" npm_config_fetch_retries="${npm_config_fetch_retries:-1}"
-  export BUNDLE_RETRY="${BUNDLE_RETRY:-0}"
-  export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
-fi
-
-pool_open "$jobs" "$(tmp_dir slots)/fifo"
-
-if [ "$run_root_app" -eq 1 ]; then
-  queue_one "root" "$REPO_ROOT" "$(leaf_of "$REPO_ROOT")"
-fi
-for name in "${selected[@]+"${selected[@]}"}"; do
-  queue_one "$name" "$REPO_ROOT/$name" "$(leaf_of "$REPO_ROOT/$name")"
-done
-if [ "$run_suite" -eq 1 ] && [ "$PHASE" != format ]; then
-  run_suite_leaf
-fi
-
-apps_progress() {
-  local waiting="$1" pid="$2" log finished secs
-  while [ ! -f "$waiting.rc" ] && kill -0 "$pid" 2>/dev/null; do
-    finished=0
-    for log in "${BG_LOG[@]}"; do
-      [ ! -f "$log.rc" ] || finished=$((finished + 1))
-    done
-    secs=$(($(date +%s) - STARTED))
-    printf '\rbin/%s: %d/%d apps done, %dm%02ds\033[K' "$PHASE" "$finished" "${#BG_LOG[@]}" "$((secs / 60))" "$((secs % 60))"
-    sleep 1
-  done
-  printf '\r\033[K'
-}
-
-BG_RESULT=()
-BG_SECS=()
-BG_FULL=()
-i=0
-while [ "$i" -lt "${#BG_PID[@]}" ]; do
-  [ ! -t 1 ] || apps_progress "${BG_LOG[$i]}" "${BG_PID[$i]}"
-  wait "${BG_PID[$i]}" || true
-  read -r rc secs <"${BG_LOG[$i]}.rc"
-  cat "${BG_LOG[$i]}"
-  judge "$rc" "${BG_REPORT[$i]}"
-  full=0
-  [ "$RESULT" != PASS ] || [ "$RAN_STEPS" -ne "$STEPS_PER_APP" ] || full=1
-  if [ "$full" -eq 1 ] && [ "$REBUILT" -eq 1 ]; then
-    echo "bin/ci: ${BG_DISPLAY[$i]} took ${secs}s, not timed: its packages had to be built first"
-    full=0
-  fi
-  [ "$RESULT" = SKIP ] || [ "$full" -eq 1 ] || UNEVEN=1
-  BG_RESULT+=("$RESULT")
-  BG_SECS+=("$secs")
-  BG_FULL+=("$full")
-  i=$((i + 1))
-done
-
-company_of() {
-  local i="$1" j limited="" names=()
-  for j in "${!BG_PID[@]}"; do
-    [ "$j" -ne "$i" ] && [ "${BG_RESULT[$j]}" != SKIP ] || continue
-    names+=("${BG_DISPLAY[$j]}")
-  done
-  [ "$jobs" -gt "${#names[@]}" ] || limited="@$jobs"
-  [ "$SUITE_RAN" -eq 0 ] || names+=(suite)
-  if [ "${#names[@]}" -eq 0 ]; then
-    echo alone
-    return
-  fi
-  printf '%s%s\n' "$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | paste -sd + -)" "$limited"
-}
-
-i=0
-while [ "$i" -lt "${#BG_PID[@]}" ]; do
-  result="${BG_RESULT[$i]}"
-  folder="${BG_FOLDER[$i]}"
-  if [ "${BG_FULL[$i]}" -eq 1 ] && [ "$UNEVEN" -eq 1 ]; then
-    echo "bin/ci: ${BG_DISPLAY[$i]} took ${BG_SECS[$i]}s, not timed: something beside it did not run in full"
-  elif [ "${BG_FULL[$i]}" -eq 1 ] &&
-    ! "$REPO_ROOT/bin/_ci-timeout" "${BG_DISPLAY[$i]}" "$folder/.ci-timeout" "${BG_SECS[$i]}" "$(company_of "$i")"; then
-    result=FAIL
-    EXIT=1
-    while read -r kind pass; do
-      [ "$kind" != saved ] || rm -f "$pass"
-    done <"${BG_REPORT[$i]}"
-  fi
-  NAMES+=("${BG_DISPLAY[$i]}")
-  RESULTS+=("$result")
-  TIMES+=("${BG_SECS[$i]}")
-  i=$((i + 1))
-done
-
-if [ "$reports" -eq 1 ]; then
-  # shellcheck source=lib/passes.sh
-  . "$REPO_ROOT/bin/lib/passes.sh"
-  passes_prune
-fi
-
-duration() {
-  local secs="$1"
-  if [ "$secs" -ge 60 ]; then
-    printf '%dm%02ds\n' $((secs / 60)) $((secs % 60))
+    results[i]=FAIL
+    cat "${logs[$i]}"
+  elif [ ! -s "${logs[$i]}" ]; then
+    results[i]=SKIP
   else
-    printf '%ds\n' "$secs"
+    grep 'no sentinel: ' "${logs[$i]}" || true
   fi
-}
-
-outcome_of() {
-  local i
-  for i in "${!NAMES[@]}"; do
-    [ "${NAMES[$i]}" = "$1" ] || continue
-    printf '%s%s\n' "${RESULTS[$i]}" "${TIMES[$i]:+ ($(duration "${TIMES[$i]}"))}"
-    return
-  done
-  echo SKIP
-}
-
-ORDER=()
-if [ -n "$suite_leaf" ]; then
-  ORDER+=(suite)
-fi
-if [ "$has_root_app" -eq 1 ]; then
-  ORDER+=(root)
-fi
-for name in "${targets[@]+"${targets[@]}"}"; do
-  ORDER+=("$name")
+  if [ "${results[$i]}" != PASS ] || grep -q '^bin/ci: not timed' "${logs[$i]}"; then
+    timed=0
+  fi
 done
 
-failed=0
-for name in "${ORDER[@]}"; do
-  [[ "$(outcome_of "$name")" != FAIL* ]] || failed=$((failed + 1))
+verdict=PASSED
+for i in "${!ran[@]}"; do
+  if [ "$timed" -eq 1 ] && ! bin/_ci-timeout "${ran[$i]}" "${ran[$i]}/.ci-timeout" "${times[$i]}"; then
+    results[i]=FAIL
+    own="$(scripts_of "${ran[$i]}")"
+    rm -f "$(git rev-parse --path-format=absolute --git-common-dir)/ci-passes/${own//\//_}"-*
+  fi
+  [ "${results[$i]}" != FAIL ] || verdict=FAILED
 done
-
-echo ""
-echo "═══════════════════════════════════════════════"
-echo "  $PHASE summary"
-echo "───────────────────────────────────────────────"
-for name in "${ORDER[@]}"; do
-  printf "  %-12s : %s\n" "$name" "$(outcome_of "$name")"
+for i in "${!ran[@]}"; do
+  printf '  %-12s : %s (%s)\n' "${ran[$i]}" "${results[$i]}" "$(clock "${times[$i]}")"
 done
-echo "───────────────────────────────────────────────"
-if [ "$EXIT" -eq 0 ]; then
-  echo "  result   : PASSED (${#ORDER[@]} of ${#ORDER[@]})"
-else
-  echo "  result   : FAILED ($failed of ${#ORDER[@]})"
-fi
-echo "  elapsed  : $(duration "$(($(date +%s) - STARTED))")"
-echo "═══════════════════════════════════════════════"
-
-exit "$EXIT"
+printf '  %-12s : %s (%s)\n' "bin/$script" "$verdict" "$(clock "$(($(date +%s) - began))")"
+[ "$verdict" = PASSED ]

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+list_files shell_script "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
+jobs="${BIN_KNOB_BATCHES:-$(getconf _NPROCESSORS_ONLN)}"
+printf '%s\0' "${FILES[@]/#/$root/}" |
+  env -u SHELLCHECK_OPTS -C / xargs -0 -n "$(((${#FILES[@]} + jobs - 1) / jobs))" -P "$jobs" \
+    shellcheck -x -P SCRIPTDIR -P "$root" | sed "s|$root/||"

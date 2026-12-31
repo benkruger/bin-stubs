@@ -36,6 +36,8 @@ def heredoc:
 
 folder=""
 on_branch=""
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+ROOT="${ROOT%%/.worktrees/*}"
 
 block() {
   local say
@@ -46,19 +48,21 @@ block() {
     git-write) say="writing into .git/ by hand can change what git runs or where it pushes; use git commands instead." ;;
     git-unknown) say="that is not one of git's own commands; write out the git command an alias stands for." ;;
     expansion) say="a command whose name or options come from a \$ or \` expansion, a glob or a brace expansion cannot be checked; write the command out, as in grep -n \"\$name\" README.md." ;;
-    stamp-rules) say="only bin/commit stamps rules, after its review passes; commit the rule with bin/commit." ;;
-    rerun) say="bin/ci --force makes steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." ;;
-    saved-pass) say=".git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/test <file>, and let bin/commit run bin/ci." ;;
-    session-folder) say="nothing in bin/ wipes the scratchpad in Claude Code's session folder, so files stay there; run bin/scratch and use the folder it prints." ;;
+    stamp-rules) say="only commit stamps rules, after its review passes; commit the rule with commit <branch>." ;;
+    rerun) say="bin/ci --force makes steps that already passed on this exact tree run again; check work in progress with bin/ci --changed or bin/ci --test <file>, and let commit run bin/ci." ;;
+    saved-pass) say=".git/ci-passes holds the passes bin/ci saved, and only bin/ci writes or clears it; check work in progress with bin/ci --changed or bin/ci --test <file>, and let commit run bin/ci." ;;
+    session-folder) say="nothing wipes the scratchpad in Claude Code's session folder, so files stay there; run scratch and use the folder it prints." ;;
+    other-script) say="only a script in a bin/ folder of this repo runs, by its written-out path, as in bin/ci or web/bin/ci; ask the user before adding one there." ;;
+    typed-code) say="code typed or piped into a command, as in perl -e or python3 -c, runs with no review; use a bin/ script, rg or jq, or the Edit tool for a change." ;;
     in-place) say="sed -i, perl -i, ruby -i and awk -i inplace rewrite files where no one sees the change; make it with the Edit tool." ;;
     force-push) say="a force push rewrites history others may have; push without forcing." ;;
-    commit) say="commit with bin/commit <branch>, the message on its standard input, which runs bin/ci first, not git commit directly." ;;
-    merge) say="git merge takes only main, as in git merge main; land a branch on main with bin/complete <branch>, the message on its standard input, which runs bin/ci first." ;;
+    commit) say="commit with commit <branch>, the message on its standard input, which runs bin/ci first, not git commit directly." ;;
+    merge) say="git merge takes only main, as in git merge main; land a branch on main with finish <branch>, the message on its standard input, which runs bin/ci first." ;;
     pull-rebase) say="git pull --rebase rewrites the branch's commits; pull without --rebase, or run git merge main." ;;
-    reset) say="git reset moves the branch or drops what is staged; leave the tree as it is, since bin/commit stages what it commits." ;;
-    discard) say="git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with bin/commit." ;;
-    package-manager) say="npm, uv and bundle run tests, scripts and installs only through bin/ (bin/test, bin/ci, bin/dependencies); read-only subcommands such as view, ls and outdated stay open." ;;
-    *) say="call the bin/ script that wraps $1 (bin/ci --changed, bin/test <file>, bin/ci, bin/format, bin/lint, bin/build, bin/dependencies), not $1 directly." ;;
+    reset) say="git reset moves the branch or drops what is staged; leave the tree as it is, since commit stages what it commits." ;;
+    discard) say="git checkout, restore, clean and stash throw away or hide work in the tree; leave it and commit with commit <branch>." ;;
+    package-manager) say="npm, uv and bundle run tests, scripts and installs only through bin/ci and bin/dependencies; read-only subcommands such as view, ls and outdated stay open." ;;
+    *) say="call the bin/ script that wraps $1 (bin/ci --changed, bin/ci --test <file>, bin/ci --format --fix, bin/ci --lint, bin/ci --build, bin/dependencies), not $1 directly." ;;
   esac
   echo "Blocked: $say" >&2
   exit 2
@@ -135,6 +139,24 @@ change_folder() {
   case "${NAMED[0]}" in
     [/~$]*) folder="${NAMED[0]}" ;;
     *) folder="${folder:-.}/${NAMED[0]}" ;;
+  esac
+}
+
+check_script() {
+  local dir="${1%/*}/"
+  [[ "$1" == */* ]] || return 0
+  [[ ! "$dir" =~ ^/(bin|sbin|usr|opt|Applications|Library|System)/ ]] || return 0
+  [[ "$dir" == [/~]* ]] || dir="${folder:-.}/$dir"
+  dir="$(cd "$dir" 2>/dev/null && pwd -P)/" || block other-script
+  [[ "$dir" == "$ROOT"/* && "$dir" == */bin/* ]] || block other-script
+}
+
+check_file() {
+  [ "$#" -gt 0 ] || block typed-code
+  known "$1"
+  case "${1:1}" in
+    */*) check_script "${1:1}" ;;
+    *) check_script "./${1:1}" ;;
   esac
 }
 
@@ -316,29 +338,40 @@ run_package() {
 check_node() {
   skip_options "-r --require --import --loader --env-file" "$@"
   ! has '^--test$' "${@:1:$SKIP}" || block "node --test"
-  ! has '^(-e|--eval|-p|--print|-pe)$' "${@:1:$SKIP}" || return 0
+  ! has '^(-e|--eval|-p|--print|-pe)$' "${@:1:$SKIP}" || block typed-code
   shift "$SKIP"
-  [ "$#" -gt 0 ] || return 0
+  [ "$#" -gt 0 ] || block typed-code
   known "$1"
   name_of "$1"
   check_tool "${NAME%.*js}" "${@:2}"
+  check_file "$1"
+}
+
+check_perl() {
+  while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    [[ ! "${1:1}" =~ ^-[^-IMmCdDVFx]*[eE] ]] || block typed-code
+    shift
+  done
+  check_file "$@"
 }
 
 check_ruby() {
   while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
-    [[ ! "${1:1}" =~ ^-[^-IrCE]*e ]] || return 0
+    [[ ! "${1:1}" =~ ^-[^-IrCE]*e ]] || block typed-code
     [[ ! "${1:1}" =~ ^-[^-IrCE]*[IrCE]$ ]] || [ "$#" -eq 1 ] || shift
     shift
   done
-  [ "$#" -gt 0 ] || return 0
+  [ "$#" -gt 0 ] || block typed-code
   known "$1"
   name_of "$1"
   [[ ! "$NAME" =~ (^test_.*|_test)\.rb$ ]] || block "rails test"
   run_words "$@"
+  check_file "$1"
 }
 
 check_python() {
   while [ "$#" -gt 0 ] && [[ "${1:1}" == -* ]]; do
+    [[ ! "${1:1}" =~ ^-[^-mWX]*c ]] || block typed-code
     if [[ "${1:1}" =~ ^-[^-m]*m(.*)$ ]]; then
       shift
       [ -z "${BASH_REMATCH[1]}" ] || set -- "l${BASH_REMATCH[1]}" "$@"
@@ -350,6 +383,7 @@ check_python() {
     fi
     shift
   done
+  check_file "$@"
 }
 
 check_installer() {
@@ -381,7 +415,7 @@ check_tool() {
       ;;
     playwright) [ "$FIRST" != test ] || block "playwright test" ;;
     stamp-rules) block stamp-rules ;;
-    ci | _root-tests) ! has '^--force$' "$@" || block rerun ;;
+    ci) ! has '^--force$' "$@" || block rerun ;;
     rake)
       for word in "$@"; do
         literal "$word"
@@ -440,12 +474,14 @@ check_shell() {
     shift
   done
   if [ "$#" -eq 0 ]; then
+    [ -n "$stdin" ] || block typed-code
     check_text "$stdin"
   elif [ "$code" -eq 1 ]; then
     literal "$1"
     check_text "${1:1}"
   else
     run_words "$@"
+    check_file "$1"
   fi
 }
 
@@ -487,7 +523,7 @@ UV_VALUES="--extra --group --no-group --only-group --env-file --with --with-edit
 --default-index --index-url --extra-index-url --cache-dir -p --python --directory --project --config-file --from -c --constraints"
 
 run_words() {
-  local name
+  local name program
   while [ "$#" -gt 0 ]; do
     if [[ "${1:1}" =~ ^([A-Za-z_][A-Za-z0-9_]*)= ]]; then
       guard_name "${BASH_REMATCH[1]}"
@@ -508,17 +544,26 @@ run_words() {
     esac
   done
   [ "$#" -gt 0 ] || return 0
+  program="${1:1}"
   shift
   first_of "$@"
+  [[ ! "$name $# $FIRST" =~ ^(sh|bash|zsh|dash|perl|ruby|node|tsx|python[0-9.]*)\ 1\ (-v|-V|-h|--version|--help)$ ]] || return 0
   case "$name" in
     sh | bash | zsh | dash) check_shell "$@" ;;
-    . | source) run_words "$@" ;;
+    . | source)
+      run_words "$@"
+      check_file "$@"
+      ;;
     eval) check_text "$(printf '%s ' "${@#?}")" ;;
     trap) [ "$#" -lt 2 ] || check_text "${1:1}" ;;
     find) check_find "$@" ;;
     cd | pushd | popd) change_folder "$@" ;;
     cp | mv | ln | install | tee | rm) check_writer "$name" "$@" ;;
-    sed | gsed | awk | gawk | perl) check_edit "$name" "$@" ;;
+    sed | gsed | awk | gawk) check_edit "$name" "$@" ;;
+    perl)
+      check_edit perl "$@"
+      check_perl "$@"
+      ;;
     ruby)
       check_edit ruby "$@"
       check_ruby "$@"
@@ -551,13 +596,13 @@ run_words() {
       shift "$SKIP"
       run_package "$@"
       ;;
-    node) check_node "$@" ;;
-    tsx) ! has '^--test$' "${1:-l}" || block "node --test" ;;
+    node | tsx) check_node "$@" ;;
     git) check_git "$@" ;;
     python*) check_python "$@" ;;
     pip* | gem) check_installer "l$name" "$@" ;;
     *) check_tool "$name" "$@" ;;
   esac
+  check_script "$program"
 }
 
 check_redirect() {

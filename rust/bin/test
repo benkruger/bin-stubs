@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+read_paths "$@"
+export CARGO_NET_OFFLINE=true
+ready
+
+if ! command -v rustup >/dev/null 2>&1; then
+  llvm_bin=""
+  if command -v llvm-cov >/dev/null 2>&1; then
+    llvm_bin="$(dirname "$(command -v llvm-cov)")"
+  elif command -v brew >/dev/null 2>&1; then
+    llvm_bin="$(brew --prefix llvm 2>/dev/null)/bin"
+  fi
+  if [ -x "$llvm_bin/llvm-cov" ] && [ -x "$llvm_bin/llvm-profdata" ]; then
+    export LLVM_COV="$llvm_bin/llvm-cov" LLVM_PROFDATA="$llvm_bin/llvm-profdata"
+  fi
+fi
+
+log="$(tmp_file)"
+cargo llvm-cov --workspace --fail-under-lines 100 | tee "$log"
+measured="$(awk '/^-+$/ { rule++; next } rule == 1 && NF { n++ } END { print n + 0 }' "$log")"
+echo "bin/test: coverage bar held on $measured source(s)"

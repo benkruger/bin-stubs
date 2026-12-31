@@ -1,0 +1,198 @@
+use strict;
+use warnings;
+use FindBin;
+use IPC::Open3;
+use JSON::PP;
+require "$FindBin::Bin/toml.pl";
+
+my $flag = qr/\A--timeout(?:=|\z)/;
+my $hint = qr/--timeout\b|\s-t[\s=\d]/;
+my $runner = qr/pytest|vitest|jest|mocha/;
+my $named = qr/(?<![\w.-])(?:$runner|playwright|bun)(?![\w-])/;
+my $manager = qr/npm|yarn|pnpm|bun|turbo|lerna|hatch/;
+my $valued = qr/\A(?:-w|--workspace|--prefix|-C|--dir|--cwd|--filter|-F|-e|--env|--include|--exclude|--from|-j|--jobs)\z/;
+my (%found, %scripts, %tests);
+
+sub shell_tree {
+  my ($code) = @_;
+  open my $unread, '>', '/dev/null' or die "/dev/null: $!\n";
+  my $pid = open3(my $in, my $out, '>&' . fileno $unread, 'shfmt', '-ln', 'bash', '--to-json');
+  local $SIG{PIPE} = 'IGNORE';
+  binmode $in, ':utf8';
+  print $in $code;
+  close $in;
+  my $json = do { local $/; <$out> };
+  close $out;
+  waitpid($pid, 0);
+  return if $? != 0;
+  return JSON::PP->new->utf8->max_depth(4096)->decode($json);
+}
+
+sub nodes {
+  my ($node, $visit) = @_;
+  if (ref $node eq 'HASH') {
+    $visit->($node);
+    nodes($node->{$_}, $visit) for sort keys %$node;
+  } elsif (ref $node eq 'ARRAY') {
+    nodes($_, $visit) for @$node;
+  }
+}
+
+sub words {
+  my ($word, $vars, $depth) = @_;
+  my ($text, @extra) = ('');
+  my $line = $word->{Pos}{Line};
+  my @parts = @{ $word->{Parts} // [] };
+  while (my $part = shift @parts) {
+    my $type = $part->{Type};
+    if ($type eq 'DblQuoted') {
+      unshift @parts, @{ $part->{Parts} // [] };
+    } elsif ($type eq 'ParamExp') {
+      my $name = $part->{Param}{Value} // '';
+      push @extra, map { words($_, $vars, $depth + 1) } @{ $vars->{$name} // [] } if $depth < 4;
+    } else {
+      $text .= $part->{Value} // '';
+    }
+  }
+  return ((length $text ? [$text, $line] : ()), @extra);
+}
+
+sub script_called {
+  my @words = @_;
+  while (defined(my $word = shift @words)) {
+    if ($word =~ /\A-/) {
+      shift @words if $word =~ $valued;
+    } elsif ($word !~ /\A(?:run|run-script|workspaces|foreach)\z/) {
+      return $word;
+    }
+  }
+  return '';
+}
+
+sub script_tests {
+  my ($name) = @_;
+  return $tests{$name} if defined $tests{$name};
+  $tests{$name} = 0;
+  my $tree = shell_tree($scripts{$name}) or return 0;
+  my $runs = 0;
+  nodes($tree, sub {
+    my ($node) = @_;
+    return unless ($node->{Type} // '') eq 'CallExpr';
+    $runs = 1 if runs_tests(map { words($_, {}, 0) } @{ $node->{Args} // [] });
+  });
+  return $tests{$name} = $runs;
+}
+
+sub runs_tests {
+  my @names = map { $_->[0] =~ s{.*/}{}r } @_;
+  return 0 if "@names" =~ /(?:\A| )(?:pip3?|uv|poetry|npm|pnpm|yarn|bun)(?: -\S+)* (?:install|add|i|ci)(?: |\z)/;
+  for my $k (0 .. $#names) {
+    return 1 if $names[$k] =~ /\A(?:$runner|tap)(?:\@.*)?\z/;
+    my $next = $names[$k + 1] // '';
+    $next = $names[$k + 2] // '' if $next eq 'run';
+    return 1 if $names[$k] =~ /\Aplaywright(?:\@.*)?\z/ && $next eq 'test';
+    next unless $names[$k] =~ /\A$manager\z/;
+    my $script = script_called(map { $_->[0] } @_[$k + 1 .. $#_]);
+    return 1 if $script =~ /\At(?:est)?\z/;
+    return 1 if defined $scripts{$script} ? script_tests($script) : $script =~ /\Atest\b/;
+  }
+  return 0;
+}
+
+sub mocha_limit {
+  my ($value, @before) = @_;
+  return 0 unless $value =~ /\A-t ?\d+(?:ms|s)?\z/;
+  return grep { $_->[0] =~ m{(?:\A|/)mocha(?:\@.*)?\z} } @before;
+}
+
+sub named_lines {
+  my ($code, $first) = @_;
+  my @lines = split /\n/, $code, -1;
+  $found{ $first + $_ } = 1 for grep { $lines[$_] =~ /--timeout\b/ && $lines[$_] =~ $named } 0 .. $#lines;
+}
+
+sub command_lines {
+  my ($code, $first, $level) = @_;
+  my $tree = shell_tree($code) or return named_lines($code, $first);
+  my %vars;
+  nodes($tree, sub {
+    my ($node) = @_;
+    my $name = ref $node->{Name} eq 'HASH' ? $node->{Name}{Value} : undef;
+    return unless defined $name && (ref $node->{Value} eq 'HASH' || ref $node->{Array} eq 'HASH');
+    my @values = $node->{Array} ? map { $_->{Value} // () } @{ $node->{Array}{Elems} // [] } : $node->{Value};
+    push @{ $vars{$name} }, @values;
+  });
+  nodes($tree, sub {
+    my ($node) = @_;
+    return unless ($node->{Type} // '') eq 'CallExpr';
+    my @words = map { words($_, \%vars, 0) } @{ $node->{Args} // [] };
+    for my $k (0 .. $#words) {
+      my ($text, $line) = @{ $words[$k] };
+      if ($text =~ /\s/ && $text =~ $hint && $level < 3) {
+        command_lines($text, $first + $line - 1, $level + 1);
+      } elsif ($text =~ $flag && runs_tests(@words[0 .. $k])) {
+        $found{ $first + $line - 1 } = 1;
+      } elsif (mocha_limit($text eq '-t' && $k < $#words ? "-t $words[$k + 1][0]" : $text, @words[0 .. $k])) {
+        $found{ $first + $line - 1 } = 1;
+      }
+    }
+  });
+}
+
+sub package_lines {
+  my ($text) = @_;
+  my $package = eval { JSON::PP->new->utf8(0)->decode($text) };
+  %scripts = %{ $package->{scripts} // {} };
+  while ($text =~ /"((?:[^"\\]|\\.)*)"/gs) {
+    my ($raw, $at) = ($1, $-[0]);
+    next unless $raw =~ $hint;
+    my $code = eval { JSON::PP->new->allow_nonref->decode(qq("$raw")) } // next;
+    my $line = (substr($text, 0, $at) =~ tr/\n//) + 1;
+    command_lines($code, $line, 0);
+  }
+}
+
+sub settings_lines {
+  my ($file) = @_;
+  for my $entry (grep { $_->{type} eq 'string' && $_->{value} =~ /--timeout\b/ } toml_file($file)) {
+    if (grep { $_ eq 'addopts' } @{ $entry->{path} }) {
+      my ($before) = split /--timeout\b/, $entry->{value};
+      $found{ $entry->{line} + ($before =~ tr/\n//) } = 1;
+    } else {
+      command_lines($entry->{value}, $entry->{line}, 0);
+    }
+  }
+}
+
+sub ini_lines {
+  my @lines = split /\n/, $_[0], -1;
+  my $section = '';
+  for my $k (0 .. $#lines) {
+    my $line = $lines[$k];
+    $section = $1 if $line =~ /\A\s*\[\s*([^\]]*?)\s*\]/;
+    next unless $line =~ /--timeout\b/;
+    if ($section =~ /\A(?:tool:)?pytest\z/) {
+      $found{ $k + 1 } = 1;
+    } else {
+      command_lines($line =~ s/\A\s*[\w.-]+\s*=\s*(?=\S)//r, $k + 1, 0);
+    }
+  }
+}
+
+my ($file) = @ARGV;
+open my $fh, '<:encoding(UTF-8)', $file or die "$file: $!\n";
+my $text = do { local $/; <$fh> };
+close $fh;
+exit unless $text =~ $hint;
+if ($file =~ /(?:\A|\/)package\.json\z/) {
+  package_lines($text);
+} elsif ($file =~ /\.toml\z/) {
+  settings_lines($file);
+} elsif ($file =~ /\.(?:ini|cfg)\z/) {
+  ini_lines($text);
+} elsif ($text =~ /\A#!.*\b(?:ba)?sh\b/ || $file =~ /\.(?:ba)?sh\z/) {
+  command_lines($text, 1, 0);
+} else {
+  named_lines($text, 1);
+}
+print "$_\n" for sort { $a <=> $b } keys %found;

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+toolchain_ready
+# shellcheck source=lib/npm.sh
+. "$here/lib/npm.sh"
+npm_newest npm update
+if [ -f biome.json ] || [ -f biome.jsonc ] || [ -f .biome.json ] || [ -f .biome.jsonc ]; then
+  node_modules/.bin/biome migrate --write
+fi

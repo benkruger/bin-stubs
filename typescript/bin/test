@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/twins.sh
+. "$here/lib/twins.sh"
+# shellcheck source=lib/c8.sh
+. "$here/lib/c8.sh"
+# shellcheck source=lib/playwright.sh
+. "$here/lib/playwright.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+vitest=node_modules/.bin/vitest
+
+stray() {
+  short "$1 is not a twin test (tests/<path>.test.<ext>)"
+}
+
+runner_setup_files() {
+  compgen -G './vite*.config.*' >/dev/null || return 0
+  node --input-type=module -e '
+    import { realpathSync, writeSync } from "node:fs";
+    import { relative } from "node:path";
+    process.env.TEST = "true";
+    process.env.VITEST = "true";
+    process.env.NODE_ENV ??= "test";
+    const { createVitest } = await import("vitest/node");
+    const vitest = await createVitest("test", { watch: false, run: true });
+    const configs = [vitest.config, ...vitest.projects.map(({ config }) => config)];
+    const files = new Set(configs.flatMap((config) => [config.setupFiles ?? [], config.globalSetup ?? []].flat()));
+    for (const file of files) writeSync(3, relative(realpathSync("."), file) + "\n");
+    await vitest.close();
+    process.exit();
+  ' 3>&1 >/dev/null 2>&1 || true
+}
+
+every_test_runs() {
+  local listed="$COVERAGE_DIR/listed.json" left path
+  "$vitest" list --filesOnly "--json=$listed" "${left_out[@]}"
+  left="$(files_in . | while IFS= read -r path; do
+    ! is_test "$path" || [ ! -f "$path" ] || printf '%s\n' "$path"
+  done | jq -Rr --arg real "$(pwd -P)" --arg logical "$PWD" --slurpfile listed "$listed" '[$listed[0][].file] as $runs
+    | select(($real + "/" + . | IN($runs[]) | not) and ($logical + "/" + . | IN($runs[]) | not))')"
+  while IFS= read -r path; do
+    [ -z "$path" ] || short "Vitest never runs $path; remove the setting that leaves it out"
+  done <<<"$left"
+}
+
+setup_files
+pair_files "$@"
+one_source_each
+
+left_out=(--exclude 'e2e/**' --exclude '**/dist/**' --exclude '**/build/**' --exclude '**/coverage/**' --exclude '.worktrees/**')
+for app in ${OTHER_APPS[@]+"${OTHER_APPS[@]#:(exclude)}"}; do
+  left_out+=(--exclude "$app/**")
+done
+if checks_settings; then
+  every_test_runs
+  playwright_held
+fi
+if [ "$ALL_FILES${#SOURCES[@]}${#TWINS[@]}" = 000 ]; then
+  exit "$SHORT"
+fi
+
+run=("$vitest" run "${left_out[@]}" --coverage --coverage.provider=v8
+  --coverage.reporter=json-summary --coverage.reporter=json "--coverage.reportsDirectory=$COVERAGE_DIR"
+  --reporter=default --reporter=json "--outputFile.json=$COVERAGE_DIR/results.json")
+measured=()
+for path in ${SOURCES[@]+"${SOURCES[@]}"}; do
+  is_setup_file "$path" || measured+=("$path")
+done
+if [ "$ALL_FILES" -eq 0 ]; then
+  run+=(--coverage.thresholds.lines=0 --coverage.thresholds.branches=0
+    --coverage.thresholds.functions=0 --coverage.thresholds.statements=0 --coverage.thresholds.100=false)
+  for path in ${measured[@]+"${measured[@]}"}; do
+    run+=("--coverage.include=$path")
+  done
+  [ "${#SOURCES[@]}" -gt "${#TWINS[@]}" ] || run+=("${TWINS[@]}")
+fi
+"${run[@]}"
+SOURCES=(${measured[@]+"${measured[@]}"})
+hold_rows
+end_run 0
+echo "bin/test: $(jq .numPassedTests "$COVERAGE_DIR/results.json") passed"

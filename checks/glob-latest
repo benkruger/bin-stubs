@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin="the JavaScript test app under test/ overrides glob and minimatch to latest, because c8's test-exclude 8.0.0 pulls glob 13.0.7 and minimatch 10.2.6, which npm audit fails for GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g, GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4"
+pin="the JavaScript app overrides glob and minimatch to latest, because c8's test-exclude 8.0.0 pulls glob 13.0.7 and minimatch 10.2.6, which npm audit fails for GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g, GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4"
 pins=glob
 pins=minimatch
 revisit=2027-01-18
@@ -8,6 +8,6 @@ if [[ "$(date +%F)" < "$revisit" ]]; then
   exit 0
 fi
 echo "checks/glob-latest: revisit date $revisit reached. Pins (glob, $pins): $pin." >&2
-echo "  If npm audit passes the JavaScript test app without one, delete its override in" >&2
-echo "  test/lib/seeds_node.sh and its line here. Otherwise set a new date." >&2
+echo "  If npm audit passes the JavaScript app without one, delete its override in" >&2
+echo "  javascript/package.json and its line here. Otherwise set a new date." >&2
 exit 1

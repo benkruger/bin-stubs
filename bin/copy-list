@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 languages=()
-for dir in bin/_*/; do
-  dir="${dir%/}"
-  languages+=("${dir#bin/_}")
+for dir in */bin/ci; do
+  case "$dir" in
+    checks/* | local/*) ;;
+    *) languages+=("${dir%%/*}") ;;
+  esac
 done
 
 is_language() { [[ " ${languages[*]} " == *" $1 "* ]]; }
@@ -30,22 +31,26 @@ done
 selected() { [ "$1" = every ] || [ "${#wanted[@]}" -eq 0 ] || [[ " ${wanted[*]} " == *" $1 "* ]]; }
 
 place() {
-  local path="$1" lang
+  local path="$1"
   TARGET="$path"
   case "$path" in
-    bin/copy-list | bin/survey | bin/_*/survey.txt | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
-    test/* | checks/* | README.md | CLAUDE.md | .gitignore | .languages | .ci-inputs | .ci-knobs | .ci-timeout | .claude/settings.json) GROUP=own ;;
-    bin/_*/*)
-      lang="${path#bin/_}"
-      GROUP="${lang%%/*}"
+    checks/bin/*) GROUP=every ;;
+    bin/copy-list | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
+    checks/* | local/* | rails/bin/rails | README.md | CLAUDE.md | .gitattributes | .gitignore | .apps | .languages | .ci-knobs | .claude/settings.json) GROUP=own ;;
+    */bin/*)
+      GROUP="${path%%/*}"
+      is_language "$GROUP" || return 1
       ;;
-    bin/* | tests/* | .githooks/* | .claude/hooks/* | .claude/skills/* | .claude/rules/*.md) GROUP=every ;;
+    bin/* | .claude/hooks/* | .claude/skills/* | .claude/rules/*.md) GROUP=every ;;
     */.claude/rules/*.md)
       GROUP="${path%%/*}"
       is_language "$GROUP" || return 1
       TARGET=".claude/rules/${path##*/}"
       ;;
-    *) return 1 ;;
+    *)
+      GROUP=own
+      is_language "${path%%/*}" || return 1
+      ;;
   esac
 }
 
@@ -81,7 +86,6 @@ guarded() {
     target="${targets[$i]}"
     case "$target" in
       .claude/rules/*) continue ;;
-      bin/_*/*) target='bin/_*/**' ;;
       .claude/skills/*/*)
         target="${target#.claude/skills/}"
         target=".claude/skills/${target%%/*}/**"
@@ -94,9 +98,10 @@ guarded() {
 case "$output" in
   settings)
     guarded | jq -R -n --slurpfile own .claude/settings.json '
-      [inputs] + ["tests/copy-list", ".gitattributes", ".claude/settings.json", ".claude/settings.local.json"]
+      [inputs] + ["checks/copy-list", ".gitattributes", ".claude/settings.json", ".claude/settings.local.json"]
       | map("Edit(/\(.))", "Edit(/.worktrees/*/\(.))") as $deny
-      | $own[0] | .permissions.deny += $deny'
+      | ["bin", "*/bin"] | map("Edit(/\(.)/**)", "Edit(/.worktrees/*/\(.)/**)") as $ask
+      | $own[0] | .permissions.deny += $deny | .permissions.ask = $ask'
     exit 0
     ;;
   attributes)
@@ -104,10 +109,7 @@ case "$output" in
     exit 0
     ;;
   ignore)
-    # shellcheck source=lib/guards.sh
-    . "$ROOT/bin/lib/guards.sh"
-    dirs="$(guard_value OUTPUT_DIRS)"
-    for dir in $dirs .worktrees; do
+    for dir in $(sed -n 's/^OUTPUT_DIRS=(\(.*\))$/\1/p' checks/bin/guards) .worktrees; do
       printf '%s/\n' "$dir"
     done
     exit 0

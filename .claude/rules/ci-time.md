@@ -6,5 +6,5 @@ fails a slower run.
 ## The Rule
 
 - Make a slow app faster; leave `.ci-timeout` to `bin/ci`.
-- When `bin/commit` times out, run `bin/ci`, then commit again.
-<!-- audited: ea24d5bd640d -->
+- When `commit` times out, run `bin/ci`, then commit again.
+<!-- audited: 3a07b73caf79 -->

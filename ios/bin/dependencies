@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+toolchain_ready
+# shellcheck source=lib/newest.sh
+. "$here/lib/newest.sh"
+# shellcheck source=lib/xcode.sh
+. "$here/lib/xcode.sh"
+change_ranges() { perl "$here/lib/ranges.pl" "$@"; }
+manifests="$(files_in '*.xcodeproj/project.pbxproj' 'Package.swift' '*/Package.swift')"
+if xcode_container; then
+  resolved="$(xcode_resolved "${XCODE_ARGS[1]}")"
+  XCODE_ASIDE="$(tmp_dir)"
+  trap 'xcode_put_back; exit 130' INT TERM HUP
+  newest "$resolved" "$manifests" xcode_pins_aside \
+    xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -derivedDataPath "$root/.build/xcode-build"
+  exit 0
+fi
+newest Package.resolved "$manifests" swift package update

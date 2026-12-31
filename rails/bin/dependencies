@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+toolchain_ready
+# shellcheck source=lib/newest.sh
+. "$here/lib/newest.sh"
+
+change_ranges() {
+  ruby -W0 -rbundler -rripper - "$@" <<'RB'
+file, lock = ARGV
+held = ENV.fetch("HELD", "").split("\n")
+source = File.binread(file)
+starts = source.lines.each_with_object([0]) { |line, at| at << (at.last + line.bytesize) }
+tokens = Ripper.lex(source).map { |(line, column), type, text| [starts[line - 1] + column, type, text] }
+gems = tokens.each_index.filter_map do |i|
+  next unless tokens[i][1] == :on_ident && tokens[i][2] == "gem"
+
+  rest = tokens[(i + 1)..].reject { |token| %i[on_sp on_ignored_nl on_lparen].include?(token[1]) }
+  strings = []
+  while rest[0]&.at(1) == :on_tstring_beg && rest[1][1] == :on_tstring_content && rest[2][1] == :on_tstring_end
+    strings << [rest[1][2], rest[0][2], rest[2][0] + 1]
+    break unless rest[3][1] == :on_comma
+
+    rest = rest.drop(4)
+  end
+  next if strings.length < 2 || held.include?(strings[0][0])
+
+  ranges = strings.drop(1).map(&:first)
+  next if ranges.all? { |range| range.match?(/\A\s*>/) }
+
+  { name: strings[0][0], ranges:, quote: strings[0][1], from: strings[0][2], to: strings[-1][2] }
+end
+versions = lock ? Bundler::LockfileParser.new(File.read(lock)).specs.to_h { |spec| [spec.name, spec.version] } : {}
+gems.reverse_each do |gem|
+  version = versions[gem[:name]]
+  pinned = gem[:ranges].any? { |range| range.match?(/\A\s*[\d=<]/) }
+  next if lock && (!version || (!pinned && Gem::Requirement.new(gem[:ranges]).satisfied_by?(version)))
+
+  text = version ? ", #{gem[:quote]}~> #{version}#{gem[:quote]}" : ""
+  source.bytesplice(gem[:from], gem[:to] - gem[:from], text)
+end
+print source
+RB
+}
+
+echo "  → updating gems (bundle update --all)"
+newest Gemfile.lock Gemfile bundle update --all

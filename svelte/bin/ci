@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+# shellcheck source=lib/warnings.sh
+. "$here/lib/warnings.sh"
+
+AUDIT_TOOL="npm audit"
+AUDIT_FINDS="a moderate or worse advisory"
+
+warned() { printed_warning "$1"; }
+
+run_ci "$@"

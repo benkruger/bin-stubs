@@ -31,26 +31,69 @@ It is built to run unchanged in hundreds to thousands of repos. A check that
 fails clean code is therefore treated as a worse bug than one that misses a
 rare violation.
 
-## How it works
+## Architecture
 
-### One set of scripts for every app
+### Every app has its own scripts
 
-An app is the repo root, or a top-level folder, holding a `package.json`,
-`pyproject.toml`, `Gemfile`, `Cargo.toml`, `Package.swift`, an Xcode project
-or workspace, or an executable `test/run`. A folder that is a member of the
-root's Cargo workspace belongs to the root app. A root `package.json` or
-`pyproject.toml` beside other apps is not an app when the root has no code of
-its own in that language: it only holds settings.
+```text
+your-repo/
+├── .apps          lists the apps:  .  web  ios  checks
+├── bin/
+│   ├── ci         reads .apps and runs each app's ci
+│   └── _root/     the scripts of the app at the repo's top
+├── web/bin/       ci format lint build test ...
+├── ios/bin/       the same names
+└── checks/bin/    the guards, and the lint of bash and Markdown
+```
 
-Apps can share an npm or a uv workspace. `bin/dependencies` installs its
-packages once, in the workspace's folder, and each app is still checked on its
-own. A member with no `.nvmrc`, `packageManager` or `.python-version` of its
-own uses the workspace's.
+`.apps` lists the repo's apps, one folder to a line. `.` is an app at the
+repo's top. An app's scripts are in its own `bin/`, and those of `.` are in
+`bin/_root/`.
 
-Each root script, such as `bin/test`, hands its work to `bin/_dispatch`. The
-dispatcher finds the apps that own the paths it is given, or the files
-changed since the last commit. It then runs the language's own script, such
-as `bin/_python/test`, in each of those apps, several apps at once.
+`bin/ci` runs each app's own `ci`, such as `web/bin/ci`, with the flags you
+typed, several apps at once. Each app's `ci` runs that app's `format`, `lint`,
+`build` and `test`. `bin/ci` knows nothing about languages.
+
+`checks` is an app too. It holds the repo's own checks: the guards, the lint
+of its bash and Markdown, and the checks that dependency pins need. It reads
+the whole repo, so any edit runs it again.
+
+The commands you and the agent work with, such as `start` and `commit`, are
+about how you work and not about one repo, so no repo holds them. They are the
+`local` app of bin-stubs. Install them once on each computer:
+
+```bash
+local/install
+```
+
+It copies them to `~/.local/bin` and what they share to `~/.local/lib`. Each
+one works on the repo you are in. Run it again when bin-stubs changes them.
+
+An app whose steps all passed is skipped until its files change. A sentinel
+records that, as [below](#fast-so-there-is-never-a-reason-to-skip-it).
+
+### Duplicated on purpose
+
+An app stands alone. It has its own lockfile, toolchain pin and copy of every
+script it needs, and uses nothing outside its folder. Each app's `bin/lib/`
+holds its own small copy of the code that reads the flags, finds the changed
+files, keeps the sentinel, runs the steps and handles temp files.
+
+- **Why:** nothing outside an app's folder can break it, and an app can be
+  read, moved or deleted alone.
+- **The cost:** a fix goes into every copy. That work is bin-stubs's alone,
+  and its tests fail a missed copy. Every other repo gets the copies locked.
+
+For an audit or a review: the same code in two apps is not a finding. The
+same code twice inside one app is.
+
+### Who may change a script
+
+- A script from bin-stubs changes only in bin-stubs. A repo's
+  `.claude/settings.json` denies the edit, and the guards fail a changed copy.
+- A script of the repo's own, such as `bin/migrate`, does one job. The agent
+  shows it to you first, and the settings ask you before it is saved and
+  before every later edit.
 
 ### The bar
 
@@ -110,97 +153,78 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 ### Fast, so there is never a reason to skip it
 
 - `bin/ci` runs an app's four steps (format check, lint, build and test) at
-  once. It runs up to `--jobs N` apps at once, by default half the CPUs,
-  capped at 4, and the repo's suite beside them. `bin/format` rewrites
-  files, so it runs its suite first.
-- A shell app's twin tests start longest first, so short ones fill the end
-  of the run. Each full run saves how long every twin took in the repo's
-  `.git/test-times`.
-- **Sentinels.** Each step that passes writes a sentinel: an empty file in
-  the repo's `.git/ci-passes/`, named for the step and a hash of:
-  - the files in the app's folder, as git sees them, new files included;
-  - the files in each path the app's `.ci-inputs` lists;
-  - the `bin/` scripts that check the app;
-  - the lockfiles and toolchain pins in the folders above it, and the
-    toolchain's version.
+  once. It runs half as many apps at once as there are CPUs, capped at 4.
+- **Sentinels.** When all of an app's steps pass, it writes a sentinel: an
+  empty file in the repo's `.git/ci-passes/`, named for the app and a hash of
+  the files in its folder, as git sees them, new files included, and its
+  toolchain's version.
 
-  `.ci-inputs` is a file in the app's folder with one path a line, such as
-  `../shared` or `../.editorconfig`. An app that uses nothing outside its
-  folder needs none. A change to anything it uses and does not list, or that
-  git ignores, does not run it again.
-
-  A root app leaves out `README.md`, `CLAUDE.md`, the pages in `.claude/` and
-  `checks/`, and the nested app folders, except the ones it lists.
+  An app uses nothing outside its folder, so a change there does not run it
+  again. A root app leaves out `README.md`, `CLAUDE.md`, the pages in
+  `.claude/` and the other apps' folders. The hash of `checks` covers the
+  whole repo.
 
   The hash is made again when the steps end: if it changed while they ran, as
   when a file is edited, the run says so and writes no sentinel.
 
-  A later run with the same hash skips the step and reports SKIP, on any
+  A later run with the same hash skips the app and reports SKIP, on any
   branch and in any worktree, because they all share that one store.
   A sentinel no run has used for 30 days is deleted.
-- `bin/start` links or clones main's installed packages into a new worktree,
-  which skips on main's sentinels, so a fresh branch starts warm. It copies no
-  `.env`, so an app whose steps load one has another hash there, and runs in
-  full, until the main checkout's `.env` is copied in. A Python
+- `start` links or clones main's installed packages into a new worktree,
+  which skips on main's sentinels, so a fresh branch starts warm. A Python
   app that installs itself gets a `.venv` of its own there, from the lockfile
   and with no download, so its tests run the branch's code. It names the
   files git ignores that the worktree lacks, such as `.env`, and copies none.
 - `bin/ci --changed` makes the same checks as `bin/ci`; only the file list
   differs: the files changed since the last commit, not every file.
-- `.ci-timeout` records each app's full-run time per machine and per what ran
-  with it: the other apps, the repo's suite, or nothing. A run more than 20%
-  and 5 seconds over the time recorded for the same company fails, so the gate
-  stays fast. Company with no time of its own is held to the lowest time
-  recorded with all of it and more, if there is one. A faster run never lowers
-  the recorded time. A Rust or iOS run that had to build its packages first, as
-  in a new worktree or after an update, is not timed, and neither is an app
-  when another one, or the suite, ran beside it without a full pass.
+- `.ci-timeout` in each app records its slowest full run on each computer. A
+  run more than 20% and 5 seconds over that fails, so the gate stays fast.
+  Only a run in which every app ran in full is timed, and a Rust or iOS run
+  that had to build its packages first is not.
 
 ### Tuned to the computer it runs on
 
-- Six settings say how many things run at once: `apps`, a shell app's test
-  `files`, the four `steps`, the `batches` a script hands its tool, the
-  `tools` one step starts, and the `tests` in one test file. Each has a
-  formula on the CPU count, so a computer nobody tuned still runs.
-- `bin/tune` finds the fastest values for one computer. It copies the repo
+- Five settings say how many things run at once: `apps`, a shell app's test
+  `files`, the four `steps`, the `batches` a script hands its tool, and the
+  `tools` one step starts. Each has a formula on the CPU count, so a computer
+  nobody tuned still runs.
+- `tune` finds the fastest values for one computer. It copies the repo
   to a temp folder with no sentinels, runs the whole `bin/ci` there at each
   setting, prints every time, and writes that computer's line in
   `.ci-knobs`, as in `200854e0c7cd files=27 steps=4`. Commit the file.
 - A setting comes from `BIN_KNOB_<NAME>` in the environment first, then the
   computer's line, then the formula. Another computer's line is ignored.
-- Run `bin/tune` on a new repo, on a computer with no line, and when
+- Run `tune` on a new repo, on a computer with no line, and when
   `bin/ci` has slowed. The `tune-ci` skill walks the agent through it.
 
-### Temp files in one place
+### Temp files that clean up after themselves
 
-- Every script takes its temp files from `bin/lib/tmp.sh`, which keeps them
-  in one folder per branch: `/tmp/<repo>-<id>/<branch>`, with `main` for the
-  repo root.
-- The command you run makes one folder there for its run and points `TMPDIR`
-  at it, so its tools write there too. It deletes the folder when it ends. A
-  run cut short stops what it started, waits for it, then deletes.
-- A run that was killed leaves its folder; the next run on that branch
-  deletes it.
-- What should outlive a run goes in `kept/` there: a failed `bin/qa`'s
-  report, an audit's files, and the folder `bin/scratch` makes for the
-  agent's own temp files. `bin/start` wipes a new branch's folder,
-  `bin/cleanup <branch>` deletes that branch's folder, and anything kept for
-  7 days is deleted.
+- `bin/ci` and each app's scripts make one temp folder for a run, point
+  `TMPDIR` at it so their tools write there too, and delete it when they end.
+  A run cut short stops what it started, waits for it, then deletes.
 - SimpleCov's results and the TypeScript and Svelte builds' scratch config go
-  there too, so a run writes nothing into the app.
+  there too, so a run writes nothing into the app. A failed `bin/qa` keeps
+  its report and prints where.
+- The commands from `local` keep theirs in one folder per branch:
+  `/tmp/<repo>-<id>/<branch>`, with `main` for the repo root. The
+  next command on the branch deletes what a killed run left.
+- What should outlive a run goes in `kept/` there: an audit's files, and the
+  folder `scratch` makes for the agent's own temp files. `start` wipes a new
+  branch's folder, `cleanup <branch>` deletes that branch's folder, and
+  anything kept for 7 days is deleted.
 
 ### Guards and rules
 
-- `tests/guards` runs inside `bin/ci` and checks what no single tool covers:
-  file size, comments, suppressions, skipped tests, time limits set on
+- `checks/bin/guards` runs inside `bin/ci` and checks what no single tool
+  covers: file size, comments, suppressions, skipped tests, time limits set on
   a whole suite, lint configs that turn rules off, shell script standards,
-  Markdown, and the format of the rules themselves.
+  and the format of the rules themselves.
 - `.claude/rules/` holds one topic per file and no folders. A rule a check
   can test names the check; a rule on how to work names none. A rule about
   one kind of file opens with `paths:` and loads when such a file is
   touched; the rest load every session, within 8,000 characters for the
   rules every repo gets.
-- `bin/commit` has a separate Claude session review every edited rule. The
+- `commit` has a separate Claude session review every edited rule. The
   review never edits a rule: it stamps a clean one, or stops the commit and
   prints what is wrong and the limits, for the author to fix. A rule whose
   text the commit does not change is never reviewed. The guards fail a rule
@@ -208,33 +232,32 @@ as `bin/_python/test`, in each of those apps, several apps at once.
 
 ### What came from bin-stubs stays as shipped
 
-- `tests/copy-list` names each file bin-stubs gave the repo, with its hash,
+- `checks/copy-list` names each file bin-stubs gave the repo, with its hash,
   and the bin-stubs commit it came from.
-- The guards fail one that is changed, missing or no longer executable, and
-  any other file in `bin/_<language>/`. The gate cannot be bent to fit one
-  repo: a fix goes to bin-stubs, and every repo gets it.
+- The guards fail one that is changed, missing or no longer executable. The
+  gate cannot be bent to fit one repo: a fix goes to bin-stubs, and every
+  repo gets it.
 
 ### Staying on the path
 
-- `.claude/hooks/require-bin` blocks direct toolchain and package-manager
-  calls, the git commands that rewrite history, a `git merge` of any branch
-  but `main`, and any command that names a path in `.git/ci-passes/` or in
-  the scratchpad of Claude Code's session folder, which nothing here wipes.
+- `.claude/hooks/require-bin` lets the agent run only the scripts in the
+  repo's own `bin/` folders, the commands from `local`, and programs such as
+  `git` and `rg`. It blocks any other script, code typed into a command, such
+  as `perl -e`, and direct toolchain and package-manager calls.
+- It also blocks the git commands that rewrite history, a `git merge` of any
+  branch but `main`, and any command that names a path in `.git/ci-passes/` or
+  in the scratchpad of Claude Code's session folder, which nothing here wipes.
   `.claude/settings.json` denies the commands that rewrite history too, and
   denies editing the gate, the sentinels and that scratchpad.
-- `bin/commit` takes a message only in one shape: a short sentence for people,
+- `commit` takes a message only in one shape: a short sentence for people,
   then `tl;dr`, why, and a line for each file. It refuses a co-author line, so
   git's own user is the only author, and `.claude/settings.json` stops Claude
   Code from adding one.
-- `bin/commit` is the only way to commit. It reviews edited rules, runs
-  `bin/ci` under a time limit, then commits and pushes. `.githooks/pre-commit`
-  refuses any other commit; `bin/start` and `bin/commit` switch it on.
-- Every step refuses to run while `main` holds uncommitted edits: changes are
-  made on a branch from `bin/start`.
+- `commit` is the agent's only way to commit. It reviews edited rules, runs
+  `bin/ci` under a time limit, then commits and pushes. You can also commit by
+  hand.
 - Each branch is worked in its own worktree and lands on `main` as one
   squash.
-- In a cloud session, `.claude/hooks/session-start` runs `bin/ci` at
-  startup.
 
 ## Prime a repo
 
@@ -254,9 +277,8 @@ Every mistake is caught at the earliest step that can catch it, and
 bin-stubs's files land last: you learn everything the gate will fail before a
 file of yours changes.
 
-1. **Survey.** `bin/survey` lists the apps, the files in the way, and the
-   hooks, CI and agent files. The agent reads the checks you run today.
-   Changes nothing.
+1. **Survey.** The agent lists the apps, the files in the way, the hooks, CI
+   and agent files, and the checks you run today. Changes nothing.
 2. **Measure.** A throwaway clone gets the files and runs `bin/dependencies`
    and `bin/ci`, and every failure is counted. Changes nothing.
 3. **Report.** One file holds the stops, what you gain and give up, the
@@ -265,7 +287,7 @@ file of yours changes.
    land a change today, one kind of fix at a time.
 5. **Land.** One commit on `main` brings bin-stubs's files and the merged
    ones.
-6. **Tune.** `bin/tune` finds this computer's fastest settings and writes
+6. **Tune.** `tune` finds this computer's fastest settings and writes
    `.ci-knobs`.
 7. **Prove.** A fault planted in each app must fail `bin/ci --changed`, then
    goes.
@@ -291,22 +313,23 @@ adds an exemption or narrows coverage.
 
 ### What the repo holds after
 
-- `bin/`: bin-stubs's scripts beside your own, with `bin/_<language>/` only
-  for the languages you use.
-- `tests/run`, `tests/guards`, `tests/lib/` and `tests/copy-list`.
-- `.githooks/`, `.claude/hooks/`, and the `full-audit` and `tune-ci` skills.
+- `.apps`, and `bin/`: bin-stubs's scripts beside your own.
+- `<app>/bin/` in each app: the scripts of its language.
+- `checks/bin/`: the guards and the lint of bash and Markdown.
+- `checks/copy-list`: the files bin-stubs gave the repo.
+- `.claude/hooks/`, and the `full-audit` and `tune-ci` skills.
 - `.claude/rules/`: bin-stubs's rules and yours, side by side.
 - `.claude/settings.json`, `.gitattributes` and `.gitignore`: yours, with
   bin-stubs's lines added.
 - `CLAUDE.md`: yours alone.
 - `.claude/not-a-bug.md`, when you settle that an audit's finding is not a
   bug: one line for each, yours alone, and no later audit reports it.
-- `.ci-knobs` and `.ci-timeout`, which `bin/tune` and `bin/ci` write.
+- `.ci-knobs` and `.ci-timeout`, which `tune` and `bin/ci` write.
 
 ### What changes for the team
 
-- Commits go only through `bin/commit`, and a branch lands on `main` as one
-  squash.
+- The agent commits only through `commit`, and a branch lands on `main` as
+  one squash.
 - Code carries no comments, and every source meets the bar above.
 - `bin/dependencies` moves every package to its newest version, past the
   range its manifest gives. Hold one back with a file in `checks/` that has a
@@ -351,13 +374,8 @@ apps below a top-level folder, and a default branch other than `main`.
   per app. One FAIL fails the gate. Its one trip to the network is
   the check for unsafe packages: `npm audit`, `uv audit`, `bundler-audit` or
   `cargo audit`. It fails when that check cannot run.
-- `bin/ci --changed` runs the four steps on what changed since the last commit;
-  `--files` prints the list.
-- `bin/format` rewrites unformatted code; `--check` reports it and rewrites
-  nothing.
-- `bin/lint` runs every linter and fails on any finding, warnings included.
-- `bin/build` compiles and type-checks.
-- `bin/test` runs the tests and fails any source below 100% coverage.
+- `bin/ci --changed` runs the four steps on what changed since the last
+  commit.
 - `bin/dependencies` is the only script that installs or updates packages.
 - `bin/open` starts a web app on 127.0.0.1 and opens its page in the browser:
   Rails, Vite, VitePress, Next.js, Astro, Nuxt, Gatsby, Angular, Vue CLI,
@@ -365,39 +383,49 @@ apps below a top-level folder, and a default branch other than `main`.
   know, or one the dev script does not end with, which could listen on every
   network, and a Rails or Next.js port already in use. `bin/qa` runs the
   app's end-to-end tests outside `bin/ci`.
-- `bin/scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
-  `files <pathspec>`. `grep` searches the repo, and reads piped text only when
-  given `-` as its path.
 - `bin/query "<sql>"` runs a read-only database query. It refuses a role that
   can change anything, and says what that role can change.
-- `bin/scratch` makes a folder for temp files in the branch's own temp folder
-  and prints its path; `bin/cleanup` deletes it with the branch.
-- `bin/tune` times `bin/ci` at each setting on this computer and saves the
-  fastest in `.ci-knobs`.
-- `bin/merge` squashes a branch onto `main` through `bin/commit`;
-  `bin/cleanup <branch>` removes that branch and its worktree once its work
-  is in `main`, and touches no other; `bin/complete` runs both.
 
-Two more stay in bin-stubs and give the `prime` skill its facts. Neither
-changes a file:
+One more stays in bin-stubs and changes nothing: `bin/copy-list
+[language...]` prints every file a repo gets.
 
-- `bin/survey <repo>` prints what a repo is and what is in the way. A line
-  that starts with `stop` is one bin-stubs has no answer for.
-- `bin/copy-list [language...]` prints every file a repo gets.
+## Commands
 
-## Arguments
+`local/install` puts these on your PATH, and each works on the repo you are in.
 
-- A path picks the app that owns it: `bin/test web/tests/a.test.ts`. `.` picks
-  every app. A path that names nothing fails `bin/format`, `bin/lint` and
-  `bin/build`.
-- `--<app>` (its folder name, `_` written `-`) picks an app by name. `--all`,
-  with no path, runs every app on all of its files.
-- Options the app's own tools take pass through: `bin/test -k name`,
-  `bin/test -p core`. Everything after `--` goes to the test tool, even a word
-  that names an app: `bin/test api -- web`.
-- `bin/test` refuses an option that leaves tests out, such as `--skip`,
-  `--exclude` or `-k "not slow"`. Name the test to run instead.
-- `--jobs N` caps how many apps run at once.
+- `start <branch>` opens a worktree for a new branch in `.worktrees/`.
+- `commit [--no-push] <branch>` runs `bin/ci` and commits, the message on its
+  standard input.
+- `finish <branch>` lands a branch and removes it. It runs `merge`, which
+  squashes the branch onto `main` through `commit`, then `cleanup`, which
+  removes the branch and its worktree once its work is in `main`, and touches
+  no other.
+- `scan` searches: `refs <string>`, `log <git-log-args>`, `grep <rg-args>`,
+  `files <pathspec>`. `grep` searches the repo, and reads piped text only when
+  given `-` as its path.
+- `scratch` makes a folder for temp files in the branch's own temp folder and
+  prints its path; `cleanup` deletes it with the branch.
+- `tune` times `bin/ci` at each setting on this computer and saves the fastest
+  in `.ci-knobs`.
+- `stamp-rules` is for `commit` alone, which marks each rule it reviewed.
+
+## Flags
+
+| Flag | What it does |
+| --- | --- |
+| *(none)* | Runs format, lint, build and test |
+| `--format` | Checks formatting |
+| `--lint` | Runs every linter and fails on any finding |
+| `--build` | Compiles and type-checks |
+| `--test` | Runs the tests and fails a source below 100% coverage |
+| `--changed` | Checks only the files changed since the last commit |
+| `--force` | Ignores the sentinels and runs it all again |
+| `--fix` | With `--format`, rewrites the files |
+| `--help` | Prints every flag, with an example |
+
+- Naming an app or a file runs only that: `bin/ci --test web` or
+  `bin/ci --test web/tests/a.test.ts`. A name that is neither fails.
+- A Rust or iOS app runs its whole suite when you name one of its files.
 
 ## Reading a failure
 
@@ -422,17 +450,20 @@ changes a file:
   the tool is the way in.
 - Rewrite a file with `sed -i`, `perl -i`, `ruby -i` or `awk -i inplace`;
   the hook refuses those flags and points to the Edit tool.
-- Run `bin/ci --force`; the hook refuses it, and `bin/commit` runs `bin/ci`.
-- Edit `bin/`, `tests/guards`, `tests/run`, `tests/lib/`,
-  `.claude/settings.json`, `.claude/hooks/` or `.githooks/` without the repo
-  owner's go.
+- Run `bin/ci --force`; the hook refuses it, and `commit` runs `bin/ci`.
+- Run a script outside the repo's `bin/` folders but the installed commands, or
+  code typed into a
+  command, such as `perl -e` or `python3 -c`.
+- Edit `bin/`, an app's `bin/`, `checks/bin/`, `.claude/settings.json` or
+  `.claude/hooks/` without the repo owner's go.
 
 ## Requirements
 
 - `git`, `bash`, `perl`, `jq`, `shellcheck`, `shfmt` and `markdownlint-cli2`;
   `python3` when the repo holds Python files and `ruby` when it holds Ruby
-  files, which the guards parse; `ripgrep` for `bin/scan`; and the `claude`
-  CLI for `bin/commit`.
+  files, which the guards parse; `ripgrep` for `scan`; and the `claude` CLI
+  for `commit`.
+- The commands, from `local/install`.
 - Each app's toolchain: Node and npm (TypeScript, JavaScript, Svelte),
   uv (Python), Ruby and Bundler (Rails), Rust with `cargo-llvm-cov` and
   `cargo-audit` (Rust), Xcode (iOS).

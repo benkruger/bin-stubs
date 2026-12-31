@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+
+AUDIT_TOOL=bundler-audit
+
+tally() {
+  awk '$2 == "runs," { n = $1 } END { if (n != "") print n " passed" }' "$1"
+}
+
+run_ci "$@"

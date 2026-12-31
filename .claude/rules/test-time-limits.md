@@ -13,5 +13,6 @@ instead.
 ## The Rule
 
 - Set a time limit only on one test, as a positive plain number, the way
-  its language's rules name; `tests/guards` or `bin/test` fails the rest.
-<!-- audited: 0c3eb315ce82 -->
+  its language's rules name; `checks/bin/guards` or `bin/test` fails
+  the rest.
+<!-- audited: ae0587ba0523 -->

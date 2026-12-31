@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/twins.sh
+. "$here/lib/twins.sh"
+# shellcheck source=lib/c8.sh
+. "$here/lib/c8.sh"
+# shellcheck source=lib/playwright.sh
+. "$here/lib/playwright.sh"
+# shellcheck source=lib/mocha.sh
+. "$here/lib/mocha.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+holds_test() {
+  has_test_call "$1" '(^|[^[:alnum:]_.])(test|it|specify|assert|expect)[.(]|[.]run\('
+}
+
+glob_safe() {
+  local path="$1" out="" seg
+  while [ -n "$path" ]; do
+    seg="${path%%/*}"
+    if [ "$seg" = "$path" ]; then
+      path=""
+    else
+      path="${path#*/}"
+    fi
+    case "$seg" in
+      *[][\(\)\|\*\?\{\}]*) seg="@($(printf '%s' "$seg" | sed 's/[][()|*?{}]/[&]/g'))" ;;
+    esac
+    out+="${out:+/}$seg"
+  done
+  printf '%s\n' "$out"
+}
+
+setup_files
+pair_files "$@"
+one_source_each
+
+targets=()
+for twin in ${TWINS[@]+"${TWINS[@]}"}; do
+  targets+=("$(glob_safe "$twin")")
+done
+rc=0
+own_check=()
+[ "$ALL_FILES" -eq 1 ] || own_check=(--check-coverage=false --100=false)
+if [ "${#targets[@]}" -gt 0 ]; then
+  node_modules/.bin/c8 --reporter=json-summary --reporter=json --reports-dir="$COVERAGE_DIR" ${own_check[@]+"${own_check[@]}"} \
+    --exclude='tests/**' --exclude='e2e/**' --exclude='**/node_modules/**' --exclude='dist/**' \
+    --exclude='public/**' --exclude='coverage/**' --exclude='**/*.test.{js,mjs,cjs,jsx}' \
+    --exclude='**/*.spec.{js,mjs,cjs,jsx}' --exclude='**/test-*.{js,mjs,cjs,jsx}' \
+    npm run test -- "${targets[@]}" || rc=$?
+fi
+
+settings="$(mocha_settings)"
+while IFS= read -r msg; do
+  [ -z "$msg" ] || short "$msg"
+done <<<"$settings"
+! checks_settings || playwright_held
+
+if [ "${#SOURCES[@]}" -gt 0 ] && [ ! -f "$COVERAGE_DIR/coverage-summary.json" ]; then
+  echo "bin/test: missing coverage-summary.json" >&2
+  exit 1
+fi
+hold_rows
+end_run "$rc"

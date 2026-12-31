@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/files.sh
+. "$here/lib/files.sh"
+list_files swift_file "$@"
+[ "${#FILES[@]}" -gt 0 ] || exit 0
+swift=("${FILES[@]}")
+
+format_settings() {
+  [[ "$1" == *.swift-format ]]
+}
+
+if check_only; then
+  mirror="$(tmp_dir)"
+  dir="$(pwd -P)"
+  copy="$mirror$dir"
+  mkdir -p "$copy"
+  while :; do
+    [ ! -f "$dir/.swift-format" ] || cp "$dir/.swift-format" "$mirror$dir/"
+    [ -n "$dir" ] || break
+    dir="${dir%/*}"
+  done
+  list_files format_settings
+  printf '%s\0' "${swift[@]}" ${FILES[@]+"${FILES[@]}"} | tar -chf - --null -T - | tar -xf - -C "$copy"
+  (cd "$copy" && xcrun swift-format format --in-place --parallel "${swift[@]}")
+  unformatted=0
+  for file in "${swift[@]}"; do
+    cmp -s "$file" "$copy/$file" || {
+      echo "bin/format: $file is not formatted (bin/ci --format --fix rewrites it)" >&2
+      unformatted=1
+    }
+  done
+  exit "$unformatted"
+fi
+xcrun swift-format format --in-place --parallel "${swift[@]}"

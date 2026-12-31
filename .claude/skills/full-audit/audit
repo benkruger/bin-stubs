@@ -2,8 +2,6 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../../bin/lib/tmp.sh
-. "$here/../../../bin/lib/tmp.sh"
 PART_LINES="${AUDIT_PART_LINES:-5000}"
 PART_ITEMS=190
 PIECE_CHARS="${AUDIT_PIECE_CHARS:-24000}"
@@ -25,7 +23,7 @@ usage() {
 prepare() {
   local dir top part path rubric
   top="$(git rev-parse --show-toplevel)"
-  dir="$(tmp_keep audit)"
+  dir="$(scratch)"
   mkdir "$dir/src" "$dir/rubrics"
   git -C "$top" archive HEAD | tar -xf - -C "$dir/src"
   rm -f "$dir/src/.claude/not-a-bug.md" "$dir/src/.claude/skills/full-audit/not-a-bug.md"

@@ -1,8 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=../lib/start.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-export CARGO_NET_OFFLINE=true
-packages_check "$root"
-read_paths "$@"
-cargo clippy --workspace --all-targets -- -D warnings

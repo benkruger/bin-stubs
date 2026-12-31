@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export UV_NO_SYNC=1
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+PYTHONPYCACHEPREFIX="$(tmp_dir)"
+export PYTHONPYCACHEPREFIX
+
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+files=()
+scripts=()
+list_files python_file
+for path in ${FILES[@]+"${FILES[@]}"}; do
+  case "$path" in
+    *.py) files+=("$path") ;;
+    *.ipynb) ;;
+    *) scripts+=("$path") ;;
+  esac
+done
+[ "$((${#files[@]} + ${#scripts[@]}))" -eq 0 ] ||
+  uv run python -m py_compile ${files[@]+"${files[@]}"} ${scripts[@]+"${scripts[@]}"}
+if [ ! -f .mypy_cache/.gitignore ]; then
+  mkdir -p .mypy_cache
+  printf '*\n' >.mypy_cache/.gitignore
+fi
+[ ! -d src ] || export MYPYPATH="$PWD/src"
+[ "${#files[@]}" -eq 0 ] || uv run python -m mypy --strict "${files[@]}"
+for script in ${scripts[@]+"${scripts[@]}"}; do
+  uv run python -m mypy --strict "$script"
+done

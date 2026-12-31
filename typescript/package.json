@@ -1,0 +1,16 @@
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "latest",
+    "@eslint/json": "latest",
+    "@vitest/coverage-v8": "latest",
+    "eslint": "latest",
+    "prettier": "latest",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "latest",
+    "vitest": "latest"
+  },
+  "packageManager": "npm@11.21.3"
+}

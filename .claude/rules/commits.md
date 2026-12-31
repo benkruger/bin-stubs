@@ -1,7 +1,7 @@
 # Commits
 
 A commit's first line is for people; its `tl;dr` is for whoever digs through
-git history. `bin/commit` refuses any other shape.
+git history. `commit` refuses any other shape.
 
 ## The Rule
 
@@ -11,8 +11,8 @@ git history. `bin/commit` refuses any other shape.
 - Say why the change was needed and what it does, in a short paragraph.
 - End with a line for each file or folder: `- path: What changed in it.`
 - Leave git's own user as the only author.
-- Commit each fix alone with `bin/commit --no-push <branch>`, the message
+- Commit each fix alone with `commit --no-push <branch>`, the message
   on its standard input; edit nothing while it runs.
-- Land with `bin/complete <branch>`, its message likewise, then return to
+- Land with `finish <branch>`, its message likewise, then return to
   the repo root.
-<!-- audited: e8e43171f22c -->
+<!-- audited: e932bfbdefe0 -->

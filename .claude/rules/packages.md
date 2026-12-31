@@ -7,10 +7,10 @@ paths:
 # Packages
 
 Only `bin/dependencies` installs or updates an app's packages; every other
-gate script runs `packages_check`.
+gate script checks them through `ready` or `run_ci`.
 
 ## The Rule
 
-- `tests/guards` fails an `INSTALL_COMMANDS` line in any other gate script
-  or helper and a `bin/dependencies` that installs without updating.
-<!-- audited: f2d2a09e4c8d -->
+- `checks/bin/guards` fails an `INSTALL_COMMANDS` line in any other gate
+  script or helper and a `bin/dependencies` that installs without updating.
+<!-- audited: e0a8976a77f7 -->

@@ -6,6 +6,6 @@ paths:
 ---
 # Python Warnings
 
-No Python code or test setting turns a warning off; `tests/guards` fails
-one that does.
-<!-- audited: 183d5e46f248 -->
+No Python code or test setting turns a warning off; `checks/bin/guards`
+fails one that does.
+<!-- audited: a1aa6060873b -->

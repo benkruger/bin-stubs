@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pin="the TypeScript and Svelte test apps under test/ hold typescript to ~6.0.0, because typescript-eslint 8.76.0, its latest release, accepts only typescript >=4.8.4 <6.1.0 while typescript 7.1.2 is out"
+pin="the TypeScript and Svelte apps hold typescript to ~6.0.0, because typescript-eslint 8.76.0, its latest release, accepts only typescript >=4.8.4 <6.1.0 while typescript 7.1.2 is out"
 pins=typescript
 revisit=2027-01-18
 if [[ "$(date +%F)" < "$revisit" ]]; then
   exit 0
 fi
 echo "checks/typescript-6.0: revisit date $revisit reached. Pin ($pins): $pin." >&2
-echo "  If typescript-eslint accepts the latest typescript, set typescript to" >&2
-echo "  latest in test/lib/seeds_node.sh and delete this check. Otherwise set a new date." >&2
+echo "  If typescript-eslint accepts the latest typescript, set typescript to latest in" >&2
+echo "  typescript/package.json and svelte/package.json and delete this check. Otherwise set a new date." >&2
 exit 1

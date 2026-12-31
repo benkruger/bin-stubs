@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/repo.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo.sh"
+
+read_paths "$@"
+pick_files is_bash_script
+if [ "${#FILES[@]}" -gt 0 ]; then
+  needs_tool shfmt
+  mode=-w
+  ! check_only || mode=-d
+  shfmt -i 2 -ci "$mode" "${FILES[@]}"
+fi
+! check_only || exit 0
+
+pick_files is_markdown
+[ "${#FILES[@]}" -gt 0 ] || exit 0
+needs_tool markdownlint-cli2
+report="$(markdownlint-cli2 --fix "${FILES[@]/#/:}" 2>&1)" || rc=$?
+if [ "${rc:-0}" -gt 1 ]; then
+  printf '%s\n' "$report" >&2
+  exit "$rc"
+fi

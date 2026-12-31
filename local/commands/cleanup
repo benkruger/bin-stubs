@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/branch.sh
+. "$HERE/../lib/branch.sh"
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: cleanup <branch>" >&2
+  exit 2
+fi
+branch="$1"
+enter_main
+
+kept() { refuse "kept $branch: $*"; }
+
+[ "$branch" != main ] || kept "every branch lands on it"
+if [ "$(git for-each-ref --format='%(refname)' "refs/heads/$branch")" != "refs/heads/$branch" ]; then
+  refuse "no branch $branch"
+fi
+[ "$branch" != "$(git branch --show-current)" ] || kept "checked out at the repo root"
+worktree="$(git for-each-ref --format='%(worktreepath)' "refs/heads/$branch")"
+merged="$(git merge-tree --write-tree main "$branch" 2>/dev/null | head -n 1 || true)"
+[ "$merged" = "$(git rev-parse 'main^{tree}')" ] || kept "its work is not in main"
+if [ -n "$worktree" ]; then
+  created="$(git reflog show --format=%gs "refs/heads/$branch" 2>/dev/null || true)"
+  if [[ "$created" == "branch: Created from "* && "$created" != *$'\n'* ]]; then
+    kept "started but nothing committed"
+  fi
+  if [ -d "$worktree" ] && [ -n "$(git -C "$worktree" status --porcelain)" ]; then
+    kept "uncommitted changes in $worktree"
+  fi
+  git worktree remove "$worktree"
+fi
+git branch -q -D "$branch"
+echo "cleanup: removed $branch"
+# shellcheck source=../lib/tmp.sh
+. "$HERE/../lib/tmp.sh"
+tmp_drop "$branch"

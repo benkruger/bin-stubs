@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=../../lib/suite.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../lib/suite.sh"
+load inputs knobs lint_plants
+
+test_rails_lint_tools() {
+  say "rails bin/lint takes tools at once from its knob"
+  local repo app stubs="$WORK/tool-stubs"
+  repo="$(new_repo)"
+  keep "$repo"
+  copy_bin "$repo"
+  mkdir -p "$stubs"
+  add_app "$repo/rails" rails
+  app="$(cd "$repo/rails" && pwd)"
+  counting_tool "$stubs/bundle"
+  export RUNNING="$WORK/tools-running"
+  mkdir "$RUNNING"
+  expect_ok env PATH="$stubs:$PATH" BIN_KNOB_TOOLS=1 FLOW_CHECKED_APP="$app" "$app/bin/lint"
+  assert_eq "$(most_at_once)" 1 "the most tools rails bin/lint ran at once with the knob at 1"
+  assert_eq "$(wc -l <"$RUNNING.counts" | tr -d ' ')" 2 "the tools rails bin/lint ran with the knob at 1"
+  rm "$RUNNING.counts"
+  expect_ok untuned PATH="$stubs:$PATH" FLOW_CHECKED_APP="$app" "$app/bin/lint"
+  assert_eq "$(most_at_once)" 2 "the most tools rails bin/lint ran at once with no knob set"
+  unset RUNNING
+}
+
+language_sections rails lint_plants named refusals
+run_tests test_rails_lint_tools

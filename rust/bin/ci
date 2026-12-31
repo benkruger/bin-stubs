@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/gate.sh
+. "$here/lib/gate.sh"
+# shellcheck source=lib/built.sh
+. "$here/lib/built.sh"
+
+AUDIT_TOOL="cargo audit"
+
+before_steps() {
+  local target
+  target="$(cargo metadata --no-deps --offline --format-version 1 2>/dev/null | jq -r .target_directory)"
+  built_check "$target" Cargo.lock rust-toolchain.toml .cargo/config.toml
+}
+
+after_steps() {
+  built_save
+}
+
+tally() {
+  awk '$1 == "test" && $2 == "result:" { n += $4; seen = 1 } END { if (seen) print n " passed" }' "$1"
+}
+
+run_ci "$@"

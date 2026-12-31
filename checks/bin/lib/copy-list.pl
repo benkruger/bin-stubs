@@ -1,0 +1,39 @@
+use strict;
+use warnings;
+use Digest::SHA;
+
+my $list = 'checks/copy-list';
+my $again = 'prime this repo again';
+
+if (!-f $list) {
+  print "$list: missing; $again\n" unless -x 'bin/copy-list';
+  exit 0;
+}
+
+open my $fh, '<', $list or die "$list: $!";
+<$fh>;
+my @listed;
+while (my $line = <$fh>) {
+  chomp $line;
+  my ($sum, $mode, undef, $path) = split /\t/, $line;
+  push @listed, $path;
+  if (!-f $path) {
+    print "$path: missing; $again\n";
+  } elsif (Digest::SHA->new(256)->addfile($path)->hexdigest ne $sum) {
+    print "$path: differs from the copy bin-stubs shipped; $again\n";
+  } elsif ($mode eq 'x' && !-x $path) {
+    print "$path: not executable; $again\n";
+  }
+}
+close $fh;
+
+open my $git, '-|', qw(git ls-files -z --cached --others --exclude-standard) or die "git: $!";
+local $/ = "\0";
+my %held;
+while (my $path = <$git>) {
+  chomp $path;
+  $held{ lc $path } = 1;
+}
+close $git or die "git ls-files failed\n";
+print "$_: git ignores it, so a clone would lack it; narrow the .gitignore line that covers it\n"
+  for grep { -f && !$held{ lc $_ } } sort $list, @listed;

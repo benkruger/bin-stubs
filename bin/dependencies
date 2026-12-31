@@ -1,3 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-exec "$(dirname "${BASH_SOURCE[0]}")/_dispatch" dependencies "$@"
+HERE="$(dirname "${BASH_SOURCE[0]}")"
+HELD="$(grep -hs '^pins=' "$HERE"/../checks/* | cut -d = -f 2- || true)"
+export HELD
+export npm_config_fetch_timeout="${npm_config_fetch_timeout:-120000}" npm_config_fetch_retries="${npm_config_fetch_retries:-1}"
+export BUNDLE_RETRY="${BUNDLE_RETRY:-0}"
+export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1}" GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
+"$HERE/_dispatch" dependencies "$@"

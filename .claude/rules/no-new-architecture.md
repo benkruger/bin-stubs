@@ -10,5 +10,5 @@ Build only with what the repo already uses.
   could do the job.
 - Code of one language pasted inside another's file counts, as Perl inside a
   shell script.
-- `tests/guards` fails a language `.languages` does not list.
-<!-- audited: fe482e575235 -->
+- `checks/bin/guards` fails a language `.languages` does not list.
+<!-- audited: 75b3b0393ee8 -->

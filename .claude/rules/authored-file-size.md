@@ -1,7 +1,7 @@
 # Authored File Size
 
-Every authored text file stays at or under 65,536 bytes; `tests/guards`
-fails a larger one.
+Every authored text file stays at or under 65,536 bytes;
+`checks/bin/guards` fails a larger one.
 
 ## The Rule
 
@@ -14,4 +14,4 @@ fails a larger one.
   `db/*schema.rb`, or a file the root `.gitattributes` marks
   `linguist-generated`, or `linguist-vendored` in an app's `public/` or
   `e2e/fixtures/`.
-<!-- audited: 8d20e55096bf -->
+<!-- audited: 9addd2ed11cf -->

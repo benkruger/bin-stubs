@@ -22,7 +22,7 @@ before changing anything in this folder.
 
 1. **Prepare.** Commit first: the audit copies the last commit. Run
    `audit prepare`, or `audit prepare simplify` for that step alone. It
-   makes a new folder in the branch's own temp folder, which `bin/complete`
+   makes a new folder in the branch's own temp folder, which `finish`
    deletes, and prints its path. It copies the code there, lists the items and
    splits the files into parts, each file in exactly one.
 2. **Launch one new agent per part, all at once,** in the background, each

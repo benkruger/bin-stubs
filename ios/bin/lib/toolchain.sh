@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+
+toolchain_check() {
+  local root="$1" pinned active version
+  if [ ! -f "$root/.xcode-version" ]; then
+    echo "toolchain: .xcode-version is missing; pin Xcode with: xcodebuild -version | awk 'NR == 1 { print \$2 }' > .xcode-version" >&2
+    return 1
+  fi
+  pinned="$(tr -d '[:space:]' <"$root/.xcode-version")"
+  version="$(xcodebuild -version 2>/dev/null)" || version=""
+  active="$(awk 'NR == 1 { print $2 }' <<<"$version")"
+  if [ -z "$active" ]; then
+    echo "toolchain: Xcode is not selected; .xcode-version pins $pinned (xcodes select $pinned)" >&2
+    return 1
+  fi
+  case "$active" in
+    "$pinned" | "$pinned".*) ;;
+    *)
+      echo "toolchain: Xcode $active is selected but .xcode-version pins $pinned; switch with: xcodes select $pinned" >&2
+      return 1
+      ;;
+  esac
+  export TOOLCHAIN_VERSION="$version"
+}
+
+pins_fetched() {
+  jq -e -n --slurpfile resolved "$1" --slurpfile state "$2" '
+    ([$state[0].object.dependencies[]? | {key: .packageRef.identity, value: .state.checkoutState.revision}] | from_entries) as $have
+    | all($resolved[0].pins[]; $have[.identity] == .state.revision)' >/dev/null 2>&1
+}
+
+package_identities() {
+  perl -0777 -ne '
+    my $pattern = $ARGV =~ /\.pbxproj\z/
+      ? qr/repositoryURL\s*=\s*"([^"]+)"/
+      : qr/\.package\s*\(\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?url\s*:\s*"([^"]+)"/;
+    while (/$pattern/g) {
+      my $id = $1;
+      $id =~ s{/+\z}{};
+      $id =~ s{\.git\z}{};
+      $id =~ s{.*/}{};
+      print lc($id), "\n";
+    }' "$@"
+}
+
+unpinned() {
+  local resolved="$1" pinned id
+  shift
+  pinned="$(jq -r '.pins[].identity | ascii_downcase' "$resolved")" || return 1
+  while IFS= read -r id; do
+    if ! grep -qxF -- "$id" <<<"$pinned"; then
+      echo "packages: $id is not in Package.resolved; run bin/dependencies" >&2
+      return 1
+    fi
+  done < <(package_identities "$@")
+}
+
+workspace_projects() {
+  python3 -I - "$1" <<'PY'
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+space = sys.argv[1]
+folder = os.path.dirname(os.path.abspath(space))
+tree = ET.parse(os.path.join(space, "contents.xcworkspacedata"))
+for ref in tree.getroot().findall("FileRef"):
+    path = ref.get("location").partition(":")[2]
+    project = os.path.join(folder, path, "project.pbxproj")
+    if path.endswith(".xcodeproj") and os.path.isfile(project):
+        print(os.path.normpath(project))
+PY
+}
+
+xcode_resolved() {
+  [[ "$1" == *.xcworkspace ]] || set -- "$1/project.xcworkspace"
+  printf '%s\n' "$1/xcshareddata/swiftpm/Package.resolved"
+}
+
+packages_check() {
+  local root="$1" found resolved sub projects=()
+  for found in "$root"/*.xcodeproj/project.pbxproj "$root"/*/*.xcodeproj/project.pbxproj; do
+    [ -f "$found" ] || continue
+    sub="${found#"$root"/}"
+    [[ " ${OTHER_APPS[*]-} " != *" :(exclude)${sub%%/*} "* ]] || continue
+    projects+=("$found")
+  done
+  for found in "$root"/*.xcworkspace; do
+    [ -d "$found" ] || continue
+    while IFS= read -r sub; do
+      projects+=("$sub")
+    done < <(workspace_projects "$found")
+    break
+  done
+  for found in "$root"/*.xcworkspace "$root"/*.xcodeproj; do
+    [ -e "$found" ] || continue
+    resolved="$(xcode_resolved "$found")"
+    if [ -f "$resolved" ]; then
+      [ "${#projects[@]}" -eq 0 ] || unpinned "$resolved" "${projects[@]}" || return 1
+      pins_fetched "$resolved" "$root/.build/xcode-packages/workspace-state.json" && return 0
+      echo "packages: Swift packages are not fetched at the versions Package.resolved pins; run bin/dependencies" >&2
+      return 1
+    fi
+    if [ "${#projects[@]}" -gt 0 ] && grep -qs XCRemoteSwiftPackageReference "${projects[@]}"; then
+      echo "packages: Swift packages are not fetched; run bin/dependencies" >&2
+      return 1
+    fi
+    return 0
+  done
+  if [ ! -f "$root/Package.resolved" ]; then
+    if [ -n "$(package_identities "$root/Package.swift")" ]; then
+      echo "packages: Package.swift names remote packages but Package.resolved is missing; run bin/dependencies" >&2
+      return 1
+    fi
+    return 0
+  fi
+  unpinned "$root/Package.resolved" "$root/Package.swift" || return 1
+  if ! pins_fetched "$root/Package.resolved" "$root/.build/workspace-state.json"; then
+    echo "packages: Swift packages are not fetched at the versions Package.resolved pins; run bin/dependencies" >&2
+    return 1
+  fi
+}

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+status=0
+if [ "$#" -eq 0 ] || [ "$1" = --changed ]; then
+  limit="$(date -v+30d +%F 2>/dev/null || date -d '+30 days' +%F)"
+  for check in checks/*; do
+    [ -f "$check" ] && [ -x "$check" ] || continue
+    revisit="$(sed -n 's/^revisit=//p' "$check")"
+    if ! [[ "$revisit" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [[ "$revisit" > "$limit" ]]; then
+      echo "bin/test: $check needs a revisit=YYYY-MM-DD line at most 30 days out" >&2
+      status=1
+    fi
+    "$check" || status=1
+  done
+  checks/bin/guards || status=1
+fi
+if [ -x checks/test/run ]; then
+  checks/test/run "$@" || status=1
+fi
+exit "$status"

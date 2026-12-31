@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+
+port="${PORT:-3000}"
+before=""
+for word in "$@"; do
+  case "$before" in
+    -p | --port) port="$word" ;;
+  esac
+  before="$word"
+  [[ "$word" != --port=* ]] || port="${word#*=}"
+done
+if curl --noproxy '*' -s -o /dev/null --max-time 2 "http://127.0.0.1:$port"; then
+  echo "bin/open: port $port is in use; stop the program there, or give this one another port with --port" >&2
+  exit 1
+fi
+
+open_when_up() {
+  local opener=open tries
+  command -v open >/dev/null 2>&1 || opener=xdg-open
+  for ((tries = 0; tries < 120; tries++)); do
+    kill -0 "$$" 2>/dev/null || return 0
+    if curl -s -o /dev/null "http://127.0.0.1:$port"; then
+      "$opener" "http://127.0.0.1:$port"
+      return 0
+    fi
+    sleep 0.5
+  done
+}
+
+open_when_up &
+exec bundle exec rails server -b 127.0.0.1 -p "$port" "$@"

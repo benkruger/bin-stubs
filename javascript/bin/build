@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/warnings.sh
+. "$here/lib/warnings.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+status=0
+app_build || status=1
+list_files node_script
+[ "${#FILES[@]}" -gt 0 ] || exit "$status"
+
+checked="$(tmp_dir)"
+mkdir "$checked/refused"
+jobs="${BIN_KNOB_BATCHES:-$(getconf _NPROCESSORS_ONLN)}"
+check_every() {
+  local i
+  for ((i = $1; i < ${#FILES[@]}; i += jobs)); do
+    node --check "${FILES[$i]}" 2>"$checked/$i.err" ||
+      { cat "${FILES[$i]}" && printf '\n\n\n'; } | tee "$checked/refused/$i.js" >"$checked/refused/$i.jsx"
+  done
+}
+
+format_refused() {
+  compgen -G "$checked/refused/*.js" >/dev/null || return 0
+  printf '{ "root": true, "javascript": { "parser": { "jsxEverywhere": false } } }\n' >"$checked/refused/biome.json"
+  (cd "$checked/refused" && "$root/node_modules/.bin/biome" format --write . >/dev/null 2>&1) || true
+}
+
+is_formatted() {
+  [ -n "$(tail -c 2 "$1" | tr -d '\n')" ]
+}
+
+holds_jsx() {
+  is_formatted "$checked/refused/$1.jsx" && ! is_formatted "$checked/refused/$1.js"
+}
+
+for ((j = 0; j < jobs && j < ${#FILES[@]}; j++)); do
+  check_every "$j" &
+done
+wait
+format_refused
+for i in "${!FILES[@]}"; do
+  if [ -e "$checked/refused/$i.js" ]; then
+    ! holds_jsx "$i" || continue
+    status=1
+  fi
+  cat "$checked/$i.err" >&2
+done
+exit "$status"

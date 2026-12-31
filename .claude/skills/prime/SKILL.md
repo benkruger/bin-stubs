@@ -13,11 +13,8 @@ every mistake is caught at the earliest step that can catch it, and
 bin-stubs's files land last. The repo learns everything the gate will fail
 before one of its files changes.
 
-Two programs give you facts and decide nothing:
-
-- `bin/copy-list` prints every file a repo gets, with its hash.
-- `bin/survey` prints what a repo is, using the code `bin/ci` uses to find
-  apps, so it cannot disagree with the gate.
+One program gives you facts and decides nothing: `bin/copy-list` prints
+every file a repo gets, with its hash.
 
 You read, decide, copy, merge and fix. The gate proves it.
 
@@ -73,7 +70,7 @@ Stop and wait for the user's answer at these three points, and at a
 
 Changes nothing.
 
-1. Run `<B>/bin/survey <R>` and keep what it prints. Each line that
+1. Read `<R>` and write the survey yourself. Each line that
    starts with `stop` is something bin-stubs has no answer for.
 2. The languages are the words after the app names under `## apps`. Each
    `bin/copy-list` call below takes them, as in `bin/copy-list python
@@ -107,13 +104,13 @@ When the survey printed a `stop` line, skip this step: the report says
 4. Copy bin-stubs's files in and write the list, in one command:
 
    ```bash
-   mkdir -p "<W>/clone/tests"
-   "<B>/bin/copy-list" <languages> >"<W>/clone/tests/copy-list"
+   mkdir -p "<W>/clone/checks"
+   "<B>/bin/copy-list" <languages> >"<W>/clone/checks/copy-list"
    while IFS=$'\t' read -r sum mode group target source; do
      [ -n "$source" ] || continue
      mkdir -p "<W>/clone/$(dirname "$target")"
      cp -p "<B>/$source" "<W>/clone/$target"
-   done <"<W>/clone/tests/copy-list"
+   done <"<W>/clone/checks/copy-list"
    ```
 
 5. Merge the files the repo keeps, as **Merging** says.
@@ -154,8 +151,8 @@ Take the report's order of work one line at a time. One line is one kind
 of fix in one app, and one change:
 
 1. Make the fix in the clone, where the scripts are. Check it with the
-   one script that owns it: `bin/format <path>`, `bin/lint <path>`,
-   `bin/build <path>` or `bin/test <path>`.
+   one step that owns it: `bin/ci --format --fix <path>`, `bin/ci --lint
+   <path>`, `bin/ci --build <path>` or `bin/ci --test <path>`.
 2. List what the fix changed: `git -C <W>/clone diff --name-status` and
    `git -C <W>/clone ls-files --others --exclude-standard`.
 3. Carry those files, and only those, to the same paths in the repo: copy
@@ -180,8 +177,7 @@ Changes the repo: one branch holds bin-stubs's files and the merges.
 3. Move the repo's own rules out, to `<W>/rules`.
 4. When the survey showed a `core.hooksPath` other than `.githooks`, name
    each hook it ran and what replaces it; with the user's go, run
-   `git -C <R> config --unset core.hooksPath`. `bin/commit` then points it
-   at `.githooks`.
+   `git -C <R> config --unset core.hooksPath`.
 5. Copy bin-stubs's files in and write the list: step 2's command with
    `<R>` in place of `<W>/clone`.
 6. Carry the merged files over from the clone that passed. Once the
@@ -189,27 +185,26 @@ Changes the repo: one branch holds bin-stubs's files and the merges.
    on, run only the repo's `bin/` scripts.
 7. In the repo run `bin/dependencies`, then `bin/ci`. Every line reads
    PASS.
-8. Commit with `bin/commit --no-push prime`, the message on its standard
+8. Commit with `commit --no-push prime`, the message on its standard
    input.
 9. Bring the repo's own rules back as **The repo's own rules** says, one
-   rule to a commit, each with `bin/commit --no-push prime`.
+   rule to a commit, each with `commit --no-push prime`.
 10. Stop for a go. Show `git -C <R> log --oneline main..prime` and say
-    whether `main` has an upstream: `bin/merge` pushes to it.
-11. Run `bin/merge prime`, the message on its standard input, then
-    `bin/cleanup prime`. `main` now holds one new commit, and `bin/ci`
-    passes on it.
+    whether `main` has an upstream: `finish` pushes to it.
+11. Run `finish prime`, the message on its standard input. `main` now holds
+    one new commit, and `bin/ci` passes on it.
 
 ### 6. Tune
 
 Follow `.claude/skills/tune-ci/SKILL.md`, which the repo now holds. Give
-the user each app's measured time from the table `bin/tune` prints.
+the user each app's measured time from the table `tune` prints.
 
 ### 7. Prove
 
 A gate that passes proves nothing until it has failed. Show that it sees
 every app.
 
-1. Run `bin/start prove`, then work in `.worktrees/prove`.
+1. Run `start prove`, then work in `.worktrees/prove`.
 2. In each app plant one fault only that app's steps can catch: a new,
    empty source file with no twin test. In a Rust or Swift app, whose
    tests are not paired with sources by path, add a function no test
@@ -219,8 +214,8 @@ every app.
    that reads PASS or SKIP is one the gate does not see: stop and tell
    the user.
 4. Remove every plant, check that `git status` shows nothing and return
-   to the root. `bin/cleanup` keeps a branch with no commit, so run
-   `git worktree remove .worktrees/prove` first, then `bin/cleanup prove`.
+   to the root. `cleanup` keeps a branch with no commit, so run
+   `git worktree remove .worktrees/prove` first, then `cleanup prove`.
 
 Then tell the user what changed for the team, from the report's "Gains
 and gives up".
@@ -241,7 +236,7 @@ when empty:
    - every source is held to full coverage;
    - every lint rule is on, and a warning fails;
    - no authored file passes 65,536 bytes;
-   - commits go only through `bin/commit`, and a branch lands on `main`
+   - commits go only through `commit`, and a branch lands on `main`
      as one squash;
    - each check the repo runs today that is `lost`, and each config the
      survey says its scripts do not read.
@@ -266,7 +261,7 @@ The repo keeps seven kinds of file. Add to them; replace none.
   `../shared` or `../.editorconfig`. A change there then runs the app again.
   Show each list in the report. An app that uses nothing outside gets none.
 - `.languages`: write it from what the repo already uses, one language a
-  line: `shell`, and each language `tests/guards` then names. Show the user
+  line: `shell`, and each language `checks/bin/guards` then names. Show the user
   the list in the report. On a second prime it stays as it is.
 - `.gitignore`: add each line `<B>/bin/copy-list --ignore` prints that it
   lacks.
@@ -299,7 +294,7 @@ bin-stubs's rules and the repo's sit side by side in `.claude/rules/`.
   survey gives the sum. Over that, scope a rule to its files with `paths:`
   or cut it.
 - The first commit on `prime` leaves every one of them out. Each returns
-  in its own commit, so the reviewer in `bin/commit` reads one at a time.
+  in its own commit, so the reviewer in `commit` reads one at a time.
   The landing squashes them, so `main` never lacks one.
 
 ## Updating
@@ -311,8 +306,5 @@ A second `/prime` on a primed repo is an update. Pull bin-stubs first.
 - A file under `## taken paths` that "differs" was changed in the repo.
   The update replaces it; a change worth keeping goes to bin-stubs.
 - A file the old list names and the new one does not is deleted.
-- The steps are the same. Step 5 uses the repo's own loop: `bin/start
-  prime`, the copy in `.worktrees/prime`, `bin/commit`.
-- To land it, run `git worktree remove .worktrees/prime` and `git switch
-  prime` at the top of the repo, then step 11, so the new `bin/merge` runs
-  and not the one the update replaces.
+- The steps are the same. Step 5 uses the repo's own loop: `start
+  prime`, the copy in `.worktrees/prime`, `commit`, then step 11.

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/repo.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo.sh"
+
+read_paths "$@"
+status=0
+pick_files is_bash_script
+if [ "${#FILES[@]}" -gt 0 ]; then
+  needs_tool shellcheck
+  printf '%s\0' "${FILES[@]/#/$root/}" |
+    env -u SHELLCHECK_OPTS -C / xargs -0 -n 16 -P "$(getconf _NPROCESSORS_ONLN)" shellcheck -x -P SCRIPTDIR -P "$root" |
+    sed "s|$root/||" || status=1
+fi
+pick_files is_markdown
+if [ "${#FILES[@]}" -gt 0 ]; then
+  needs_tool markdownlint-cli2
+  report="$(markdownlint-cli2 "${FILES[@]/#/:}" 2>&1)" || {
+    printf '%s\n' "$report"
+    status=1
+  }
+fi
+exit "$status"

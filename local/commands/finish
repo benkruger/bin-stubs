@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/branch.sh
+. "$HERE/../lib/branch.sh"
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: finish <branch>, with the message on standard input" >&2
+  exit 2
+fi
+enter_main
+"$HERE/merge" "$1"
+exec "$HERE/cleanup" "$1"

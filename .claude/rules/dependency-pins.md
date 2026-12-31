@@ -15,8 +15,8 @@ registry is a pin, kept only as long as its reason.
   code.
 - Land every pin with an executable check in `checks/` that names the pin
   on its `pins=<name>` line, gives its reason and fails from its
-  `revisit=YYYY-MM-DD` date, at most 30 days out; `tests/guards` fails a
-  held package no such line names.
+  `revisit=YYYY-MM-DD` date, at most 30 days out; `checks/bin/guards`
+  fails a held package no such line names.
 - On the revisit date, drop the pin if its reason is gone, or set a new
   date and restate the reason.
-<!-- audited: 03fd56dac671 -->
+<!-- audited: 6f689ccc46bc -->

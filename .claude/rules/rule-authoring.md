@@ -15,9 +15,10 @@ A rule holds only what the agent needs, said once and briefly.
 - A rule sits directly in the `.claude/rules/` folder of the tree it governs;
   one binding only some files opens with their globs in `paths:`.
 - One H1 and a one-line principle; every H2 is `## The Rule` or a scope.
-  Imperative, present tense; commands only as the hooks allow (`bin/*`).
-- `tests/guards` fails a rule over 20 lines, 2,000 characters or 80 a line,
-  rules loaded at launch over 12,000 characters in all, a nested rule, other
-  frontmatter, a bad H1, a `NARRATIVE_HEADING`, `BACKWARD_FACING` wording,
+  Imperative, present tense; commands only as the hooks allow (`bin/*`
+  or an installed one, such as `commit`).
+- `checks/bin/guards` fails a rule over 20 lines, 2,000 characters or 80 a
+  line, rules loaded at launch over 12,000 characters in all, a nested rule,
+  other frontmatter, a bad H1, a `NARRATIVE_HEADING`, `BACKWARD_FACING` wording,
   a missing cited rule and an unmatched stamp.
-<!-- audited: b3f5c25d8af1 -->
+<!-- audited: fe8b7022677a -->

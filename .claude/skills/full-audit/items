@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../../bin/lib/tmp.sh
-. "$here/../../../bin/lib/tmp.sh"
-
 PROMISES='(^|[^a-z])(fails?|refuses?|never|every|any|only|always)([^a-z]|$)'
 PROSE='\.(md|mdc|mdx|markdown|rst|adoc)$|(^|/)(LICENSE|NOTICE|COPYING|AUTHORS|CHANGELOG)[^/]*$'
 LOCKFILE='(\.lockb?|[.-]lock\.(json|yaml)|(^|/)(npm-shrinkwrap\.json|go\.sum|Package\.resolved))$'
@@ -23,12 +19,13 @@ copies() {
     echo "items: jscpd, which finds copied code, is not installed; run brew install jscpd" >&2
     exit 1
   fi
-  out="$(tmp_dir audit-copies)"
+  out="$(mktemp -d "${TMPDIR:-/tmp}/copies.XXXXXX")"
   jscpd --max-lines 100000 --max-size 1mb --reporters json --output "$out" --silent . >/dev/null
   code | jq -rRn --slurpfile found "$out/jscpd-report.json" '[inputs] as $code | $found[0].duplicates[]
     | select([.firstFile.name, .secondFile.name] - $code == [])
     | [.firstFile, .secondFile] | map("\(.name):\(.startLoc.line)-\(.endLoc.line)") | sort
     | ["2.5", (.[0] | split(":")[0]), (.[0] | split(":")[1]), "copied in " + .[1]] | @tsv'
+  rm -r "$out"
 }
 
 promises() {

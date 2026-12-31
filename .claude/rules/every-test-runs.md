@@ -12,6 +12,7 @@ fixed or deleted in the change that finds it.
 
 ## The Rule
 
-- `tests/guards` or `bin/test` fails a skip, focus, todo or expected-fail
-  mark, a test with no body, and a test or target left out of the run.
-<!-- audited: f2cbddccd2a7 -->
+- `checks/bin/guards` or `bin/test` fails a skip, focus, todo or
+  expected-fail mark, a test with no body, and a test or target left out of
+  the run.
+<!-- audited: ff28f1abb156 -->

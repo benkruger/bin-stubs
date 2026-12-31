@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=../lib/guards.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/guards.sh"
+
+for rule in "$@"; do
+  body="$(rule_body "$rule")"
+  hash="$(rule_hash "$rule")"
+  printf '%s\n<!-- audited: %s -->\n' "$body" "$hash" >"$rule"
+done

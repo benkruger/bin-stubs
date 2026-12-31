@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/gated.sh
+. "$here/lib/gated.sh"
+# shellcheck source=lib/eslint.sh
+. "$here/lib/eslint.sh"
+
+list_files true "$@"
+only_authored
+gated=()
+for path in ${FILES[@]+"${FILES[@]}"}; do
+  is_ungated "$path" || is_bash_script "$path" || gated+=("$path")
+done
+[ "${#gated[@]}" -eq 0 ] || eslint_files "${gated[@]}"

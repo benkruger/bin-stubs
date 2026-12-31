@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export UV_NO_SYNC=1
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+list_files python_file "$@"
+files=()
+migrations=()
+for path in ${FILES[@]+"${FILES[@]}"}; do
+  if django_migration "$path"; then
+    migrations+=("$path")
+  else
+    files+=("$path")
+  fi
+done
+
+status=0
+if [ "${#files[@]}" -gt 0 ]; then
+  uv run python -m ruff check "${files[@]}" || status=1
+fi
+if [ "${#migrations[@]}" -gt 0 ]; then
+  uv run python -m ruff check --extend-ignore RUF012 "${migrations[@]}" || status=1
+fi
+exit "$status"

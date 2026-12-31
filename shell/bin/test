@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+# shellcheck source=lib/twins.sh
+. "$here/lib/twins.sh"
+# shellcheck source=lib/sources.sh
+. "$here/lib/sources.sh"
+
+pair_files "$@"
+[ "$SHORT" -eq 0 ] || exit 1
+
+run_twin() {
+  "./$1" >"$tmp/$2.log" 2>&1 </dev/null || : >"$tmp/$2.failed"
+}
+
+for at in ${TWINS[@]+"${!TWINS[@]}"}; do
+  while [ "$(jobs -rp | wc -l)" -ge "${BIN_KNOB_FILES:-$(getconf _NPROCESSORS_ONLN)}" ]; do
+    sleep 0.1
+  done
+  run_twin "${TWINS[$at]}" "$at" &
+done
+wait
+rc=0
+for at in ${TWINS[@]+"${!TWINS[@]}"}; do
+  [ -e "$tmp/$at.failed" ] || continue
+  cat "$tmp/$at.log"
+  echo "bin/test: ${TWINS[$at]} failed"
+  rc=1
+done
+if checks_settings; then
+  test/run || rc=1
+fi
+[ "$rc" -ne 0 ] || echo "bin/test: ${#TWINS[@]} passed"
+exit "$rc"

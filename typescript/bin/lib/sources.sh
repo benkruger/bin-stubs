@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+
+# shellcheck source=settings.sh
+. "${BASH_SOURCE[0]%/*}/settings.sh"
+
+SCRIPT_EXTS=(ts tsx mts cts js jsx mjs cjs)
+
+is_test() {
+  case "$1" in
+    tests/*.test.[jt]s | tests/*.test.[cm][jt]s | tests/*.test.[jt]sx) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_stray_test() {
+  case "$1" in
+    e2e/*) return 1 ;;
+    *.test.[jt]s | *.test.[cm][jt]s | *.test.[jt]sx | *.spec.[jt]s | *.spec.[cm][jt]s | *.spec.[jt]sx) ;;
+    *) return 1 ;;
+  esac
+  ! is_test "$1"
+}
+
+is_source() {
+  ! is_node_setting "$1" || return 1
+  ! is_stray_test "$1" || return 1
+  case "$1" in
+    tests/* | e2e/* | dist/* | public/* | coverage/*) return 1 ;;
+    *.d.ts | *.d.mts | *.d.cts) return 1 ;;
+    *.[jt]s | *.[cm][jt]s | *.[jt]sx) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+test_for_source() {
+  local rel="${1#src/}" ext
+  rel="${rel%.*}"
+  for ext in "${1##*.}" "${SCRIPT_EXTS[@]}"; do
+    if [ -f "tests/${rel}.test.${ext}" ]; then
+      echo "tests/${rel}.test.${ext}"
+      return
+    fi
+  done
+  echo "tests/${rel}.test.${1##*.}"
+}
+
+source_candidates() {
+  local rel="${1#tests/}" base ext
+  rel="${rel%.test.*}"
+  for base in "src/${rel}" "${rel}"; do
+    for ext in "${1##*.}" "${SCRIPT_EXTS[@]}"; do
+      printf '%s\n' "${base}.${ext}"
+    done
+  done
+}
+
+source_for_test() {
+  local rel="${1#tests/}" name
+  while IFS= read -r name; do
+    if [ -f "$name" ] && is_source "$name"; then
+      echo "$name"
+      return
+    fi
+  done < <(source_candidates "$1")
+  echo "src/${rel%.test.*}.ts"
+}

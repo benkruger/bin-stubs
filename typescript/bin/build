@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib/app.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/app.sh"
+ready
+# shellcheck source=lib/tsconfig.sh
+. "$here/lib/tsconfig.sh"
+# shellcheck source=lib/warnings.sh
+. "$here/lib/warnings.sh"
+
+tsc=node_modules/.bin/tsc
+config="$tmp/shown.json"
+status=0
+app_build || status=1
+if ! "$tsc" --showConfig >"$config" 2>&1; then
+  cat "$config" >&2
+  exit 1
+fi
+project=()
+if [ "${#OTHER_APPS[@]}" -gt 0 ]; then
+  own="$(type_lookup_dir)"
+  jq --arg root "$(pwd -P)" '{extends: ($root + "/tsconfig.json"), include: [],
+    files: [.files[]? | sub("^\\./"; "") | select(. as $f | all($ARGS.positional[]; . as $s | $f | startswith($s + "/") | not))
+      | $root + "/" + .]}
+    + (.compilerOptions | if .composite and .rootDir == null then {compilerOptions: {rootDir: $root}} else {} end)' \
+    "$config" --args "${OTHER_APPS[@]#:(exclude)}" >"$own/tsconfig.json"
+  project=(-p "$own/tsconfig.json")
+fi
+"$tsc" --noEmit --incremental --tsBuildInfoFile "$tmp/build.tsbuildinfo" ${project[@]+"${project[@]}"} || status=1
+tsconfig_loose "$config" "$tsc" || status=1
+
+list_files true
+jq -r '.files[]? | sub("^\\./"; "")' "$config" | LC_ALL=C sort >"$tmp/listed"
+outside="$(printf '%s\n' "${FILES[@]}" | grep -E '\.(tsx?|[mc]ts)$' | LC_ALL=C sort | LC_ALL=C comm -23 - "$tmp/listed")"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  echo "bin/build: $path is outside tsconfig's files, so tsc never checks it" >&2
+  status=1
+done <<<"$outside"
+skipped_declarations "$config" "${FILES[@]}" || status=1
+exit "$status"

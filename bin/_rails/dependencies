@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=../lib/start.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-# shellcheck source=../lib/newest.sh
-. "$here/../lib/newest.sh"
-
-echo "  → updating gems (bundle update --all)"
-newest gem_ranges Gemfile.lock Gemfile bundle update --all

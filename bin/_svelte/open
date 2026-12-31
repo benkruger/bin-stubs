@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-# shellcheck source=../lib/start.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/start.sh"
-toolchain_ready
-packages_check "$root"
-# shellcheck source=../lib/open.sh
-. "$here/../lib/open.sh"
-open_dev_server "$root" "$@"
