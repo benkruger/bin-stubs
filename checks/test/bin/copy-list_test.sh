@@ -7,18 +7,18 @@ load copy_list
 copy_list_tree() {
   local repo="$1" dir
   for dir in bin python/bin python/tests/bin rust/bin local/bin checks/bin checks/test python/.claude/rules .claude/rules .claude/hooks \
-    .claude/skills/tune-ci/notes .claude/skills/prime; do
+    .claude/skills/tune-ci/notes .claude/skills/prime data; do
     mkdir -p "$repo/$dir"
   done
   printf '# Prime\n' >"$repo/.claude/skills/prime/SKILL.md"
   cp "$BIN_STUBS/bin/copy-list" "$repo/bin/copy-list"
   printf '%s\n' '#!/usr/bin/env bash' >"$repo/bin/ci"
   for dir in python/bin/ci python/bin/lint python/tests/bin/ci_test.sh rust/bin/ci rust/bin/lint local/bin/ci checks/bin/ci checks/test/run \
-    .claude/hooks/require-bin; do
+    .claude/hooks/require-bin bin/migrate python/bin/migrate; do
     cp "$repo/bin/ci" "$repo/$dir"
   done
   printf '%s\n' '#!/usr/bin/env bash' 'OUTPUT_DIRS=(dist .venv)' >"$repo/checks/bin/guards"
-  chmod +x "$repo"/{bin/ci,python/bin/ci,python/bin/lint,rust/bin/ci,rust/bin/lint} "$repo"/checks/{bin/ci,bin/guards,test/run} \
+  chmod +x "$repo"/{bin/ci,bin/migrate,python/bin/ci,python/bin/lint,python/bin/migrate,rust/bin/ci,rust/bin/lint} "$repo"/checks/{bin/ci,bin/guards,test/run} \
     "$repo/.claude/hooks/require-bin"
   printf '# Skill\n' >"$repo/.claude/skills/tune-ci/SKILL.md"
   printf '# More\n' >"$repo/.claude/skills/tune-ci/notes/more.md"
@@ -26,6 +26,8 @@ copy_list_tree() {
   printf '# Rule\n' >"$repo/.claude/rules/work-loop.md"
   printf '# Own\n' >"$repo/.claude/rules/bin-stubs-own.md"
   printf '# Python\n' >"$repo/python/.claude/rules/python-standards.md"
+  printf '# Data\n' >"$repo/.claude/rules/data-standards.md"
+  printf 'SELECT 1;\n' >"$repo/data/release.sql"
   printf '# Readme\n' | tee "$repo/README.md" >"$repo/python/README.md"
   printf 'check\n' >"$repo/checks/pin"
   rm "$repo/.gitattributes"
@@ -49,30 +51,35 @@ test_copy_list() {
   grep -qxE 'bin-stubs [0-9a-f]{12}' <(sed -n 1p "${LAST_LOG}") || die "the list's first line names no commit: $(sed -n 1p "${LAST_LOG}")"
   want="$(printf '%s\n' \
     "x${tab}every${tab}.claude/hooks/require-bin${tab}.claude/hooks/require-bin" \
+    "-${tab}data${tab}.claude/rules/data-standards.md${tab}.claude/rules/data-standards.md" \
     "-${tab}python${tab}.claude/rules/python-standards.md${tab}python/.claude/rules/python-standards.md" \
     "-${tab}every${tab}.claude/rules/work-loop.md${tab}.claude/rules/work-loop.md" \
     "-${tab}every${tab}.claude/skills/tune-ci/SKILL.md${tab}.claude/skills/tune-ci/SKILL.md" \
     "-${tab}every${tab}.claude/skills/tune-ci/notes/more.md${tab}.claude/skills/tune-ci/notes/more.md" \
     "x${tab}every${tab}bin/ci${tab}bin/ci" \
+    "x${tab}data${tab}bin/migrate${tab}bin/migrate" \
     "x${tab}every${tab}checks/bin/ci${tab}checks/bin/ci" \
     "x${tab}every${tab}checks/bin/guards${tab}checks/bin/guards" \
     "x${tab}python${tab}python/bin/ci${tab}python/bin/ci" \
     "x${tab}python${tab}python/bin/lint${tab}python/bin/lint" \
+    "x${tab}python${tab}python/bin/migrate${tab}python/bin/migrate" \
     "x${tab}rust${tab}rust/bin/ci${tab}rust/bin/ci" \
     "x${tab}rust${tab}rust/bin/lint${tab}rust/bin/lint")"
   assert_eq "$(copy_list_rows)" "$want" "the list of a small tree"
   sum="$(shasum -a 256 "$repo/checks/bin/guards")"
   grep -q "^${sum%% *}${tab}x${tab}every${tab}checks/bin/guards${tab}" "${LAST_LOG}" || die "the list holds the wrong hash for checks/bin/guards"
 
+  expect_ok "$repo/bin/copy-list" python data
+  assert_eq "$(copy_list_rows)" "$(grep -v "${tab}rust${tab}" <<<"$want")" "the list for a Python repo with a data folder"
   expect_ok "$repo/bin/copy-list" python
-  assert_eq "$(copy_list_rows)" "$(grep -v "${tab}rust${tab}" <<<"$want")" "the list for a Python repo"
+  assert_eq "$(copy_list_rows)" "$(grep -vE "${tab}(rust|data)${tab}|/migrate$" <<<"$want")" "the list for a Python repo with none"
   run_log "$repo/bin/copy-list" cobol
   assert_rc 2 "bin/copy-list for a language it has no scripts for"
   assert_eq "$(cat "${LAST_LOG}")" \
-    "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are python rust" "what it said"
+    "usage: bin/copy-list [--settings | --attributes | --ignore] [name...]; the names are python rust data" "what it said"
 
-  guarded="$(printf '%s\n' .claude/hooks/require-bin '.claude/skills/tune-ci/**' bin/ci \
-    checks/bin/ci checks/bin/guards python/bin/ci python/bin/lint rust/bin/ci rust/bin/lint)"
+  guarded="$(printf '%s\n' .claude/hooks/require-bin '.claude/skills/tune-ci/**' bin/ci bin/migrate \
+    checks/bin/ci checks/bin/guards python/bin/ci python/bin/lint python/bin/migrate rust/bin/ci rust/bin/lint)"
   expect_ok "$repo/bin/copy-list" --attributes
   assert_eq "$(cat "${LAST_LOG}")" "${guarded//$'\n'/ linguist-vendored$'\n'} linguist-vendored" \
     "the lines a repo's .gitattributes must hold"
@@ -86,7 +93,7 @@ test_copy_list() {
   want="$(
     printf 'Bash(git commit *)\n'
     printf '%s\n' "$guarded" checks/copy-list .gitattributes .claude/settings.json .claude/settings.local.json |
-      grep -v '^rust/' |
+      grep -vE '^rust/|/migrate$' |
       sed -e 'p' -e 's|^|.worktrees/*/|' | sed -e 's|^|Edit(/|' -e 's|$|)|'
   )"
   assert_eq "$(jq -r '.permissions.deny[]' "${LAST_LOG}")" "$want" "the edits a repo's settings must deny"

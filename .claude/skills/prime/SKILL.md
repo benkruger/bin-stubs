@@ -74,7 +74,8 @@ Changes nothing.
    starts with `stop` is something bin-stubs has no answer for.
 2. The languages are the words after the app names under `## apps`. Each
    `bin/copy-list` call below takes them, as in `bin/copy-list python
-   rails`. With no app, it takes `shell`.
+   rails`. With no app, it takes `shell`. Add `data` when the repo or an
+   app has a `data/release.sql`.
 3. Read the repo's own gate: each taken script, the scripts in its
    manifests, its `Makefile` or task files, and each `hook:` and `ci:`
    file the survey names. List every check the repo runs today. Beside
