@@ -1,14 +1,28 @@
 # bin-stubs
 
+This repo makes the scripts, checks, rules and commands that other repos run.
+
+## What Matters
+
+- Build for thousands of ordinary repos, not for this one.
+- A check that fails clean code is a worse bug than one that misses a rare
+  mistake.
+
+## Where Things Are
+
+- Each language folder, such as `rails/`, is a tiny real app. Its `bin/` is
+  what a repo in that language gets. The `bin/` in its tests folder tests
+  those scripts, and no repo gets it.
+- `checks/bin/` is the guards every repo gets. `checks/test/` tests them, the
+  root `bin/`, the hooks and the skills, and no repo gets it.
+- `local/` holds the commands, such as `start` and `finish`, and their tests
+  in `local/test/`. They are installed on a computer, and no repo gets them.
+  A repo does get a copy of `app.sh` and `gate.sh` from `local/lib/` in each
+  app; here the apps link to them.
+- `bin/copy-list` prints every file a repo gets. A rule whose name starts
+  with `bin-stubs-` stays here; write any other for the repos that get it.
+
 ## Running Things
 
-- `bin/ci` is this repo's gate. It runs a tiny real app in each language's
-  folder with the tests of that app's scripts, the tests of the commands in
-  `local`, and the `checks` app: the guards and the tests under
-  `checks/test/`.
-- `local/bin/install` puts the commands in `~/.local/bin`; run it again after
-  a change to `local/commands/` or `local/lib/` lands.
-- They need node, uv, ruby with bundler, cargo, cargo-llvm-cov with LLVM's
-  tools, cargo-audit, Xcode, shellcheck, shfmt, markdownlint-cli2, ripgrep,
-  jq and Perl's PPI installed, and each app's packages from
-  `bin/dependencies`.
+- After a change to `local/commands/` or `local/lib/` lands, run
+  `local/bin/install` from the repo root.
