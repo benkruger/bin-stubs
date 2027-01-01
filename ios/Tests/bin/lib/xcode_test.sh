@@ -116,6 +116,11 @@ section_xcode_packages() {
   grep -q '"version" : "2.0.0"' "$app/$resolved" || die "ios dependencies left an Xcode project's package on an older version"
   grep -qF 'requirement = {kind = upToNextMajorVersion; minimumVersion = 2.0.0; }' "$project" ||
     die "ios dependencies left an Xcode project asking for its package's older version"
+  cp "$app/$resolved" "$WORK/locked.keep"
+  rm -rf "$app/.build"
+  expect_ok leaf dependencies --locked
+  expect_ok leaf dependencies --check
+  cmp -s "$app/$resolved" "$WORK/locked.keep" || die "ios dependencies --locked changed Package.resolved"
   stale_pins "$resolved" lint
   cp "$project" "$WORK/pbxproj.pinned"
   perl -pi -e 's|(repositoryURL = ")[^"]*(";)|${1}https://example.com/acme/Other.git$2|' "$project"

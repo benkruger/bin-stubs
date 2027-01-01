@@ -10,6 +10,8 @@ check() {
   fi
 }
 
+locked() { check 2>/dev/null || BUNDLE_FROZEN=true bundle install; }
+
 audit() {
   local log config=()
   log="$(tmp_file)"
@@ -101,6 +103,10 @@ update() {
 case "${1:-}" in
   --check) check ;;
   --audit) audit ;;
+  --locked)
+    toolchain_ready
+    locked
+    ;;
   *)
     toolchain_ready
     update

@@ -13,6 +13,7 @@ enter_main
 check_branch "$branch"
 [ "$branch" != main ] || refuse "unsafe branch name: 'main'"
 message="$(cat)"
+refuse_locked "$branch"
 git rev-parse -q --verify "refs/heads/$branch" >/dev/null || refuse "no branch $branch"
 [ -z "$(git status --porcelain)" ] || refuse "the repo root has uncommitted changes"
 if [ -d ".worktrees/$branch" ]; then

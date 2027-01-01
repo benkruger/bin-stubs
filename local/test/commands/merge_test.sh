@@ -36,6 +36,9 @@ test_merge() {
   save "$repo" "main moved on"
   refused feature "main has moved on since feature started" "a branch main has left behind"
   git -C "$wt" merge -q --no-edit main
+  mkdir "$repo/.worktrees/dependencies"
+  refused feature "main is locked while its packages update" "a branch while packages update"
+  rmdir "$repo/.worktrees/dependencies"
 
   base="$(git -C "$repo" rev-parse HEAD)"
   merges feature "Land the feature."

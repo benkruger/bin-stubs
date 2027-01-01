@@ -85,6 +85,16 @@ check() {
   fi
 }
 
+locked() {
+  ! check 2>/dev/null || return 0
+  if xcode_container; then
+    xcodebuild -resolvePackageDependencies "${XCODE_ARGS[@]}" -onlyUsePackageVersionsFromResolvedFile \
+      -derivedDataPath "$root/.build/xcode-build"
+  else
+    swift package resolve --only-use-versions-from-resolved-file
+  fi
+}
+
 put_back() {
   local at
   for at in ${MANIFESTS[@]+"${!MANIFESTS[@]}"}; do
@@ -147,6 +157,10 @@ update() {
 case "${1:-}" in
   --check) check ;;
   --audit) echo "bin/dependencies: no tool audits Swift packages" ;;
+  --locked)
+    toolchain_ready
+    locked
+    ;;
   *)
     toolchain_ready
     update

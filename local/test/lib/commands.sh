@@ -7,6 +7,7 @@ new_repo() {
   d="$(empty_repo)"
   saying "$d/bin/ci" 'set -euo pipefail' "cd \"\$(dirname \"\$0\")/..\"" 'for check in checks/*; do' \
     "  [ -d \"\$check\" ] || [ ! -x \"\$check\" ] || \"\$check\"" 'done'
+  saying "$d/bin/dependencies"
   saying "$d/bin/_ci-timeout" "case \"\$1\" in" '  --machine) echo this-computer ;;' \
     "  --limit) awk '\$1 == \"this-computer\" { print \$2 }' \"\$2\" ;;" 'esac'
   saying "$d/checks/bin/guards" 'MAX_RULE_LINES=20' 'MAX_RULE_CHARS=2000' 'MAX_RULE_LINE_CHARS=80' \

@@ -16,6 +16,14 @@ check_branch() {
   git check-ref-format --branch "$1" >/dev/null 2>&1 || refuse "unsafe branch name: '$1'"
 }
 
+LOCK=.worktrees/dependencies
+
+refuse_locked() {
+  [ "$1" = dependencies ] || [ ! -d "$LOCK" ] ||
+    refuse "main is locked while its packages update in $LOCK; try again once that folder is gone." \
+      "If the update failed or was stopped, fix it there, then run 'start dependencies'"
+}
+
 pull_upstream() {
   git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1 || return 1
   git pull -q --ff-only || exit

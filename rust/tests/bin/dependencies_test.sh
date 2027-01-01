@@ -59,6 +59,13 @@ EOF
     'package = "base64", version = "(0\.(1[4-9]|[2-9][0-9])|[1-9])' 'path = "kit", version = "0\.1\.0"' '^memchr = "2"' '^ppv-lite86 = "0"' \
     '^http = "[1-9]'
   ranges_match "$app/kit/Cargo.toml" '^ryu = "[1-9]'
+  cp "$app/Cargo.lock" "$WORK/lock.keep"
+  export CI=1 CARGO_HOME="$WORK/cargo-again"
+  expect_ok "$app/bin/dependencies" --locked
+  expect_ok "$app/bin/dependencies" --check
+  perl -pi -e 's/^itoa = .*/itoa = "1"/' "$app/Cargo.toml"
+  expect_fail "$app/bin/dependencies" --locked
+  cmp -s "$app/Cargo.lock" "$WORK/lock.keep" || die "bin/dependencies --locked changed the lockfile"
 }
 
 test_rust_put_back() {

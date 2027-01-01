@@ -84,8 +84,13 @@ test_newest() {
   [[ "$after" =~ ^isarray\ ~2\.0\.0,left-pad\ 1\.0\.0,ms\ \^[2-9][0-9.]*,nanoid\ \^([0-9]+)\.[0-9.]+$ ]] ||
     die "npm packages did not move to their newest version: $after"
   [ "${BASH_REMATCH[1]}" -gt 3 ] || die "nanoid stayed on its old major version: $after"
-  npm_set "dependencies.nanoid=^3.0.0"
   cp "$app/package-lock.json" "$WORK/lock.keep"
+  rm -rf "$app/node_modules"
+  expect_ok "$app/bin/dependencies" --locked
+  expect_ok "$app/bin/dependencies" --check
+  npm_set "dependencies.nanoid=^3.0.0"
+  expect_fail "$app/bin/dependencies" --locked
+  cmp -s "$app/package-lock.json" "$WORK/lock.keep" || die "bin/dependencies --locked changed the lockfile"
   PATH="$stubs:$PATH" expect_fail "$app/bin/dependencies"
   cmp -s "$app/package-lock.json" "$WORK/lock.keep" || die "a failed move to the newest versions changed the lockfile"
   npm_config_registry=http://127.0.0.1:1 npm_config_fetch_retries=0 expect_fail "$app/bin/dependencies"

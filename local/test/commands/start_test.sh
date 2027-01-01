@@ -77,9 +77,45 @@ test_unreadable() {
   local repo
   packaged_repo
   chmod 000 "$repo/web/node_modules/pkg/index.js"
-  refused feature "could not copy ./web/node_modules into .worktrees/feature; branch feature and its worktree exist without it" \
+  refused feature "could not copy ./web/node_modules into .worktrees/dependencies; branch dependencies and its worktree exist without it" \
     "a package it cannot read"
   chmod 644 "$repo/web/node_modules/pkg/index.js"
 }
 
-run_tests test_refusals test_start test_unreadable
+test_update() {
+  say "start lands the newest packages on main and installs them there before it opens a branch"
+  local repo base lock
+  repo="$(new_repo)"
+  lock="$repo/.worktrees/dependencies"
+  saying "$repo/bin/dependencies" "cd \"\$(dirname \"\$0\")/..\"" \
+    "if [ \"\${1:-}\" = --locked ]; then cp packages.lock \"$WORK/installed\"; else cp \"$WORK/newest\" packages.lock; fi"
+  saying "$repo/checks/newest" '! grep -q breaks packages.lock || [ -f fixed.txt ]'
+  echo one | tee "$WORK/newest" >"$repo/packages.lock"
+  save "$repo" packages
+  with_origin "$repo"
+  base="$(git -C "$repo" rev-parse main)"
+  expect_ok at "$repo" start same
+  assert_eq "$(git -C "$repo" rev-parse main)" "$base" "main with nothing to update"
+
+  echo two >"$WORK/newest"
+  expect_ok at "$repo" start newer
+  assert_eq "$(git -C "$repo" rev-parse main^)" "$base" "one commit on main"
+  assert_eq "$(cat "$WORK/installed" "$repo/.worktrees/newer/packages.lock")" $'two\ntwo' "main's packages and the new branch's"
+  assert_eq "$(git -C "$repo-origin" rev-parse main)" "$(git -C "$repo" rev-parse main)" "the push of main"
+  grep -qx -- "- packages.lock: Changed for the newest package versions." <<<"$(git -C "$repo" log -1 --format=%b)" ||
+    die "the update's commit did not name the file it changed"
+
+  echo breaks >"$WORK/newest"
+  : >"$repo/secret.key"
+  printf 'secret.key\n' >>"$repo/.git/info/exclude"
+  refused broken "the package update did not land (above), so main stays locked; fix the code in .worktrees/dependencies" \
+    "an update that breaks the code"
+  grep -q "fails here until it is copied: secret.key" "$LAST_LOG" || die "a failed update did not name the files its worktree lacks"
+  refused broken "main is locked while its packages update in .worktrees/dependencies" "a branch while main is locked"
+  : >"$lock/fixed.txt"
+  expect_ok at "$repo" start dependencies
+  [ -f "$repo/fixed.txt" ] && [ ! -e "$lock" ] || die "start dependencies did not land the fix and unlock main"
+  expect_ok at "$repo" start broken
+}
+
+run_tests test_refusals test_start test_unreadable test_update

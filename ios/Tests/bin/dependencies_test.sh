@@ -103,6 +103,15 @@ EOF
   expect_ok env CI=1 HELD=newest-held "$app/bin/dependencies"
   ranges_match "$app/Package.swift" 'newest-Major", from: "2\.0\.0"' \
     'newest-Held", from: "1\.0\.0"' 'newest-Same", from: "1\.0\.0"'
+  cp "$app/Package.resolved" "$WORK/lock.keep"
+  git -C "$WORK/newest-Same" -c user.email=dep@example.com -c user.name=dep commit -q --allow-empty -m newer
+  git -C "$WORK/newest-Same" tag 1.3.0
+  rm -rf "$app/.build"
+  expect_ok env CI=1 "$app/bin/dependencies" --locked
+  expect_ok "$app/bin/dependencies" --check
+  cmp -s "$app/Package.resolved" "$WORK/lock.keep" || die "bin/dependencies --locked changed Package.resolved"
+  perl -pi -e 's/("revision"\s*:\s*")[0-9a-f]+/${1}0000000000000000000000000000000000000000/' "$app/Package.resolved"
+  expect_fail env CI=1 "$app/bin/dependencies" --locked
 }
 
 test_ios_audit() {

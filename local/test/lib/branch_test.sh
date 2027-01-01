@@ -25,6 +25,16 @@ test_enter_main() {
   assert_rc 1 "a command outside a repo"
 }
 
+test_refuse_locked() {
+  say "the folder packages update in locks main for every branch but its own"
+  expect_ok in_branch "$WORK" refuse_locked feature
+  mkdir -p "$WORK/.worktrees/dependencies"
+  expect_ok in_branch "$WORK" refuse_locked dependencies
+  run_log in_branch "$WORK" refuse_locked feature
+  assert_rc 1 "a branch while main is locked"
+  grep -q "main is locked while its packages update in .worktrees/dependencies" "$LAST_LOG" || die "the refusal did not name the lock"
+}
+
 test_pull_upstream() {
   say "a pull takes what the upstream has and stops the script when it cannot"
   local repo behind="$WORK/behind"
@@ -41,4 +51,4 @@ test_pull_upstream() {
   [ "$LAST_RC" -ne 0 ] || die "a pull that failed did not stop the script"
 }
 
-run_tests test_check_branch test_enter_main test_pull_upstream
+run_tests test_check_branch test_enter_main test_refuse_locked test_pull_upstream

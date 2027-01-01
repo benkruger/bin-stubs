@@ -26,6 +26,8 @@ check() {
   fi
 }
 
+locked() { check 2>/dev/null || npm ci; }
+
 audit() {
   local log
   log="$(tmp_file)"
@@ -109,6 +111,10 @@ update() {
 case "${1:-}" in
   --check) check ;;
   --audit) audit ;;
+  --locked)
+    toolchain_ready
+    locked
+    ;;
   *)
     toolchain_ready
     update

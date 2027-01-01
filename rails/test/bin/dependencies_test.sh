@@ -37,6 +37,13 @@ EOF
     "^gem 'rack', '~> ([3-9]|[1-9][0-9])\." "^gem 'rake', '12\.3\.3'" "^gem 'tilt', '>= 1\.0'" \
     '^gem "thor", "~> [0-9.]+", require: false' "^gem 'tzinfo', '~> "
   ranges_match "$app/Gemfile.lock" '^    rake \(12\.3\.3\)'
+  cp "$app/Gemfile.lock" "$WORK/lock.keep"
+  export CI=1 BUNDLE_PATH="$WORK/gems-again"
+  expect_ok "$app/bin/dependencies" --locked
+  expect_ok "$app/bin/dependencies" --check
+  printf "gem 'mini_mime'\n" >>"$app/Gemfile"
+  expect_fail "$app/bin/dependencies" --locked
+  cmp -s "$app/Gemfile.lock" "$WORK/lock.keep" || die "bin/dependencies --locked changed the lockfile"
 }
 
 test_gem_put_back() {
