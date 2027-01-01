@@ -9,6 +9,7 @@ for dir in */bin/ci; do
     *) languages+=("${dir%%/*}") ;;
   esac
 done
+[ ! -f data/release.sql ] || languages+=(data)
 
 is_language() { [[ " ${languages[*]} " == *" $1 "* ]]; }
 
@@ -22,7 +23,7 @@ esac
 wanted=()
 for arg in "$@"; do
   if ! is_language "$arg"; then
-    echo "usage: bin/copy-list [--settings | --attributes | --ignore] [language...]; the languages are ${languages[*]}" >&2
+    echo "usage: bin/copy-list [--settings | --attributes | --ignore] [name...]; the names are ${languages[*]}" >&2
     exit 2
   fi
   wanted+=("$arg")
@@ -30,12 +31,15 @@ done
 
 selected() { [ "$1" = every ] || [ "${#wanted[@]}" -eq 0 ] || [[ " ${wanted[*]} " == *" $1 "* ]]; }
 
+lands() { selected "${groups[$1]}" && { [[ "${targets[$1]}" != */bin/migrate ]] || selected data; }; }
+
 place() {
   local path="$1"
   TARGET="$path"
   case "$path" in
     checks/bin/*) GROUP=every ;;
     bin/copy-list | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
+    bin/migrate | .claude/rules/data-*.md) GROUP=data ;;
     checks/* | local/* | */[Tt]est*/bin/* | rails/bin/rails | README.md | CLAUDE.md | .gitattributes | .gitignore | .apps | .languages | .ci-knobs | .claude/settings.json) GROUP=own ;;
     */bin/*)
       GROUP="${path%%/*}"
@@ -82,7 +86,7 @@ done < <(printf '%s\n' "${targets[@]}" | LC_ALL=C sort | uniq -d)
 guarded() {
   local i target
   for i in "${!targets[@]}"; do
-    selected "${groups[$i]}" || continue
+    lands "$i" || continue
     target="${targets[$i]}"
     case "$target" in
       .claude/rules/*) continue ;;
@@ -125,7 +129,7 @@ i=0
 while IFS= read -r sum; do
   mode=-
   [ ! -x "${sources[$i]}" ] || mode=x
-  if selected "${groups[$i]}"; then
+  if lands "$i"; then
     printf '%s\t%s\t%s\t%s\t%s\n' "${sum%% *}" "$mode" "${groups[$i]}" "${targets[$i]}" "${sources[$i]}"
   fi
   i=$((i + 1))

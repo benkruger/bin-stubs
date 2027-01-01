@@ -15,4 +15,5 @@ Each Python source has a twin test.
   the rest.
 - A Django migration needs no twin and keeps Django's first line.
 - A limit uses `pytest.mark.timeout(n)`.
-<!-- audited: 9dff1d4010a2 -->
+- Patch a name where the code under test looks it up.
+<!-- audited: 2a390c845a7c -->

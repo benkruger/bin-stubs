@@ -471,10 +471,13 @@ EOF
 }
 
 ships_findings() {
-  local root="$1" lang script
+  local root="$1" lang script rule
   for lang in "${LANGUAGES[@]}"; do
     for script in ci format lint build test; do
       [ -x "$root/$lang/bin/$script" ] || echo "$lang bin/$script is not executable"
+    done
+    for rule in standards patterns; do
+      [ -f "$root/$lang/.claude/rules/$lang-$rule.md" ] || echo "$lang has no $lang-$rule.md"
     done
     grep -q '^run_ci "\$@"$' "$root/$lang/bin/ci" || echo "$lang ci does not end in run_ci"
   done
@@ -493,6 +496,9 @@ ships_findings() {
     [ -x "$root/$lang/bin/open" ] || echo "$lang bin/open is not executable"
     [ -x "$root/$lang/bin/qa" ] || echo "$lang bin/qa is not executable"
   done
+  for lang in rails python typescript javascript rust; do
+    [ -x "$root/$lang/bin/migrate" ] || echo "$lang bin/migrate is not executable"
+  done
   for lang in typescript svelte javascript python rails; do
     grep -q '/lib/sources\.sh"$' "$root/$lang/bin/test" || echo "$lang test does not source lib/sources.sh"
     ! grep -q '^is_source() {' "$root/$lang/bin/test" || echo "$lang test keeps its own is_source"
@@ -507,19 +513,20 @@ test_scripts_ship() {
   for lang in "${LANGUAGES[@]}" checks local; do
     mkdir -p "$plant/$lang"
     clone_dir "$BIN_STUBS/$lang/bin" "$plant/$lang/bin"
+    [ ! -d "$BIN_STUBS/$lang/.claude" ] || clone_dir "$BIN_STUBS/$lang/.claude" "$plant/$lang/.claude"
     mkdir "$plant/$lang/test"
     [ "$lang" = rust ] || ln -s ../../local/test/harness "$plant/$lang/test/harness"
   done
   chmod -x "$plant/rust/bin/lint" "$plant/rails/bin/qa" "$plant/typescript/bin/open" "$plant/local/bin/dependencies"
   grep -v '^run_ci ' "$BIN_STUBS/shell/bin/ci" >"$plant/shell/bin/ci"
   grep -v '/lib/sources\.sh"$' "$BIN_STUBS/python/bin/test" >"$plant/python/bin/test"
-  rm "$plant/svelte/bin/lib/gate.sh"
+  rm "$plant/python/bin/migrate" "$plant/svelte/bin/lib/gate.sh" "$plant/javascript/.claude/rules/javascript-patterns.md"
   cp "$BIN_STUBS/local/lib/gate.sh" "$plant/svelte/bin/lib/gate.sh"
-  want=$(printf '%s\n' "rust bin/lint is not executable" "shell ci does not end in run_ci" \
+  want=$(printf '%s\n' "javascript has no javascript-patterns.md" "rust bin/lint is not executable" "shell ci does not end in run_ci" \
     "local bin/dependencies is not executable" \
     "svelte/bin/lib/gate.sh is not a symlink to local/lib/gate.sh" \
     "rust has no symlink to local/test/harness in its tests folder" "typescript bin/open is not executable" "rails bin/qa is not executable" \
-    "python test does not source lib/sources.sh")
+    "python bin/migrate is not executable" "python test does not source lib/sources.sh")
   assert_eq "$(ships_findings "$plant")" "$want" "planted scripts"
 }
 
