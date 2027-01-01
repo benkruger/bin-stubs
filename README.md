@@ -90,6 +90,7 @@ own message. Write each message to a file first, in
 | `bin/open <app>` | Starts a web app and opens it in the browser |
 | `bin/qa <app>` | Runs a web app's end-to-end tests |
 | `bin/query "<sql>"` | Reads the database, and can change nothing |
+| `bin/migrate <app>` | Applies the changes in `data/` to your database |
 
 `bin/ci` prints one line for each app:
 
@@ -97,12 +98,34 @@ own message. Write each message to a file first, in
 - **FAIL**: what to fix is printed above.
 - **SKIP**: nothing changed since it last passed.
 
+## Rules
+
+A repo also gets short rules for the coding agent: how to work with you, how
+to write each language well and how to change the database.
+
+## Database
+
+A repo on Postgres can keep its database changes as plain SQL in `data/`, at
+its top or in one app:
+
+```text
+data/release-ddl.sql    schema changes waiting to ship
+data/release-dml.sql    data changes waiting to ship
+data/release.sql        runs those two
+data/structure.sql      the schema today
+```
+
+Set `PGDATABASE` to your database, then run `bin/migrate <app>`. It works for
+Rails, Python, TypeScript, JavaScript and Rust, and refuses a database on
+another computer. Your own deploy ships the release.
+
 ## Layout
 
 ```text
 bin/       runs each app's scripts
 rails/     a tiny real Rails app, with its scripts in bin/
 ...        the same for each other language
+data/      database changes, as SQL files
 checks/    the checks that cover the whole repo
 local/     the commands: start, commit, finish and the rest
 .apps      lists the apps

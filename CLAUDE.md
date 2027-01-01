@@ -15,12 +15,15 @@ This repo makes the scripts, checks, rules and commands that other repos run.
   those scripts, and no repo gets it.
 - `checks/bin/` is the guards every repo gets. `checks/test/` tests them, the
   root `bin/`, the hooks and the skills, and no repo gets it.
+- `data/` is the empty start of a repo's database changes. It has no scripts
+  or tests: each server language's `bin/migrate` runs it.
 - `local/` holds the commands, such as `start` and `finish`, and their tests
   in `local/test/`. They are installed on a computer, and no repo gets them.
   A repo does get a copy of `app.sh` and `gate.sh` from `local/lib/` in each
   app; here the apps link to them.
 - `bin/copy-list` prints every file a repo gets. A rule whose name starts
-  with `bin-stubs-` stays here; write any other for the repos that get it.
+  with `bin-stubs-` stays here; one that starts with `data-` goes only to a
+  repo with a `data/` folder; write any other for the repos that get it.
 
 ## Running Things
 
