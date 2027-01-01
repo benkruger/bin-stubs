@@ -12,8 +12,8 @@ Write code this way.
 - Write no nil check, fallback or rescue for a value that must be there;
   check outside input once, where it comes in.
 - Fix a wrong value where it is made.
-- Give each job one home; extend it instead of writing a second.
-- Write the shortest code that does the job.
+- Put the repo and branch in the name of a path or database two worktrees
+  would share, and take a free port.
 - Pass data explicitly, with no magic lookup.
 - Pick a default record by a meaningful attribute, never the first or
   last.
@@ -22,4 +22,4 @@ Write code this way.
   and delete branches left unreachable.
 - Store null for an absent optional, never an empty string to satisfy
   NOT NULL; fix the schema or give a real value.
-<!-- audited: 650633668059 -->
+<!-- audited: fcea162b65b2 -->
