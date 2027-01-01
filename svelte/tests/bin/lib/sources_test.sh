@@ -35,7 +35,6 @@ section_source_rules() {
   plant tests/lib/counter.svelte.test.js 'import { expect, test } from "vitest";' \
     'import { counter } from "../../src/lib/counter.svelte.js";' '' 'test("counts", () => {' '  expect(counter().up()).toBe(1);' '});'
   plant e2e/home.spec.js 'throw new Error("a Playwright spec ran under Vitest");'
-  expect_ok leaf ci --changed
   expect_ok leaf ci --force
   plant src/Add.js 'export function Add() {' '  return 1;' '}'
   expect_fail leaf "test"

@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 
-KNOBS=(BIN_KNOB_APPS BIN_KNOB_FILES BIN_KNOB_STEPS BIN_KNOB_BATCHES BIN_KNOB_TOOLS)
-
-untuned() {
-  local name drop=()
-  for name in "${KNOBS[@]}"; do
-    drop+=(-u "$name")
-  done
-  env "${drop[@]}" "$@"
-}
+untuned() { env -u BIN_KNOB_APPS -u BIN_KNOB_FILES "$@"; }
 
 on_cpus() {
   local stub="$1"

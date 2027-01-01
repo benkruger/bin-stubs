@@ -57,7 +57,7 @@ run_sections() {
   stop_spin "✓"
 }
 
-unset FLOW_CHECKED_APP
+unset FLOW_CHECKED_APP BIN_PROGRESS
 start_work
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv}"
 export XDG_CACHE_HOME="$WORK/cache"

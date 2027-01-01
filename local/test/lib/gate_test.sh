@@ -101,7 +101,10 @@ warned() { grep -q careful "$1"; }
 run_ci "$@"
 EOF
   gate_script "$app/bin/build" <<<'echo careful'
-  expect_fail "$app/bin/ci"
+  mkdir "$WORK/progress"
+  expect_fail env BIN_PROGRESS="$WORK/progress" "$app/bin/ci"
+  assert_eq "$(cd "$WORK/progress" && grep . ./* | tr '\n' ' ')" \
+    "./audit:✓ ./build:✗ ./format:✓ ./lint:✗ ./test:✓ " "the steps a ci with two failing steps showed"
   assert_eq "$(tail -n +2 "${LAST_LOG}")" "bin/ci: [1/4] format ✓
 bin/ci: [2/4] lint ✗
 bin/ci: [3/4] build ✗
@@ -214,22 +217,18 @@ test_steps_stop() {
   stopped_clean "an app's ci" INT "$home" 12 env TMPDIR="$home" "$app/bin/ci"
 }
 
-test_knob_steps() {
-  say "an app's ci takes steps at once from its knob"
-  local repo app ran limit step
+test_steps_at_once() {
+  say "an app's ci runs its four steps at once"
+  local repo app ran step
   gate_app
   export RUNNING="$WORK/steps-running"
   mkdir "$RUNNING"
   for step in format lint build test; do
     counting_tool "$app/bin/$step"
   done
-  for limit in 1 2; do
-    rm -f "$RUNNING.counts"
-    expect_ok env BIN_KNOB_STEPS="$limit" "$app/bin/ci" --force
-    assert_eq "$(most_at_once)" "$limit" "the most steps ran at once with the knob at $limit"
-    assert_eq "$(wc -l <"$RUNNING.counts" | tr -d ' ')" 4 "the steps that ran with the knob at $limit"
-  done
+  expect_ok "$app/bin/ci" --force
+  assert_eq "$(most_at_once)" 4 "the most steps that ran at once"
   unset RUNNING
 }
 
-run_tests test_gate test_gate_changed test_gate_scripts test_gate_red test_edited_run test_root_hash test_hash_places test_hash_links test_gate_audit test_steps_stop test_knob_steps
+run_tests test_gate test_gate_changed test_gate_scripts test_gate_red test_edited_run test_root_hash test_hash_places test_hash_links test_gate_audit test_steps_stop test_steps_at_once

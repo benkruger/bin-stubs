@@ -21,7 +21,7 @@ section_source_rules() {
     said "bin/test: script/${named}_test.rb $outside" "test passed a test file that never runs"
   done
   unsaid "vendor/gem" "test failed a test file under vendor/"
-  expect_fail leaf ci --changed
+  expect_fail leaf ci --changed --test
   said "_test.rb $outside" "ci --changed passed a test file that never runs"
   put_back
   ruby_file "$app/script/checkout_test.rb" 'class CheckoutTest < Split::AbTest' 'end'
@@ -30,7 +30,7 @@ section_source_rules() {
   ruby_file "$app/config/initializers/ab_test.rb" 'Rails.application.config.x.ab_test = true'
   expect_ok leaf "test"
   expect_ok leaf "test" app/models/ab_test.rb
-  expect_ok leaf ci --changed
+  expect_ok leaf ci --changed --test
 }
 
 run_sections source_rules

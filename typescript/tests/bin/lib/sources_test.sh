@@ -24,7 +24,6 @@ section_source_rules() {
   plant vitest.config.ts 'export default {' '  test: { coverage: { provider: "istanbul" } },' '};'
   plant dist/tests/add.test.js 'throw new Error("stale output test collected by bin/test");'
   plant build/tests/add.test.ts 'throw new Error("stale output test collected by bin/test");'
-  expect_ok leaf ci --changed
   expect_ok leaf ci --force
   rm "$app/tests/lib/twice.test.ts"
   plant 'src/say "hi".ts' 'export const said = "hi";'

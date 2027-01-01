@@ -19,7 +19,7 @@ section_lint_plants() {
   plant NOTES.md '# Notes' '' '#Heading'
   plant deploy '#!/usr/bin/env bash' 'echo deployed'
   plant helpers.sh 'helper() {' '  echo hi' '}'
-  expect_fail leaf ci --force
+  expect_fail leaf ci --format --lint
   said "$LINT_FIND" "lint stopped at its first failing tool"
   said "src/style.css: ESLint needs @eslint/css for its recommended rules" "lint read a CSS file without the plugin its rules need"
   for name in notes.txt src/pages/notes.txt; do

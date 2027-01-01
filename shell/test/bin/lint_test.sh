@@ -37,14 +37,7 @@ EOF
   run_log on_cpus "$stub" "$app/bin/lint"
   assert_rc 1 "shell bin/lint with one batch that exits 1 and one that exits 2"
   assert_eq "$(LC_ALL=C sort "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" "what shell bin/lint printed"
-  fake_cpus "$stub" 1
-  rm -r "$MEET"
-  mkdir "$MEET"
-  run_log on_cpus "$stub" BIN_KNOB_BATCHES=2 "$app/bin/lint"
   unset MEET
-  assert_rc 1 "shell bin/lint on one core with its batches knob at 2"
-  assert_eq "$(LC_ALL=C sort "${LAST_LOG}")" "$(printf 'checked %s\n' aa add bb cc dd test/add_test.sh test/run)" \
-    "what shell bin/lint printed with its batches knob at 2"
 }
 
 test_lint_own_copy() {

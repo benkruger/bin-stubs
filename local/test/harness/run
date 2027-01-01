@@ -124,7 +124,15 @@ longest_first() {
 }
 
 : >>"$times"
-while IFS= read -r path; do
+mapfile -t run < <(longest_first "${run[@]}")
+
+files_done() {
+  [ -z "${BIN_PROGRESS:-}" ] ||
+    printf '%d/%d\n' "$(find "$dir" -maxdepth 1 -name '*.took' | wc -l)" "${#run[@]}" >"$BIN_PROGRESS/test"
+}
+
+files_done
+for path in "${run[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge "${BIN_KNOB_FILES:-$(getconf _NPROCESSORS_ONLN)}" ]; do
     sleep 0.1
   done
@@ -134,13 +142,14 @@ while IFS= read -r path; do
     log="$dir/${path//\//_}"
     "./$path" >"$log" 2>&1 </dev/null || rc=$?
     printf '%s %s\n' "$((SECONDS - began))" "$path" >"$log.took"
+    files_done
     if [ "$rc" -ne 0 ]; then
       cat "$log"
       echo "bin/test: $path failed"
       : >"$dir/failed"
     fi
   ) &
-done < <(longest_first "${run[@]}")
+done
 wait
 [ "$wanted" != --all ] || cat "$dir"/*.took >"$times"
 [ ! -e "$dir/failed" ] || exit 1

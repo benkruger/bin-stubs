@@ -194,14 +194,15 @@ same code twice inside one app is.
 
 ### Tuned to the computer it runs on
 
-- Five settings say how many things run at once: `apps`, a shell app's test
-  `files`, the four `steps`, the `batches` a script hands its tool, and the
-  `tools` one step starts. Each has a formula on the CPU count, so a computer
-  nobody tuned still runs.
-- `tune` finds the fastest values for one computer. It copies the repo
-  to a temp folder with no sentinels, runs the whole `bin/ci` there at each
-  setting, prints every time, and writes that computer's line in
-  `.ci-knobs`, as in `200854e0c7cd files=27 steps=4`. Commit the file.
+- Two settings say how many things run at once: `apps`, and the test `files`
+  of a shell app. Each has a formula on the CPU count, so a computer nobody
+  tuned still runs.
+- `tune` finds the fastest values for one computer in at most four runs. It
+  copies the repo to a temp folder, builds every app once, then times the
+  whole `bin/ci` there at the formulas, at half as many apps, at half as many
+  again, and at half as many test files. It keeps the formulas unless another
+  run is over 10% faster, and writes that computer's line in `.ci-knobs`, as
+  in `200854e0c7cd apps=4 files=18`. Commit the file.
 - A setting comes from `BIN_KNOB_<NAME>` in the environment first, then the
   computer's line, then the formula. Another computer's line is ignored.
 - Run `tune` on a new repo, on a computer with no line, and when
@@ -440,8 +441,9 @@ in.
 
 ## Reading a failure
 
-- On a terminal, `bin/ci` keeps one line of how many apps are done while it
-  runs.
+- On a terminal, `bin/ci` shows a row for each app while it runs: each step
+  with ✓ or ✗ as it ends, the check for unsafe packages as `audit`, and the
+  app's result once it is done.
 - SKIP means everything the app's steps read is the same as on its last green
   run.
 - A failing step prints its tool's own output. Change the code it flags; each

@@ -15,7 +15,7 @@ list_files node_script
 
 checked="$(tmp_dir)"
 mkdir "$checked/refused"
-jobs="${BIN_KNOB_BATCHES:-$(getconf _NPROCESSORS_ONLN)}"
+jobs="$(getconf _NPROCESSORS_ONLN)"
 check_every() {
   local i
   for ((i = $1; i < ${#FILES[@]}; i += jobs)); do

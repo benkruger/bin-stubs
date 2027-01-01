@@ -12,7 +12,6 @@ read_paths "$@"
 rubocop_command
 [ "$ALL_FILES" -eq 0 ] || RUBOCOP+=(--except Layout)
 { run_quiet "rails (brakeman)" bundle exec brakeman --quiet --no-pager --exit-on-warn --exit-on-error || : >"$tmp/failed"; } >"$tmp/brakeman" &
-[ "${BIN_KNOB_TOOLS:-0}" -ne 1 ] || wait
 if [ "${#FILES[@]}" -gt 0 ] || [ "$ALL_FILES" -eq 1 ]; then
   run_quiet "rails (rubocop)" "${RUBOCOP[@]}" || : >"$tmp/failed"
 fi

@@ -38,12 +38,24 @@ tree_hash() {
   git hash-object --stdin <<<"$tree $linked ${TOOLCHAIN_VERSION:-}"
 }
 
+show_progress() { [ -z "${BIN_PROGRESS:-}" ] || printf '%s\n' "$2" >"$BIN_PROGRESS/$1"; }
+
 start_job() {
   local name="$1" rc=0
   shift
+  show_progress "$name" ""
   (
     trap : TERM
     "$@" >"$tmp/$name.log" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ] && [ "$name" != audit ] && warned "$tmp/$name.log"; then
+      echo "bin/ci: step '$name' printed a warning (above); a warning fails the gate" >>"$tmp/$name.log"
+      rc=1
+    fi
+    if [ "$rc" -eq 0 ]; then
+      show_progress "$name" ✓
+    else
+      show_progress "$name" ✗
+    fi
     echo "$rc" >"$tmp/$name.rc"
   ) &
 }
@@ -78,9 +90,6 @@ test_app() {
 run_steps() {
   local step rc at=0 failed=()
   for step in "${STEPS[@]}"; do
-    while [ "$(jobs -rp | wc -l)" -ge "${BIN_KNOB_STEPS:-4}" ]; do
-      sleep 0.1
-    done
     case "$step" in
       format) start_job format "$here/format" ${FIX[@]+"${FIX[@]}"} ${NAMED[@]+"${NAMED[@]}"} ;;
       lint) start_job lint "$here/lint" ${NAMED[@]+"${NAMED[@]}"} ;;
@@ -93,10 +102,6 @@ run_steps() {
   for step in "${STEPS[@]}"; do
     at=$((at + 1))
     read -r rc <"$tmp/$step.rc"
-    if [ "$rc" -eq 0 ] && warned "$tmp/$step.log"; then
-      echo "bin/ci: step '$step' printed a warning (above); a warning fails the gate" >>"$tmp/$step.log"
-      rc=1
-    fi
     if [ "$rc" -eq 0 ]; then
       echo "bin/ci: [$at/${#STEPS[@]}] $step ✓"
     else

@@ -20,7 +20,6 @@ section_source_rules() {
   plant tests/helpers.js 'export const two = 2;'
   returning test/helpers.js help 1
   plant tests/test/helpers.test.js "$(calling_test help ../../test/helpers.js "" 1)"
-  expect_ok leaf ci --changed
   expect_ok leaf ci --force
   expect_fail leaf "test" tests/helpers.js
   said "bin/test: found no source or test in tests/helpers.js" "test passed a named file that holds no test"

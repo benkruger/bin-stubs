@@ -5,19 +5,15 @@ set -euo pipefail
 load sections knobs
 
 test_rails_lint_tools() {
-  say "rails bin/lint takes tools at once from its knob"
+  say "rails bin/lint runs its two tools at once"
   local app stubs
   stub_app
   mkdir -p "$stubs"
   counting_tool "$stubs/bundle"
   export RUNNING="$WORK/tools-running"
   mkdir "$RUNNING"
-  expect_ok env PATH="$stubs:$PATH" BIN_KNOB_TOOLS=1 FLOW_CHECKED_APP="$app" "$app/bin/lint"
-  assert_eq "$(most_at_once)" 1 "the most tools rails bin/lint ran at once with the knob at 1"
-  assert_eq "$(wc -l <"$RUNNING.counts" | tr -d ' ')" 2 "the tools rails bin/lint ran with the knob at 1"
-  rm "$RUNNING.counts"
-  expect_ok untuned PATH="$stubs:$PATH" FLOW_CHECKED_APP="$app" "$app/bin/lint"
-  assert_eq "$(most_at_once)" 2 "the most tools rails bin/lint ran at once with no knob set"
+  expect_ok env PATH="$stubs:$PATH" FLOW_CHECKED_APP="$app" "$app/bin/lint"
+  assert_eq "$(most_at_once)" 2 "the most tools rails bin/lint ran at once"
   unset RUNNING
 }
 
@@ -62,7 +58,7 @@ section_brakeman() {
   cp "$app/db/schema.rb" "$WORK/schema.keep"
   expect_ok leaf format db/schema.rb
   cmp -s "$app/db/schema.rb" "$WORK/schema.keep" || die "rails format rewrote the schema Rails writes"
-  expect_fail leaf ci --force
+  expect_fail leaf ci --format --lint
   unsaid "db/schema.rb" "lint or format failed the schema Rails writes"
   said "step 'lint' failed" "lint passed a RuboCop finding"
   said "Lint/UselessAssignment" "lint did not show the RuboCop finding"

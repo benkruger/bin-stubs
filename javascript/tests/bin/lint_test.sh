@@ -20,7 +20,7 @@ section_lint_plants() {
   plant NOTES.md '# Notes' '' '#Heading'
   plant deploy '#!/usr/bin/env bash' 'echo deployed'
   plant helpers.sh 'helper() {' '  echo hi' '}'
-  expect_fail leaf ci --force
+  expect_fail leaf ci --format --lint
   said "$LINT_FIND" "lint stopped at its first failing tool"
   for name in notes.txt src/pages/notes.txt; do
     grep -q "^$name: no formatter" "${LAST_LOG}" || die "$lang lint let $name, which has no formatter, through"

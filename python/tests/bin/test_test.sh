@@ -82,7 +82,7 @@ section_pairs() {
   expect_ok leaf "test"
   save_all "a source with a _test.py twin"
   rm "$app/src/other.py"
-  expect_fail leaf ci --changed
+  expect_fail leaf ci --changed --test
   said "bin/test: no source for test tests/other_test.py" "ci --changed passed a deleted source whose _test.py twin stays"
 }
 

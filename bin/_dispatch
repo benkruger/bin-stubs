@@ -105,12 +105,54 @@ run_app() {
   IFS= read -r -n 1 -u 9 _
   trap : TERM
   began="$(date +%s)"
-  (cd "$folder" && exec "$@") >"$log" 2>&1 9>&- || rc=$?
+  mkdir "$log.steps"
+  printf '%s\n' "$began" >"$log.began"
+  (cd "$folder" && BIN_PROGRESS="$log.steps" exec "$@") >"$log" 2>&1 9>&- || rc=$?
   printf '%s %s\n' "$rc" "$(($(date +%s) - began))" >"$log.rc"
   printf ' ' >&9
 }
 
 clock() { printf '%dm%02ds\n' "$(($1 / 60))" "$(($1 % 60))"; }
+
+result_of() {
+  local log="$1" rc="$2"
+  if [ "$rc" -ne 0 ]; then
+    echo FAIL
+  elif [ -s "$log" ]; then
+    echo PASS
+  else
+    echo SKIP
+  fi
+}
+
+steps_of() {
+  local step state shown=""
+  for step in format lint build test audit; do
+    [ -f "$1/$step" ] || continue
+    state="$(<"$1/$step")"
+    shown+="$step${state:+ $state}  "
+  done
+  printf '%s\n' "${shown:-running  }"
+}
+
+draw_table() {
+  local i log rc secs row since now finished=0
+  now="$(date +%s)"
+  for i in "${!ran[@]}"; do
+    log="${logs[$i]}"
+    row=waiting
+    if [ -s "$log.rc" ]; then
+      finished=$((finished + 1))
+      read -r rc secs <"$log.rc"
+      row="$(result_of "$log" "$rc") ($(clock "$secs"))"
+    elif [ -s "$log.began" ]; then
+      read -r since <"$log.began"
+      row="$(steps_of "$log.steps")($(clock "$((now - since))"))"
+    fi
+    printf '  %-12s : %s\033[K\n' "${ran[$i]}" "$row"
+  done
+  printf '  %-12s : %d of %d done (%s)\033[K\n' "bin/$script" "$finished" "${#ran[@]}" "$(clock "$((now - began))")"
+}
 
 began="$(date +%s)"
 ran=()
@@ -133,14 +175,11 @@ if [ "${#ran[@]}" -eq 0 ]; then
 fi
 
 while [ -t 1 ] && [ -n "$(jobs -r)" ]; do
-  finished=0
-  for log in "${logs[@]}"; do
-    [ ! -s "$log.rc" ] || finished=$((finished + 1))
-  done
-  printf '\rbin/%s: %d of %d apps done, %s\033[K' "$script" "$finished" "${#ran[@]}" "$(clock "$(($(date +%s) - began))")"
+  draw_table
   sleep 1
+  printf '\033[%dA' "$((${#ran[@]} + 1))"
 done
-[ ! -t 1 ] || printf '\r\033[K'
+[ ! -t 1 ] || printf '\033[J'
 wait
 
 timed=1
@@ -150,15 +189,11 @@ times=()
 for i in "${!ran[@]}"; do
   read -r rc secs <"${logs[$i]}.rc"
   times+=("$secs")
-  results+=(PASS)
-  if [ "$rc" -ne 0 ]; then
-    results[i]=FAIL
-    cat "${logs[$i]}"
-  elif [ ! -s "${logs[$i]}" ]; then
-    results[i]=SKIP
-  else
-    grep 'no sentinel: ' "${logs[$i]}" || true
-  fi
+  results+=("$(result_of "${logs[$i]}" "$rc")")
+  case "${results[$i]}" in
+    FAIL) cat "${logs[$i]}" ;;
+    PASS) grep 'no sentinel: ' "${logs[$i]}" || true ;;
+  esac
   if [ "${results[$i]}" != PASS ] || grep -q '^bin/ci: not timed' "${logs[$i]}"; then
     timed=0
   fi

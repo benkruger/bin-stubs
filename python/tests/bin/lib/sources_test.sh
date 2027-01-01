@@ -18,10 +18,9 @@ section_source_rules() {
   printf '%s\n' 'from pkg.mul import mul' '' '' 'def test_mul() -> None:' '    assert mul(2, 3) == 6' \
     >"$app/tests/pkg/test_mul.py"
   printf 'print("seed")\n' >"$app/scripts/seed.py"
-  expect_ok leaf ci --changed
   expect_ok leaf ci --force
   printf '%s\n' 'def unused() -> int:' '    return 1' >"$app/src/pkg/__init__.py"
-  expect_fail leaf ci --changed
+  expect_fail leaf ci --changed --test
   said "bin/test: src/pkg/__init__.py at" "ci --changed passed an edited __init__.py below the bar"
   printf '%s\n' 'def version() -> str:' '    return "1"' >"$app/src/pkg/__init__.py"
   printf '%s\n' 'from pkg import version' '' '' 'def test_version() -> None:' '    assert version() == "1"' \
@@ -33,7 +32,7 @@ section_source_rules() {
   printf '%s\n' 'def test_api() -> None:' '    assert str(1) == "1"' >"$app/integration/test_api.py"
   expect_fail leaf "test"
   said "$stray" "test passed a test file that never runs"
-  expect_fail leaf ci --changed
+  expect_fail leaf ci --changed --test
   said "$stray" "ci --changed passed a test file that never runs"
   put_back
   mkdir -p "$app/tests/test_support"

@@ -121,12 +121,18 @@ test_interrupt() {
 
 test_progress() {
   mac_only test_progress || return 0
-  say "the dispatcher shows its progress on a terminal"
-  local repo
+  say "on a terminal the dispatcher shows each app waiting, then its steps as they end, then its result"
+  local repo row
   shell_repo
-  saying "$repo/a/bin/ci" 'sleep 1' 'echo ran'
-  expect_ok script -q /dev/null "$repo/bin/ci"
-  grep -q "bin/ci: [0-9] of 3 apps done, 0m0[0-9]s" "${LAST_LOG}" || die "the dispatcher showed no progress on a terminal"
+  saying "$repo/checks/bin/ci"
+  saying "$repo/a/bin/lint" 'echo "a is red"' 'exit 1'
+  saying "$repo/a/bin/test" 'sleep 3'
+  saying "$repo/b/bin/ci" 'sleep 2' 'echo ran'
+  expect_fail script -q /dev/null env BIN_KNOB_APPS=1 "$repo/bin/ci"
+  for row in 'checks +: SKIP \(0m0[0-9]s\)' 'a +: format ✓  lint ✗  build ✓  test  audit ✓  \(0m0[0-9]s\)' 'b +: waiting' \
+    'a +: FAIL \(0m0[0-9]s\)' 'b +: running  \(0m0[0-9]s\)' 'bin/ci +: 2 of 3 done \(0m[0-9]{2}s\)'; do
+    grep -qE "^.*  $row" "${LAST_LOG}" || die "the table never showed: $row"
+  done
 }
 
 test_knob_apps() {

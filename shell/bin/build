@@ -6,4 +6,4 @@ set -euo pipefail
 . "$here/lib/sources.sh"
 
 list_files shell_script
-printf '%s\0' "${FILES[@]}" | xargs -0 -n 1 -P "${BIN_KNOB_BATCHES:-$(getconf _NPROCESSORS_ONLN)}" bash -n
+printf '%s\0' "${FILES[@]}" | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" bash -n
