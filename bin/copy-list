@@ -36,7 +36,7 @@ place() {
   case "$path" in
     checks/bin/*) GROUP=every ;;
     bin/copy-list | .claude/rules/bin-stubs-*.md | .claude/skills/prime/*) GROUP=own ;;
-    checks/* | local/* | */[Tt]est*/bin/* | rails/bin/rails | README.md | CLAUDE.md | .gitattributes | .gitignore | .apps | .languages | .ci-knobs | .claude/settings.json) GROUP=own ;;
+    data/*.sql | checks/* | local/* | */[Tt]est*/bin/* | rails/bin/rails | README.md | CLAUDE.md | .gitattributes | .gitignore | .apps | .languages | .ci-knobs | .claude/settings.json) GROUP=own ;;
     */bin/*)
       GROUP="${path%%/*}"
       is_language "$GROUP" || return 1
