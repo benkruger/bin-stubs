@@ -4,8 +4,7 @@ paths:
 ---
 # Error Fixes
 
-Fix an error where its bad request came from; the app never crashes on
-one.
+Fix an error where it starts; the app never crashes on a bad request.
 
 ## The Rule
 
@@ -18,4 +17,6 @@ one.
   tracker.
 - A bad request from our own page: change the page or the action it calls
   so the request stops, before handling the symptom.
-<!-- audited: 5e8a235dedf1 -->
+- Catch an error only where something can be done about it.
+- Retry only what can clear by itself, waiting longer each time.
+<!-- audited: 709075d67b5a -->

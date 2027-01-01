@@ -9,6 +9,8 @@ A test proves real behavior through the public surface.
 
 ## The Rule
 
+- When your change breaks a test, doubt the change before the test.
+- Pass the code under test its data, clock and settings as arguments.
 - Remove a test whose source stays only when another covers its behavior.
 - When a page or behavior changes, update every test that targets it;
   no test pins a bug as the contract.
@@ -19,4 +21,4 @@ A test proves real behavior through the public surface.
   one asserts.
 - Rows roll back; files, queued jobs, globals and sequences do not:
   reset them in the suite's global teardown, not in each test.
-<!-- audited: f1167d09fdb0 -->
+<!-- audited: 35536f2933c6 -->
