@@ -50,11 +50,24 @@ fake_claude() {
   export CLAUDE_LOG="$WORK/claude.log"
   cat >"$WORK/claude-answer" <<'EOF'
 cat >"$CLAUDE_LOG.prompt"
-echo "audit $*" >>"$CLAUDE_LOG"
-if [ "${FAKE_AUDIT:-}" = none ]; then
+flags="$*"
+while [ "$1" != --json-schema ]; do shift; done
+kind=audit
+clean='{"findings":[]}'
+answer="${FAKE_AUDIT:+{\"findings\":$FAKE_AUDIT\}}"
+if [[ "$2" == *'"rule_line"'* ]]; then
+  kind=plan
+  answer="${FAKE_REVIEW:-}"
+fi
+if [[ "$2" == *'"files"'* ]]; then
+  kind=code
+  clean="$(jq -c '{files: [.properties.files.items.properties.path.enum[] | {path: ., findings: []}]}' <<<"$2")"
+fi
+echo "$kind $flags" >>"$CLAUDE_LOG"
+if [[ "$answer" == *none* ]]; then
   echo '{"type":"result","is_error":false}'
 else
-  printf '{"type":"result","is_error":false,"structured_output":{"findings":%s}}\n' "${FAKE_AUDIT:-[]}"
+  printf '{"type":"result","is_error":false,"structured_output":%s}\n' "${answer:-$clean}"
 fi
 EOF
   saying "$WORK/fake-claude/claude" 'set -euo pipefail' "$(<"$WORK/claude-answer")"
@@ -62,3 +75,5 @@ EOF
 }
 
 sessions() { cut -d ' ' -f 1 "$CLAUDE_LOG" | tr '\n' ' '; }
+
+fake_claude

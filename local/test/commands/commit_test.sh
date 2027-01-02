@@ -58,12 +58,27 @@ test_commit() {
   assert_eq "$sha" "$(git -C "$repo" rev-parse HEAD)" "the printed sha"
   assert_eq "$(git -C "$repo-origin" rev-parse main)" "$sha" "the push to origin"
   assert_eq "$(git -C "$repo" log -1 --format=%B)" "$(message "Add notes.")" "the commit's message"
-  [ ! -s "$CLAUDE_LOG" ] || die "claude ran with no rule edited"
+  assert_eq "$(sessions)" "code " "the reviews of a change that edits no rule"
 
   printf '\nMore.\n' >>"$repo/notes.md"
   commits --no-push main
   assert_rc 0 "a commit without a push"
   assert_eq "$(git -C "$repo-origin" rev-parse main)" "$sha" "origin after --no-push"
+}
+
+test_broken_rule() {
+  say "commit stops a change that breaks a rule"
+  local repo rule before answer
+  fake_claude
+  commit_case
+  before="$(git -C "$repo" rev-parse HEAD)"
+  printf '\nMore.\n' >>"$repo/notes.md"
+  answer='{"rule_file":".claude/rules/work-loop.md","rule_line":"The work-loop rule.","line":"More.","wrong":"It is vague."}'
+  FAKE_REVIEW="{\"files\":[{\"path\":\"notes.md\",\"findings\":[$answer]}]}" commits main
+  assert_rc 1 "a change that breaks a rule"
+  assert_eq "$(commit_json .step)" "review" "a change that breaks a rule"
+  grep -qx "  here: notes.md: More." <<<"$(commit_json .detail)" || die "commit did not say what breaks the rule"
+  assert_eq "$(git -C "$repo" rev-parse HEAD)" "$before" "HEAD after a broken rule"
 }
 
 refuses_message() {
@@ -159,7 +174,7 @@ test_unchanged() {
   conflicted_case
   commits --no-push side
   assert_rc 0 "a conflicted merge of main"
-  assert_eq "$(sessions)" "" "the review of rules that arrived from main"
+  assert_eq "$(sessions)" "code " "the reviews of a merge fixed by hand, with a rule that arrived from main"
   assert_eq "$(git -C "$repo" rev-parse HEAD^2)" "$(git -C "$repo" rev-parse main)" "the merge's second parent"
 
   rules="$repo/.claude/rules"
@@ -278,4 +293,4 @@ test_git_fails() {
   grep -q "^stage failed:" <<<"$(commit_json .detail)" || die "a failed stage was not reported"
 }
 
-run_tests test_commit test_message test_review test_unchanged test_stops test_gate test_git_fails
+run_tests test_commit test_broken_rule test_message test_review test_unchanged test_stops test_gate test_git_fails

@@ -103,6 +103,9 @@ own message. Write each message to a file first, in
 A repo also gets short rules for the coding agent: how to work with you, how
 to write each language well and how to change the database.
 
+A fresh reviewer checks each plan and each commit against these rules, and a
+broken rule stops it.
+
 ## Database
 
 A repo on Postgres can keep its database changes as plain SQL in `data/`, at

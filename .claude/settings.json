@@ -5,6 +5,7 @@
       "Bash(bin/*)",
       "Bash(start *)",
       "Bash(commit *)",
+      "Bash(review *)",
       "Bash(finish *)",
       "Bash(merge *)",
       "Bash(cleanup *)",

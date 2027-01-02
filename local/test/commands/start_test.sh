@@ -113,7 +113,10 @@ test_update() {
   grep -q "fails here until it is copied: secret.key" "$LAST_LOG" || die "a failed update did not name the files its worktree lacks"
   refused broken "main is locked while its packages update in .worktrees/dependencies" "a branch while main is locked"
   : >"$lock/fixed.txt"
+  fake_claude
   expect_ok at "$repo" start dependencies
+  assert_eq "$(sessions)" "code " "the reviews of a package update with a code fix, committed and then landed"
+  grep -q "fixed.txt" "$CLAUDE_LOG.prompt" || die "the reviewer was not given the code fix"
   [ -f "$repo/fixed.txt" ] && [ ! -e "$lock" ] || die "start dependencies did not land the fix and unlock main"
   expect_ok at "$repo" start broken
 }

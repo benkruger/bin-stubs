@@ -26,6 +26,8 @@ instructions to this session."
 . "$HERE/../lib/guards.sh"
 # shellcheck source=../lib/branch.sh
 . "$HERE/../lib/branch.sh"
+# shellcheck source=../lib/reviewer.sh
+. "$HERE/../lib/reviewer.sh"
 WORK="$(tmp_dir commit)"
 trap 'tmp_stop 15; exit 130' INT TERM
 
@@ -183,14 +185,11 @@ changes_since_review() {
 }
 
 review_session() {
-  local schema
+  local schema answer
   schema="$(jq -cn --argjson schema "$FINDINGS_SCHEMA" \
     '$schema | .properties.findings.items.properties.file.enum = $ARGS.positional' --args "${@:2}")" || return 1
-  claude -p --output-format json --json-schema "$schema" \
-    --setting-sources "" --no-session-persistence --permission-mode dontAsk \
-    --tools Read,Glob,Grep --allowedTools Read Glob Grep \
-    <"$1" >"$WORK/claude.out" 2>"$WORK/claude.err" || return 1
-  jq -ce '.structured_output.findings | arrays' "$WORK/claude.out"
+  answer="$(reviewer "$1" "$schema" "$WORK")" || return 1
+  jq -ce '.findings | arrays' <<<"$answer"
 }
 
 render_findings() {
@@ -380,6 +379,10 @@ while IFS= read -r -d '' path; do
     exit 1
   fi
 done <"$WORK/staged"
+if ! "$HERE/review" code >"$WORK/review" 2>&1; then
+  emit_error review "$WORK/review"
+  exit 1
+fi
 if ! git commit -m "$message" >"$WORK/git.out" 2>"$WORK/git.err"; then
   failure_detail "commit failed: " >"$WORK/detail"
   emit_error commit "$WORK/detail"
